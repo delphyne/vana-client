@@ -4,6 +4,7 @@
 pub mod atrac3;
 pub mod format;
 pub mod mixer;
+pub mod opus;
 pub mod output;
 
 use mixer::{Cmd, Mixer, Status};
@@ -82,6 +83,9 @@ struct Task {
 const AMBIENT: u32 = 0xffff_ff00;
 /// The chat call's voice (FUN_100380f0's task keeps its handle at +0x38).
 const CALL: u32 = 0xffff_ff02;
+/// Handles of the Lua mods' own sounds (audio.play): ours, clear of the game's (entity and scheduler handles, and
+/// the fixed ones above).
+pub const MOD_HANDLES: std::ops::Range<u32> = 0x4d4f_0000..0x4d50_0000;
 
 /// FUN_1024a1b0: a replaced flag-0x20 loop fades out over 0x96 sound steps (~2.5 s), in 60 Hz ticks for SeStop.
 const AMBIENT_FADE: i32 = 0x96 * 0x3c / 0x32;
@@ -312,15 +316,29 @@ impl Audio {
         let _ = self.tx.send(Req::Se { id, level: lv });
     }
 
-    /// A sound file's bytes (WAV or SeWave, a Lua mod's) at a level 0..127 before the effects factor.
-    pub fn play_bytes(&mut self, bytes: Arc<[u8]>, level: i32) {
-        if self.status.voices.load(std::sync::atomic::Ordering::Relaxed) >= self.max_se {
-            return;
-        }
+    /// A sound file's bytes (WAV or SeWave, a Lua mod's) at a level 0..127 before the effects factor, under `handle`
+    /// (a MOD_HANDLES one) so the mod can stop it, set its level and ask whether it still plays. Ours, not retail's:
+    /// unlike the game's plain sound call it is not refused at the effects limit but takes a voice as play_voice
+    /// does (a line a mod speaks must not be lost to a busy fight), and it is counted alive from here on.
+    pub fn play_bytes(&mut self, handle: u32, bytes: Arc<[u8]>, level: i32) {
         let lv = ((level as f32 * self.effects) as i32).clamp(0, 127) as u8;
-        log::debug!("mod sound: {} bytes at level {lv}", bytes.len());
-        let Some(dec) = decoder(bytes, "mod sound", 0) else { return };
-        let _ = self.tx.send(Req::Cmd(Cmd::PlaySe { dec, level: lv, pan: 0x40, priority: 0, handle: 0, limit: 0 }));
+        log::debug!("mod sound {handle:#x}: {} bytes at level {lv}", bytes.len());
+        let Some(dec) = decoder(bytes, "mod sound", handle) else { return };
+        self.pending.borrow_mut().insert(handle);
+        let _ = self.tx.send(Req::Cmd(Cmd::PlaySe {
+            dec,
+            level: lv,
+            pan: 0x40,
+            priority: 0,
+            handle,
+            limit: self.max_se as u8,
+        }));
+    }
+
+    /// A mod sound's level 0..127 before the effects factor (audio.volume).
+    pub fn mod_level(&mut self, handle: u32, level: i32) {
+        let lv = ((level as f32 * self.effects) as i32).clamp(0, 127) as u8;
+        self.send(Cmd::SeLevel { handle, level: lv });
     }
 
     /// A positioned effect voice (FUN_100370d0 -> FUN_10036130 -> cmd 2) under `handle`; level 0..127 before the

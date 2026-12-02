@@ -615,8 +615,29 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "audio",
         name: "play",
-        doc: "Plays a sound file from the mod's folder (16-bit PCM WAV, mono or stereo, any rate; or a game SeWave file) at the effects volume.",
+        doc: "Plays a sound file from the mod's folder (16-bit PCM WAV, any rate, or Ogg Opus, mono or stereo; or a game SeWave file) at the effects volume, and returns the sound's handle.",
         params: &[("path", "string", ""), ("volume?", "number", "0..1, default 1")],
+        ret: "integer",
+    },
+    Func {
+        ns: "audio",
+        name: "playing",
+        doc: "Whether a sound this mod started with audio.play still plays (true from the call that started it).",
+        params: &[("handle", "integer", "what audio.play returned")],
+        ret: "boolean",
+    },
+    Func {
+        ns: "audio",
+        name: "stop",
+        doc: "Stops a sound this mod started with audio.play, at once.",
+        params: &[("handle", "integer", "what audio.play returned")],
+        ret: "",
+    },
+    Func {
+        ns: "audio",
+        name: "volume",
+        doc: "Changes the volume of a sound this mod started with audio.play, while it plays.",
+        params: &[("handle", "integer", "what audio.play returned"), ("volume", "number", "0..1")],
         ret: "",
     },
     Func {
