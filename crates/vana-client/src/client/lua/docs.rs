@@ -2295,6 +2295,11 @@ pub const EVENTS: &[Event] = &[
         args: &[("key", "string"), ("value", "any")],
     },
     Event {
+        name: "sound_end",
+        doc: "A sound started with audio.play has ended. how: finished (it ran out), stopped (audio.stop), taken (the game was playing as many sounds as it allows and gave this one's place to a newer sound of a mod's) or failed (it could not be started). Every mod gets it for every mod's sounds: ignore a handle that is not yours.",
+        args: &[("handle", "integer"), ("how", "string")],
+    },
+    Event {
         name: "focus_change",
         doc: "The game window gained or lost the keyboard focus.",
         args: &[("focused", "boolean")],

@@ -48,9 +48,44 @@ fn next_handle() -> u32 {
 /// once a frame.
 const GRACE: u64 = 2;
 
-/// Whether a sound asked for at `asked` (the world's sound_epoch then) still plays.
+/// The mods' sounds (audio.play handles) the mixer still plays or has yet to take, as the app last listed them, and
+/// how many times it has listed them. Kept on the World and not in the mods' host (`World::lua`), which is taken
+/// out of the World while a mod runs: a mod reading it there would see an empty one.
+#[derive(Default)]
+pub struct Alive {
+    pub handles: std::collections::HashSet<u32>,
+    pub epoch: u64,
+    /// Handles a mod stopped, and handles whose voice the mixer gave to another sound, until they leave `handles`:
+    /// why `sound_end` says a sound ended.
+    pub stopped: std::collections::HashSet<u32>,
+    pub taken: std::collections::HashSet<u32>,
+}
+
+impl Alive {
+    /// The app's list of the mods' sounds still playing, taken once a frame: the sounds that have left it since
+    /// the last, each with how it ended ("stopped", "taken" or "finished"), in handle order.
+    pub fn listed(&mut self, now: std::collections::HashSet<u32>) -> Vec<(u32, &'static str)> {
+        let mut gone: Vec<u32> = self.handles.difference(&now).copied().collect();
+        gone.sort_unstable();
+        let ended = gone
+            .into_iter()
+            .map(|h| match (self.stopped.contains(&h), self.taken.contains(&h)) {
+                (true, _) => (h, "stopped"),
+                (_, true) => (h, "taken"),
+                _ => (h, "finished"),
+            })
+            .collect();
+        self.stopped.retain(|h| now.contains(h));
+        self.taken.retain(|h| now.contains(h));
+        self.handles = now;
+        self.epoch += 1;
+        ended
+    }
+}
+
+/// Whether a sound asked for at `asked` (the world's sound epoch then) still plays.
 fn playing(w: &crate::client::World, handle: u32, asked: u64) -> bool {
-    w.lua.sound_alive.contains(&handle) || w.lua.sound_epoch < asked + GRACE
+    w.mod_sounds.handles.contains(&handle) || w.mod_sounds.epoch < asked + GRACE
 }
 
 pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<()> {
@@ -78,7 +113,7 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
                 mlua::Error::runtime(format!("{path}: {e} (16-bit PCM WAV or Ogg Opus, mono or stereo)"))
             })?;
             let handle = next_handle();
-            let epoch = super::api::world(lua)?.lua.sound_epoch;
+            let epoch = super::api::world(lua)?.mod_sounds.epoch;
             super::api::push_op(lua, super::Op::Sound(Sound::File(bytes.into(), level(volume), handle)))?;
             // Forget the ones that have ended, so the table stays as small as what plays.
             let w = super::api::world(lua)?;
@@ -153,4 +188,24 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
     t.set("music_slots", lua.create_function(|lua, ()| Ok(super::api::world(lua)?.music.slots.to_vec()))?)?;
     g.set("audio", t)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Alive;
+
+    #[test]
+    fn a_sound_that_leaves_the_list_ends_with_its_reason() {
+        let set = |h: &[u32]| h.iter().copied().collect::<std::collections::HashSet<u32>>();
+        let mut a = Alive::default();
+        assert_eq!(a.listed(set(&[1, 2, 3, 4])), vec![]);
+        a.stopped.insert(2);
+        a.taken.insert(3);
+        a.stopped.insert(9); // stopped after it had already ended: forgotten, not reported
+        assert_eq!(a.listed(set(&[4])), vec![(1, "finished"), (2, "stopped"), (3, "taken")]);
+        assert!(a.stopped.is_empty() && a.taken.is_empty());
+        assert_eq!(a.listed(set(&[4])), vec![]);
+        assert_eq!(a.listed(set(&[])), vec![(4, "finished")]);
+        assert_eq!(a.epoch, 4);
+    }
 }

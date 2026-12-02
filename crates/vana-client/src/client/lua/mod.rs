@@ -354,10 +354,6 @@ pub struct Host {
     dir: runtime::Shared,
     /// Sounds the mods asked for, for the app's mixer.
     pub(in crate::client) sounds: Vec<audio::Sound>,
-    /// The mods' sounds (audio.play handles) the mixer still plays or has yet to take, as the app last listed them,
-    /// and how many times it has listed them: audio.playing reads both.
-    pub(in crate::client) sound_alive: std::collections::HashSet<u32>,
-    pub(in crate::client) sound_epoch: u64,
     /// The bus to the other clients, open while a mod holds multibox.
     ipc: Option<ipc::Bus>,
     /// The behaviour switches mods set, by name: the mod that set it (put back when it unloads).

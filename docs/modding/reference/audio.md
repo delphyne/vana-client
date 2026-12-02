@@ -9,7 +9,8 @@ A file's sound has a handle: [`audio.play`](#audioplay) returns it, and with it 
 volume, and ask whether it still plays. Several of your sounds can play at once. A game effect
 ([`audio.play_se`](#audioplay_se), [`audio.play_ui`](#audioplay_ui)) has no handle, and is skipped when the game is
 already playing as many sounds at once as it allows; a file's sound is not skipped then, but takes the place of the
-oldest effect that may give way.
+oldest effect that may give way, and no game effect takes a file's sound's place in turn. When a file's sound ends,
+however it ends, the [`sound_end`](events.md#sound_end) event says so.
 
 ```lua
 -- A chime from the mod's folder when we gain a status effect.

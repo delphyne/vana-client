@@ -8436,6 +8436,8 @@ struct World {
     call_sounds: Vec<u32>,
     call: Option<CallTask>,
     call_heard: (bool, bool),
+    /// Which of the Lua mods' sounds still play, for audio.playing (lua::audio::Alive).
+    mod_sounds: lua::audio::Alive,
     names: Option<Arc<crate::dat::names::Names>>,
     /// Spell / ability records, and the learned bits (s2c 0x0AA, 0x0AC).
     actions: Option<Arc<crate::dat::actions::Actions>>,
@@ -10059,18 +10061,29 @@ impl App {
             }
             w.call_heard = a.call_heard();
             // The Lua mods' sounds.
-            for s in w.lua.sounds.drain(..) {
+            for s in std::mem::take(&mut w.lua.sounds) {
                 match s {
-                    lua::audio::Sound::File(bytes, level, handle) => a.play_bytes(handle, bytes, level),
-                    lua::audio::Sound::Stop(handle) => a.voice_stop(handle, 0),
+                    lua::audio::Sound::File(bytes, level, handle) => {
+                        if !a.play_bytes(handle, bytes, level) {
+                            w.lua.raise("sound_end", vec![handle.into(), "failed".into()]);
+                        }
+                    }
+                    lua::audio::Sound::Stop(handle) => {
+                        w.mod_sounds.stopped.insert(handle);
+                        a.voice_stop(handle, 0)
+                    }
                     lua::audio::Sound::Level(handle, level) => a.mod_level(handle, level),
                     lua::audio::Sound::Se(id, level) => a.play_se(id, level),
                     lua::audio::Sound::Ui(id) => a.play_ui_se(id),
                 }
             }
             // Which of them still play, for audio.playing (ours: a voice on its way to the mixer counts).
-            w.lua.sound_alive = a.alive().into_iter().filter(|h| crate::audio::MOD_HANDLES.contains(h)).collect();
-            w.lua.sound_epoch += 1;
+            // Those that have left the list since the last frame have ended: the mods' `sound_end` (ours).
+            w.mod_sounds.taken.extend(a.stolen().into_iter().filter(|h| crate::audio::MOD_HANDLES.contains(h)));
+            let now = a.alive().into_iter().filter(|h| crate::audio::MOD_HANDLES.contains(h)).collect();
+            for (handle, how) in w.mod_sounds.listed(now) {
+                w.lua.raise("sound_end", vec![handle.into(), how.into()]);
+            }
             let hour = w
                 .clock
                 .map(|(t, at)| crate::dat::weather::vana_minute(t, at.elapsed().as_secs_f32()) as u32 / 60)
@@ -11096,6 +11109,7 @@ impl App {
                             call_sounds: Vec::new(),
                             call: None,
                             call_heard: (true, false),
+                            mod_sounds: Default::default(),
                             names: None,
                             actions: None,
                             spells_known: Vec::new(),
