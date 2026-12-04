@@ -6611,7 +6611,7 @@ fn near_camera_fade(p: Vec3, eye: Vec3) -> f32 {
 
 /// Zone NPC names (FUN_10093bd0): file 0x1a40 + zone (0x150db + zone from 256), 0x20-byte records of
 /// name (24 bytes; the client clears +0x18) and u32 server id at +0x1c.
-fn npc_names(index: &DatIndex, zone: u16) -> HashMap<u32, String> {
+pub(crate) fn npc_names(index: &DatIndex, zone: u16) -> HashMap<u32, String> {
     let id = if zone < 0x100 { 0x1a40 + zone as u32 } else { 0x150db + zone as u32 };
     let Ok(d) = index.read(id) else { return HashMap::new() };
     d.as_chunks::<0x20>()
