@@ -22,6 +22,7 @@ end)
 | [`audio.play_ui(id)`](#audioplay_ui) | Plays one of the game's interface sounds by id. |
 | [`audio.music(id?)`](#audiomusic) | Holds the music on a game track, or gives the music back. |
 | [`audio.mute_music(on?)`](#audiomute_music) | Silences the music, or gives it back. |
+| [`audio.duck_music(level?)`](#audioduck_music) | Caps the music's volume while your mod asks, or lifts the cap. |
 | [`audio.music_slots()`](#audiomusic_slots) | The zone's music tracks, as the server set them. |
 
 ## `audio.play`
@@ -183,6 +184,42 @@ end)
 
 `audio.mute_music(false)` and `audio.music()` do the same thing: they release your mod's hold on the music, whether
 it held a track or silence.
+
+## `audio.duck_music`
+
+```lua
+audio.duck_music(level?) -> nothing
+```
+
+Caps the background music at a share of full volume while your mod asks for it, or lifts the cap. It does not take
+the music over: the game goes on choosing the track, another mod's `audio.music` or `audio.mute_music` still holds,
+and music that is already quieter than the cap (the player's music volume, an event's fade) stays as it is. The
+music moves to the new level over about half a second.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `level` | `number` | no, default `nil` | The loudest the music may be, from 0 (silent) to 1 (full volume); `nil`, or 1 and above, lifts your cap. |
+
+**Returns** nothing.
+
+**Example**
+
+```lua
+-- The music at no more than half volume while an event (a cutscene) is under way.
+local ducked = false
+events.on("frame", function()
+  local busy = game.event() ~= nil
+  if busy ~= ducked then
+    ducked = busy
+    audio.duck_music(busy and 0.5 or nil)
+  end
+end)
+```
+
+Each mod has a cap of its own and the lowest one stands; lifting yours leaves another mod's in place. Your cap ends
+when your mod unloads.
 
 ## `audio.music_slots`
 

@@ -642,6 +642,13 @@ pub const FUNCS: &[Func] = &[
     },
     Func {
         ns: "audio",
+        name: "duck_music",
+        doc: "Caps the music at a share of full volume (0 to 1) while your mod asks, without taking it over: the game still chooses the track, and music already quieter stays as it is. No level, or 1, lifts the cap.",
+        params: &[("level?", "number", "")],
+        ret: "",
+    },
+    Func {
+        ns: "audio",
         name: "mute_music",
         doc: "Silences the music while held (true, the default) or gives it back (false).",
         params: &[("on?", "boolean", "")],

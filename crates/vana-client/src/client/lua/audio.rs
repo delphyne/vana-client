@@ -1,5 +1,5 @@
 //! Sound for mods (docs/lua-mods.md 4.14): the mod's WAV (or SeWave) files and the game's effects through our
-//! mixer, at the effects volume.
+//! mixer, at the effects volume; and the music, which a mod can hold on a track, silence, or cap.
 
 use mlua::{Lua, Table};
 use std::sync::Arc;
@@ -74,6 +74,16 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
         lua.create_function(move |lua, on: Option<bool>| {
             let m = on.unwrap_or(true).then_some(Music::Mute);
             super::api::push_op(lua, super::Op::Music(me.clone(), m))?;
+            Ok(())
+        })?,
+    )?;
+    // A cap on the music, as a share of full volume, while the mod asks for it; no level (or 1 and above) lifts it.
+    let me = vm.manifest.id.clone();
+    t.set(
+        "duck_music",
+        lua.create_function(move |lua, cap: Option<f32>| {
+            let cap = cap.filter(|c| *c < 1.0).map(|c| c.max(0.0));
+            super::api::push_op(lua, super::Op::Duck(me.clone(), cap))?;
             Ok(())
         })?,
     )?;
