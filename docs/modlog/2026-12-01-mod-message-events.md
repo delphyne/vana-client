@@ -17,7 +17,7 @@ only, and neither the line's id nor its speaker.
   `message_end` has no "replaced". A message that outlives its event (`finish`, no page logged) keeps what it was
   told, or is told of from `loose_step` when it takes the window, so its `message` and `message_end` can come
   after `event_end`. A cancel takes the open message and those waiting: the open one ends with "cancel", the
-  waiting ones were never told of. Nothing tests the mod events' order with a queue; not seen in game.
+  waiting ones were never told of. No unit test covers the mod events' order with a queue.
 - A line the server sends (`zone_text`: s2c 0x036 / 0x02A / 0x027 / 0x03B): raised once the text is expanded and
   the "%s : " prefix is known, with the prefix as `speaker` and the packet's UniqueNo as `speaker_id`. A 0x03B line
   ends as it leaves `loose_msgs` (`loose_step` "timed", `loose_key` "confirm", `cancel_queues` "event_end"); a log
@@ -32,6 +32,9 @@ only, and neither the line's id nor its speaker.
   `Expanded::template` replaces them with `<player>`, `<number>`, `<item>`, `<key item>`. The other names a block
   fills in (places, titles, weather, objectives, spells) stay as text.
   An item slot left empty still has its token. Unit tests `template_names_what_was_filled_in` and
-  `template_of_an_item_line`; not yet seen in game.
-- Unit test `message_and_its_end_reach_the_mods` (the table as a handler gets it). Not yet seen in game.
+  `template_of_an_item_line`.
+- Unit test `message_and_its_end_reach_the_mods` (the table as a handler gets it).
+- Seen in game: a mod that plays a recorded line for each message runs on these events (`message` starts a
+  line, `message_end` and its `how` end it, `template` finds a line whose text was filled in), played through
+  the cutscenes of Rhapsodies of Vana'diel chapter 1 on a local LandSandBoat server.
 
