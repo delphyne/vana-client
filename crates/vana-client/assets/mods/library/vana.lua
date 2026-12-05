@@ -711,6 +711,10 @@ function audio.music(id) end
 ---@return integer[]
 function audio.music_slots() end
 
+--- Caps the music at a share of full volume (0 to 1) while your mod asks, without taking it over: the game still chooses the track, and music already quieter stays as it is. No level, or 1, lifts the cap.
+---@param level? number 
+function audio.duck_music(level) end
+
 --- Silences the music while held (true, the default) or gives it back (false).
 ---@param on? boolean 
 function audio.mute_music(on) end

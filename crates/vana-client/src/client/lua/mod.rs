@@ -68,6 +68,8 @@ pub(super) enum Op {
     Ipc(String, Option<String>, String),
     /// A mod takes the music (a track or silence) or gives it back (None).
     Music(String, Option<audio::Music>),
+    /// A mod caps the music at a share of full volume, or lifts its cap (None).
+    Duck(String, Option<f32>),
     /// The game window moved, sized or given the focus.
     Window(WinReq),
     /// A screenshot under the screenshots folder.
@@ -366,6 +368,9 @@ pub struct Host {
     /// The music a mod holds (the mod, what), and whether the app must act on a change.
     pub(in crate::client) music: Option<(String, audio::Music)>,
     pub(in crate::client) music_dirty: bool,
+    /// The caps mods put on the music (`audio.duck_music`), by mod, and whether the app must act on a change.
+    pub(in crate::client) ducks: std::collections::BTreeMap<String, f32>,
+    pub(in crate::client) duck_dirty: bool,
     /// What the UI knows that mods read (the map grid).
     info: std::rc::Rc<std::cell::RefCell<state::FrameInfo>>,
     /// HUD element events since the last mod phase (clicks, drags, drops, the pointer in and out): (mod, element,
@@ -841,6 +846,9 @@ impl Host {
         self.dir.borrow_mut().mods.retain(|m| m.id != vm.manifest.id);
         if self.music.as_ref().is_some_and(|m| m.0 == vm.manifest.id) {
             (self.music, self.music_dirty) = (None, true);
+        }
+        if self.ducks.remove(&vm.manifest.id).is_some() {
+            self.duck_dirty = true;
         }
         let mut info = self.info.borrow_mut();
         for mods in info.hidden.values_mut() {
@@ -1883,6 +1891,13 @@ fn apply(w: &mut World, gu: Option<&super::game_ui::GameUi>, op: Op) {
             if now.is_some() || w.lua.music.as_ref().is_some_and(|h| h.0 == mod_id) {
                 (w.lua.music, w.lua.music_dirty) = (now, true);
             }
+        }
+        Op::Duck(mod_id, cap) => {
+            let was = match cap {
+                Some(c) => w.lua.ducks.insert(mod_id, c),
+                None => w.lua.ducks.remove(&mod_id),
+            };
+            w.lua.duck_dirty |= was != cap;
         }
         Op::Ipc(mod_id, to, text) => {
             if let Some(b) = &w.lua.ipc {
