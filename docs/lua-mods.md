@@ -30,7 +30,7 @@ Built (client/lua/, modern/modwin.rs), each checked live:
   - `event_start` / `event_end`: an event (cutscene, NPC talk) begins its script / is over, with whether it was cut
     short (unit-tested; seen in game 2026-12-01)
   - `message` / `message_end`: a line of dialogue opens (its id, speaker and whole text) / is gone, with how
-    (unit-tested; not yet seen in game)
+    (unit-tested; seen in game)
   - `settings_changed`
 - **State:**
   - `game.player`, `entity` / `entities` / `target` (ourselves included; race, model, look, party flags), `party`,
