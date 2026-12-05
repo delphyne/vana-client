@@ -8,6 +8,9 @@ A tool of ours; retail has nothing like it.
 - `speaker` is the name shown before the line when it was said: the zone list's name (the file `npc_names` reads),
   or the one op 0xb5 sub 0 has given the actor since, an empty one being the list's again, as the client's host
   does it. `text` is the message without that name, as a mod's `message` event has it (`font::plain`).
+- Each message also has `template` (null when the line has nothing to fill in) and `fills` (`kind`, `text`), the
+  same as that event's (MODLOG "Mod events message / message_end"), from the same code: `Effect::Message` carries
+  both. Unit test: the same one (a line with nothing filled in has a null `template` and no `fills`).
 - `--player <name>` and `--female` set what the text codes for the player's name and sex give.
 - Checked by unit test (`event_vm::tests::said_json_names_the_speaker_as_shown`) and by hand on this install's
   files: Windurst Waters event 30035 gives "???" for both of entity 0x010ee1e9's lines (its block's entry 10 names

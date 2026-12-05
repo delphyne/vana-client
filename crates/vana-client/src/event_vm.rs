@@ -3281,14 +3281,15 @@ pub fn run_scripted(rt: &mut Runtime, host: &mut Scripted, max_frames: u32) -> O
 /// `event-run --json`: what a headless run said, a JSON object a line (ours, for tools that need a scene's lines
 /// exactly as the client shows them). A message: `kind` "message", `op`, `id` (the text's id in the zone's
 /// dialogue), `speaker_id` and `speaker` (the name shown before it when it was said; null for none) and `text`,
-/// without that name and as a mod's `message` event has it (font::plain). A choice: `kind` "choice", `id`,
+/// without that name and as a mod's `message` event has it (font::plain), and that event's `template` (null when
+/// nothing was filled in) and `fills`. A choice: `kind` "choice", `id`,
 /// `question`, `options` ([index, text]) and `cursor`. Then `kind` "end" with `finished` and `frames`.
 pub fn said_json(host: &Scripted, frames: Option<u32>) -> Vec<serde_json::Value> {
     use crate::dat::font::plain;
     let mut out = Vec::new();
     for (k, e) in host.log.iter().enumerate() {
         match e {
-            Effect::Message { op, speaker, id, text, .. } => {
+            Effect::Message { op, speaker, id, text, template, fills, .. } => {
                 let name = host.said.iter().find(|(at, _)| *at == k).map_or("", |(_, n)| n.as_str());
                 let body = match speaker {
                     Some(_) => text.strip_prefix(&format!("{name} : ")).unwrap_or(text),
@@ -3299,6 +3300,8 @@ pub fn said_json(host: &Scripted, frames: Option<u32>) -> Vec<serde_json::Value>
                     "speaker_id": speaker.filter(|&s| s != PLAYER),
                     "speaker": speaker.map(|_| plain(name)),
                     "text": plain(body),
+                    "template": template.as_deref().map(plain),
+                    "fills": fills.iter().map(|(k, t)| serde_json::json!({ "kind": k, "text": plain(t) })).collect::<Vec<_>>(),
                 }));
             }
             Effect::Choice { id, question, options, cursor } => out.push(serde_json::json!({
@@ -3730,6 +3733,7 @@ mod tests {
             .collect();
         assert_eq!(said, [("Iroha", "<message 7>"), ("???", "<message 7>")]);
         assert_eq!(out[0]["speaker_id"], actor);
+        assert!(out[0]["template"].is_null() && out[0]["fills"] == serde_json::json!([]), "nothing filled in");
         assert_eq!(out.last().map(|v| (v["kind"].as_str(), v["finished"].as_bool())), Some((Some("end"), Some(true))));
         // Without a list an actor is named by its index, as the text output has it.
         assert_eq!(Scripted::new(&[]).name(actor), "npc1e9");
