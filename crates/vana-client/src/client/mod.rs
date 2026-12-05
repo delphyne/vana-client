@@ -12374,12 +12374,13 @@ impl App {
                     world.self_moves.clear();
                     // A rest machine starts afresh in the new zone (rest.rs).
                     world.rests.clear();
-                    // Retail loads the zone's area at every zone-in, the one already loaded too: FUN_10094190 and
-                    // FUN_1023ad30 both call FUN_1018c970 with the 0x00A's id, and FUN_1018cad0 under it frees what
-                    // is loaded (FUN_1018cbf0) and loads with no test for the id (30261102_0). Skipping the load for
-                    // the zone and scene we already have is ours. It must not be taken while an event's area (ops
-                    // 0x34 / 0x35) stands in for the zone's: an event that ended or was released in mid-scene
-                    // leaves its area up, and the zone-in is what brings the zone back.
+                    // Retail loads the zone's area at every zone-in, the one already loaded too: FUN_10094190 calls
+                    // FUN_1018c970 with the map number the 0x00A gave (u16 @0x42, or the one @0xAA on its other
+                    // branch), and FUN_1018cad0 under it frees what is loaded (FUN_1018cbf0) and loads with no test
+                    // for the id (30261102_0). Skipping the load for the zone and scene we already have is ours. It
+                    // must not be taken while an event's area (ops 0x34 / 0x35) stands in for the zone's: an event
+                    // that ended or was released in mid-scene leaves its area up, and the zone-in is what brings
+                    // the zone back.
                     let swapped = world.area.active();
                     if swapped {
                         log::info!("zone-in: an event's area is up; loading zone {zone} again");
