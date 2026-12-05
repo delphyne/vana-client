@@ -815,14 +815,14 @@ a line that only goes to the log (it has no window to close) gets its `message_e
 When an event ends with a message up, its `message_end` comes before [`event_end`](#event_end).
 
 ```lua
--- Cut a line's sound only when the player moves past it.
-local sounds = {}
+-- Keep the messages that are up, by serial, and note how each one went.
+local open = {}
 events.on("message", function(m)
-  sounds[m.serial] = audio.play("lines/" .. m.id .. ".wav")
+  open[m.serial] = m
 end)
 events.on("message_end", function(m, how)
-  if how == "confirm" or how == "cancel" then audio.stop(sounds[m.serial]) end
-  sounds[m.serial] = nil
+  open[m.serial] = nil
+  log.info(("message %d ended: %s"):format(m.id, how))
 end)
 ```
 
