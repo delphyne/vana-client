@@ -15759,6 +15759,9 @@ impl App {
         // 4 pixels meanwhile (the look holds the pointer, so it barely moves): a camera drag that starts on an actor
         // opens no menu and makes no double click.
         let looked = self.look_travel > 4.0;
+        // iOS (not retail): nor does a press that became a two-finger drag (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        let looked = looked || crate::ios::touch::took_press();
         let release = |from: Option<((f64, f64), Instant)>,
                        at: Option<(f64, f64)>,
                        k: (f32, f32)|
@@ -18882,6 +18885,10 @@ impl App {
             lua::input::pad_mapped(w, pad.mapped, pad.slots);
         }
         self.input.set_pad(pad.pad);
+        // iOS (not retail): a two-finger drag on the world is the movement stick (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        self.input.set_stick(crate::ios::touch::walk(pad.stick, self.left_down, gfx.window.scale_factor()));
+        #[cfg(not(target_os = "ios"))]
         self.input.set_stick(pad.stick);
         self.keep_awake.update(pad.used);
         if pad.pressed && !self.dragging && !self.left_down {
@@ -21907,7 +21914,21 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // iOS (not retail): a touch is a pointer (src/ios/touch.rs), its button a frame behind it.
+        #[cfg(target_os = "ios")]
+        if let Some(e) = crate::ios::touch::due(&event) {
+            self.window_event(event_loop, id, e);
+        }
+        #[cfg(target_os = "ios")]
+        if let WindowEvent::Touch(t) = &event {
+            for e in crate::ios::touch::as_pointer(t) {
+                self.window_event(event_loop, id, e);
+            }
+            return;
+        }
+        #[cfg(not(target_os = "ios"))]
+        let _ = id;
         // Voice chat's push-to-talk sees every key and button (and takes none); Ctrl+Alt+Shift+V is its window's,
         // seen by nothing else.
         match &event {
@@ -22112,7 +22133,11 @@ impl ApplicationHandler for App {
                     if self.look_grab != Some(true) {
                         self.look(position.x - x, position.y - y);
                     }
-                    if let (Some(false), Some(at), Some(g)) = (self.look_grab, self.grab_at, self.gfx.as_ref()) {
+                    // iOS (not retail): a finger cannot be put back, so there the drag goes by each motion (with the
+                    // pointer taken to be back where it began, every motion counted from the start and the view spun).
+                    if !cfg!(target_os = "ios")
+                        && let (Some(false), Some(at), Some(g)) = (self.look_grab, self.grab_at, self.gfx.as_ref())
+                    {
                         let _ = g.window.set_cursor_position(winit::dpi::PhysicalPosition::new(at.0, at.1));
                         self.last_cursor = Some(at);
                         return;
