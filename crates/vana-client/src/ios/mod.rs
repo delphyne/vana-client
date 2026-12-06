@@ -2,6 +2,7 @@
 //! one `cfg(target_os = "ios")` line each, so the branch rebases onto `integration` with few conflicts.
 
 pub mod firstrun;
+pub mod lifecycle;
 pub mod paths;
 pub mod rfd;
 pub mod scene;
