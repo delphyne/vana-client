@@ -133,6 +133,9 @@ fn utc_offset() -> i64 {
             };
             return -((tz.Bias + extra) as i64) * 60;
         }
+        // iOS (not retail): no `date` to run there.
+        #[cfg(target_os = "ios")]
+        return crate::ios::system::utc_offset();
         #[allow(unreachable_code)]
         let out = std::process::Command::new("date").arg("+%z").output().ok();
         let s = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();

@@ -30,6 +30,11 @@ const MARKER: &str = ".vana-installing";
 
 /// No game files where the config says they are, or a first start that did not finish.
 pub fn needed(ffxi_dir: &Path) -> bool {
+    // iOS (not retail): or a copy from the Mac that has not finished (src/ios/firstrun.rs).
+    #[cfg(target_os = "ios")]
+    if ffxi_dir.parent().is_some_and(|g| !crate::ios::firstrun::copied(g)) {
+        return true;
+    }
     !ffxi_dir.join("VTABLE.DAT").is_file()
         || ffxi_dir.parent().is_some_and(|g| g.join(MARKER).is_file() || g.join(".download").is_dir())
 }
@@ -174,6 +179,12 @@ impl FirstRun {
         };
         if stage == 2 && !super::desktop::supported() {
             return Action::Ready;
+        }
+        // iOS (not retail): no installer there; a page that waits for the files copied from the Mac.
+        #[cfg(target_os = "ios")]
+        if stage == 0 {
+            let there = !needed(&self.game_dir.join("FINAL FANTASY XI"));
+            return if crate::ios::firstrun::ui(ctx, there) { Action::Ready } else { Action::None };
         }
         if let Some(answer) = self.picked.lock().unwrap().take()
             && let Some(what) = self.picking.take()
