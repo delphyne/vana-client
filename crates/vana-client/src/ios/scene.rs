@@ -21,6 +21,8 @@ thread_local! {
     static VIEW: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     static SCENE: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     static OBSERVER: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    /// The device was upright when the scene connected (before the start's turn to landscape).
+    static HELD_UPRIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Before the event loop runs: watch for the window scene connecting.
@@ -78,17 +80,24 @@ fn attach() {
         if !is_window_scene {
             return;
         }
+        // The way up the scene chose by itself is the way the device is held at the start.
+        let chosen: isize = msg_send![&*scene, interfaceOrientation];
+        HELD_UPRIGHT.set(chosen == 1);
         let _: () = msg_send![&*window, setWindowScene: &*scene];
         let _: () = msg_send![&*window, makeKeyAndVisible];
     }
-    reorient();
+    reorient(true);
     log::info!("scene: the window is attached");
 }
 
 /// Has the scene take up the orientations winit's view controller allows. The scene chose its orientation before
 /// the window (and so the controller) was part of it, and after that a change to the allowed set is only acted on
 /// when asked for (iOS 16 on).
-pub fn reorient() {
+///
+/// `ask`: also ask the scene outright for those orientations. That is for the start, when the scene has to leave
+/// the one it chose; a later change to the allowed set only needs the system told, which then follows the way the
+/// device is held.
+pub fn reorient(ask: bool) {
     let Some(view) = VIEW.with(|v| v.borrow().clone()) else { return };
     // SAFETY: UIKit calls on the main thread, on winit's view, its window, that window's controller and scene.
     unsafe {
@@ -99,14 +108,78 @@ pub fn reorient() {
         let (Some(controller), Some(scene)) = (controller, scene) else { return };
         let mask: usize = msg_send![&*controller, supportedInterfaceOrientations];
         let _: () = msg_send![&*controller, setNeedsUpdateOfSupportedInterfaceOrientations];
+        if ask {
+            request(&scene, mask);
+        }
+    }
+}
+
+/// Asks the scene to turn to one of the orientations in `mask` (a UIInterfaceOrientationMask).
+fn request(scene: &AnyObject, mask: usize) {
+    // SAFETY: UIKit on the main thread, on a UIWindowScene.
+    unsafe {
         let prefs: Allocated<AnyObject> = msg_send![class!(UIWindowSceneGeometryPreferencesIOS), alloc];
         let prefs: Retained<AnyObject> = msg_send![prefs, initWithInterfaceOrientations: mask];
-        let _: () = msg_send![
-            &*scene,
-            requestGeometryUpdateWithPreferences: &*prefs,
-            errorHandler: Option::<&AnyObject>::None,
-        ];
+        // A refusal is the system's to explain: its words go to the log.
+        let refused = RcBlock::new(move |error: NonNull<AnyObject>| {
+            let text: Retained<AnyObject> = msg_send![error.as_ref(), localizedDescription];
+            let utf8: *const std::ffi::c_char = msg_send![&*text, UTF8String];
+            if !utf8.is_null() {
+                let said = std::ffi::CStr::from_ptr(utf8).to_string_lossy();
+                log::warn!("scene: the turn to {mask:#07b} was refused: {said}");
+            }
+        });
+        let _: () = msg_send![scene, requestGeometryUpdateWithPreferences: &*prefs, errorHandler: &*refused];
     }
+}
+
+/// The way the device is held, as UIDeviceOrientation: 1 upright, 2 upside down, 3 and 4 on its sides, 0 not
+/// known (also given for lying flat, which says nothing about the picture). Before the device has reported
+/// anything, the way the scene chose at the start stands in when that was upright.
+pub fn held() -> isize {
+    // SAFETY: UIKit on the main thread (the reports were asked for in window::init).
+    let held: isize = unsafe {
+        let device: Retained<AnyObject> = msg_send![class!(UIDevice), currentDevice];
+        msg_send![&*device, orientation]
+    };
+    match held {
+        1..=4 => held,
+        0 if HELD_UPRIGHT.get() => 1,
+        _ => 0,
+    }
+}
+
+/// The way up the picture is now, as UIInterfaceOrientation (1 upright, 2 upside down, 3 and 4 the sides; 0 not
+/// known).
+pub fn shown() -> isize {
+    let Some(view) = view() else { return 0 };
+    // SAFETY: UIKit calls on the main thread, on winit's view, its window and that window's scene.
+    unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![&*view, window];
+        let Some(window) = window else { return 0 };
+        let scene: Option<Retained<AnyObject>> = msg_send![&*window, windowScene];
+        scene.map_or(0, |s| msg_send![&*s, interfaceOrientation])
+    }
+}
+
+/// Asks the scene to turn to the orientations in `mask` (a UIInterfaceOrientationMask), if it is attached.
+pub fn turn(mask: usize) {
+    let Some(view) = view() else { return };
+    // SAFETY: UIKit calls on the main thread, on winit's view, its window and that window's scene.
+    unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![&*view, window];
+        let Some(window) = window else { return };
+        let scene: Option<Retained<AnyObject>> = msg_send![&*window, windowScene];
+        if let Some(scene) = scene {
+            request(&scene, mask);
+        }
+    }
+}
+
+/// Turns the scene upright (UIInterfaceOrientationMaskPortrait), whatever way the device is held: for trying the
+/// tall view where nothing can turn the device (VANA_IOS_PORTRAIT=force in the Simulator).
+pub fn force_portrait() {
+    turn(1 << 1);
 }
 
 /// A window scene that connected before the notification was watched for, or before the window was made.
