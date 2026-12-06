@@ -63,7 +63,7 @@ mod footsteps;
 mod game_ui;
 mod gamepad;
 mod gamepad_dinput;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod gamepad_gc;
 #[cfg(target_os = "macos")]
 mod gamepad_mute;
@@ -21910,7 +21910,8 @@ impl ApplicationHandler for App {
     /// macOS (not retail): the framework's rumble is one endless event (gamepad_gc.rs), stopped here however the
     /// client closes. winit calls this as the loop ends, from the window's close and from AppKit's terminate (Cmd+Q,
     /// the Dock's Quit, logout), after which the process exits without dropping App.
-    #[cfg(target_os = "macos")]
+    /// iOS too (the rumble is the same framework's there).
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     fn exiting(&mut self, _: &ActiveEventLoop) {
         gamepad_gc::shutdown();
     }

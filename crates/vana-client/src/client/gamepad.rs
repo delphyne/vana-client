@@ -776,8 +776,9 @@ impl Gamepad {
     pub fn rumble(&mut self, cfg: &Config, focused: bool, sum: i32, dt: f32) {
         let set = settings(cfg, self.retail.as_ref());
         let on = set.on && set.rumble && (focused || set.background);
-        // macOS (not retail): the losses of rumble engines in the background are forgotten on the focus's return.
-        #[cfg(target_os = "macos")]
+        // macOS and iOS (not retail): the losses of rumble engines in the background are forgotten on the focus's
+        // return.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         super::gamepad_gc::focus(focused);
         let Some(n) = super::camera::retail_frame(&mut self.rumble_clock, dt, 20.0) else { return };
         if let Some(level) = self.rumble.frame(if on { sum } else { 0 }, n as i32) {
@@ -785,6 +786,11 @@ impl Gamepad {
             // once one has been made, so a short pulse does not wait for the engine's start (gamepad_gc::warm).
             #[cfg(target_os = "macos")]
             if on && focused && level == 0 && self.active.is_some() {
+                super::gamepad_gc::warm();
+            }
+            // iOS (not retail): the framework's pad is the only one (no gilrs), so the same whenever one has played.
+            #[cfg(target_os = "ios")]
+            if on && focused && level == 0 {
                 super::gamepad_gc::warm();
             }
             self.motors(level);
@@ -809,9 +815,10 @@ impl Gamepad {
             return;
         }
         // macOS (not retail): gilrs's backend there has no force feedback, so the GameController framework's pad
-        // takes the rumble (gamepad_gc.rs), whichever of the two reads the pad.
-        #[cfg(target_os = "macos")]
-        if self.active.is_some() || level == 0 {
+        // takes the rumble (gamepad_gc.rs), whichever of the two reads the pad. iOS (not retail): there is no gilrs,
+        // so the framework's pad that plays always takes it.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if cfg!(target_os = "ios") || self.active.is_some() || level == 0 {
             return super::gamepad_gc::rumble(level);
         }
         let Some(g) = &mut self.gilrs else { return };
@@ -874,6 +881,10 @@ impl Gamepad {
         if self.dinput.is_some() || (!self.dinput_tried && self.hwnd != 0) {
             return;
         }
+        // iOS (not retail): gilrs has no backend there; gamepad_gc.rs reads the pads.
+        if cfg!(target_os = "ios") {
+            return;
+        }
         let now = Instant::now();
         if self.gilrs.is_none() && self.next_try.is_none_or(|t| now >= t) {
             self.next_try = Some(now + RETRY);
@@ -931,6 +942,10 @@ impl Gamepad {
             return self.read_retail(set, dt);
         }
         let _ = dt;
+        #[cfg(target_os = "ios")]
+        if let Some(p) = super::gamepad_gc::state() {
+            return Some(p);
+        }
         #[cfg(target_os = "linux")]
         if let Some(s) = &mut self.sdl {
             s.update();
@@ -1125,6 +1140,10 @@ impl Gamepad {
             .collect();
         v.sort();
         let mut v: Vec<String> = v.into_iter().map(|p| p.1).collect();
+        #[cfg(target_os = "ios")]
+        if v.is_empty() {
+            v = super::gamepad_gc::names();
+        }
         // SDL and XInput see gilrs's pads too: their list only when gilrs has none.
         #[cfg(target_os = "linux")]
         if let (true, Some(s)) = (v.is_empty(), &self.sdl) {
