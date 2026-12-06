@@ -12038,6 +12038,13 @@ impl App {
         let mut evs: Vec<NetEvent> =
             if world.battle.is_some() { std::mem::take(&mut world.held_text) } else { Vec::new() };
         evs.extend(world.net.events.try_iter());
+        // iOS (not retail): back from the background to a link the server has dropped (src/ios/lifecycle.rs).
+        #[cfg(target_os = "ios")]
+        {
+            let s = &world.net.stats;
+            let quiet = s.now_ms().saturating_sub(s.last_rx_ms.load(std::sync::atomic::Ordering::Relaxed));
+            evs.extend(crate::ios::lifecycle::lost_link(quiet).map(NetEvent::Error));
+        }
         for ev in evs {
             if world.battle.is_none()
                 && matches!(
@@ -18550,6 +18557,8 @@ impl App {
             if self.frame_limit == 0 { "unlimited".to_string() } else { format!("{} fps", self.frame_limit) },
             gfx.config.present_mode
         );
+        #[cfg(target_os = "ios")]
+        self.perf.limit.push_str(&crate::ios::lifecycle::memory_note());
     }
 
     /// The login screen and title menu play the flyover behind the lobby art.
@@ -21897,6 +21906,11 @@ impl ApplicationHandler for App {
         self.gfx = Some(Gfx { window, gpu, surface, config, depth, egui_ctx, egui_state, egui_renderer });
     }
 
+    #[cfg(target_os = "ios")]
+    fn memory_warning(&mut self, _: &ActiveEventLoop) {
+        crate::ios::lifecycle::memory_warning();
+    }
+
     /// The raw motion while a look drag holds the pointer locked.
     fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, event: winit::event::DeviceEvent) {
         if let (Some(true), winit::event::DeviceEvent::MouseMotion { delta }) = (self.look_grab, event) {
@@ -21905,6 +21919,19 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // iOS (not retail): no frames in the background (src/ios/lifecycle.rs); they start again on the return.
+        #[cfg(target_os = "ios")]
+        match &event {
+            WindowEvent::Occluded(hidden) => {
+                crate::ios::lifecycle::occluded(*hidden);
+                if !*hidden {
+                    self.next_frame = Some(Instant::now());
+                }
+                return;
+            }
+            WindowEvent::RedrawRequested if crate::ios::lifecycle::background() => return,
+            _ => {}
+        }
         // iOS (not retail): a touch is a pointer (src/ios/touch.rs), its button a frame behind it.
         #[cfg(target_os = "ios")]
         if let Some(e) = crate::ios::touch::due(&event) {
