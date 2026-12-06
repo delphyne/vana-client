@@ -94,7 +94,10 @@ pub(super) fn install(lua: &Lua, g: &Table) -> mlua::Result<()> {
             let r = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
             #[cfg(target_os = "macos")]
             let r = std::process::Command::new("open").arg(&url).spawn();
-            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            // iOS (not retail): no program can be run there; the application opens it.
+            #[cfg(target_os = "ios")]
+            let r = crate::ios::system::open_url(&url);
+            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
             let r = std::process::Command::new("xdg-open").arg(&url).spawn();
             r.map(|_| ()).map_err(|e| mlua::Error::runtime(format!("open_url: {e}")))
         })?,
