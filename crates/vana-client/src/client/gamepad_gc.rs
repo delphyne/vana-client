@@ -1,3 +1,6 @@
+//! iOS (not retail): gilrs has no backend there, so this is the pad backend on iOS, read the same way (`names`
+//! lists the pads; the background setting is macOS's and is not asked for there), and its rumble is iOS's too.
+//!
 //! Apple's GameController framework as gamepad.rs's fallback on macOS (not retail), used for a pad gilrs lists but
 //! cannot read (gamepad_mute.rs): a DualSense on Bluetooth in its extended mode, whose one vendor-defined report the
 //! framework decodes. It fills the same `Pad` the SDL and XInput backends fill (XInput's button numbers, the sticks
@@ -41,6 +44,7 @@ unsafe extern "C" {
 type Obj = Retained<AnyObject>;
 
 /// The background monitoring is turned on once (`controllers`).
+#[cfg(not(target_os = "ios"))]
 static MONITOR: std::sync::Once = std::sync::Once::new();
 
 thread_local! {
@@ -162,6 +166,7 @@ fn name(controller: &AnyObject) -> String {
 /// a pad in the background plays (config gamepad_background). With the framework's default (not monitored in the
 /// background) a stick or button released in the background would read as still held on coming back.
 fn controllers() -> Vec<(Obj, Obj)> {
+    #[cfg(not(target_os = "ios"))]
     MONITOR.call_once(|| {
         let sel = objc2::sel!(setShouldMonitorBackgroundEvents:);
         // SAFETY: a BOOL class property of GCController (macOS 11.3); older systems do not have it and are not
@@ -554,6 +559,12 @@ fn lose(c: &Obj, why: &str, now: Instant) {
         }
         *l = Some(Loss { controller: c.clone(), streak, until: now + wait });
     });
+}
+
+/// The connected pads' names, the one that plays first (the iOS backend's list of pads; gilrs lists them on macOS).
+#[cfg(target_os = "ios")]
+pub fn names() -> Vec<String> {
+    controllers().iter().map(|(c, _)| name(c)).collect()
 }
 
 #[cfg(test)]
