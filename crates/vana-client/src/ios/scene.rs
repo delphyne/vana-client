@@ -58,6 +58,11 @@ pub fn adopt(window: &winit::window::Window) {
     super::lifecycle::keep_awake();
 }
 
+/// winit's view, once its window is made.
+pub fn view() -> Option<Retained<AnyObject>> {
+    VIEW.with(|v| v.borrow().clone())
+}
+
 /// Gives winit's window to the scene once both exist.
 fn attach() {
     let Some(view) = VIEW.with(|v| v.borrow().clone()) else { return };

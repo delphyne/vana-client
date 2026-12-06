@@ -546,6 +546,28 @@ impl UiBatch {
         self.top = Some(self.runs.len());
     }
 
+    /// iOS (not retail): what is pushed so far drawn `dy` higher, clips and all: the windows over the on-screen
+    /// keyboard (src/ios/keyboard.rs). Left where they are: quads tested against the scene's depth (name plates,
+    /// which stand over actors in the scene) and the top runs (the pointer).
+    #[cfg(target_os = "ios")]
+    pub fn lift(&mut self, dy: f32) {
+        if dy == 0.0 {
+            return;
+        }
+        let top = self.top.unwrap_or(self.runs.len()).min(self.runs.len());
+        for r in &mut self.runs[..top] {
+            let quads = &mut self.vertices[r.first as usize..(r.first + r.count) as usize];
+            let mut any = false;
+            for v in quads.iter_mut().filter(|v| v.depth < 0.0) {
+                v.pos[1] -= dy;
+                any = true;
+            }
+            if let (true, Some(c)) = (any, r.clip.as_mut()) {
+                c[1] -= dy;
+            }
+        }
+    }
+
     /// Vertices pushed so far: a mark for [`UiBatch::fade_from`].
     pub fn mark(&self) -> usize {
         self.vertices.len()

@@ -5,11 +5,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 use winit::event::{DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
 
 thread_local! {
     /// The finger being followed: the first one down, until it lifts. Others are ignored.
     static FINGER: Cell<Option<u64>> = const { Cell::new(None) };
+    /// Where the last touch began, as a fraction of the height it was told, and when.
+    static TAP: Cell<Option<(f32, Instant)>> = const { Cell::new(None) };
     /// The button's presses and releases and the pointer's leaving, still to be handed on, each with whether a
     /// frame has been drawn since it was put here (`due`).
     static LATER: RefCell<VecDeque<(WindowEvent, bool)>> = const { RefCell::new(VecDeque::new()) };
@@ -22,6 +25,13 @@ thread_local! {
     static WALK: Cell<Walk> = const { Cell::new(Walk::No) };
     /// The first finger's press became a two-finger drag on the world: its release is no click (`took_press`).
     static TOOK: Cell<bool> = const { Cell::new(false) };
+    /// How many touches have begun (`touches`).
+    static BEGUN: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many touches have begun since the start: something that asks "has the screen been touched since".
+pub fn touches() -> u64 {
+    BEGUN.get()
 }
 
 /// Two fingers down: not so; not known yet whether the first finger's press was a window's or the world's; the
@@ -43,8 +53,7 @@ const WALK_SLACK: f64 = 8.0;
 /// (the user, 2026-12-06: one finger turns the camera, two move). `left_down`: the client holds the left button
 /// for the world, which is how a press that was not a window's is told. `scale`: the screen's pixels per point.
 ///
-/// Unconfirmed: never run with two fingers. Xcode 27.2's Device Hub gave no way to make a two-finger drag in the
-/// Simulator (2026-12-06), so this waits for a device.
+/// Seen on a device (2026-12-06). Xcode 27.2's Device Hub gives no way to make a two-finger drag in the Simulator.
 pub fn walk(stick: [f32; 4], left_down: bool, scale: f64) -> [f32; 4] {
     if WALK.get() == Walk::Unknown && LATER.with_borrow(|q| q.is_empty()) {
         WALK.set(if left_down { Walk::World } else { Walk::Window });
@@ -64,9 +73,112 @@ pub fn walk(stick: [f32; 4], left_down: bool, scale: f64) -> [f32; 4] {
     [(dx * k) as f32, (dy * k) as f32, stick[2], stick[3]]
 }
 
+/// Once, for egui's first frame: a touch that begins and ends off the screen. egui lets a list be dragged to scroll
+/// it only once it has seen a touch (`DragScroll::OnTouch`), and the touches here reach it as a mouse's pointer:
+/// without this a finger could scroll a list only by its scroll bar (the user, 2026-12-06).
+pub fn announce() -> Vec<egui::Event> {
+    thread_local! {
+        static DONE: Cell<bool> = const { Cell::new(false) };
+    }
+    if DONE.replace(true) {
+        return Vec::new();
+    }
+    let touch = |phase| egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase,
+        pos: egui::pos2(-1000.0, -1000.0),
+        force: None,
+    };
+    vec![touch(egui::TouchPhase::Start), touch(egui::TouchPhase::End)]
+}
+
+/// One of the screen's points in egui's units: egui's scale follows the client's Interface Size, not the screen's,
+/// so anything a finger has to hit is sized through this.
+pub fn points(ctx: &egui::Context) -> f32 {
+    ctx.native_pixels_per_point().unwrap_or(1.0) / ctx.pixels_per_point().max(0.01)
+}
+
+/// A round button in the column at the screen's top right (`slot` 0 the top one), 44 of the screen's points
+/// across whatever egui's own scale is (the Interface Size sets that); `icon` draws on it, given its centre, its
+/// size and a point's length. True when tapped. It is placed down by the UI's lift over the keyboard
+/// (src/ios/keyboard.rs), which leaves it where it was on the screen.
+pub fn round_button(
+    ctx: &egui::Context,
+    name: &str,
+    slot: u8,
+    icon: impl FnOnce(&egui::Painter, egui::Pos2, f32, f32),
+) -> bool {
+    let k = points(ctx);
+    let size = 44.0 * k;
+    let screen = ctx.content_rect();
+    let down = 12.0 * k + f32::from(slot) * 54.0 * k + super::keyboard::lift(ctx);
+    let at = egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down);
+    egui::Area::new(egui::Id::unique(("ios round button", name)))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .show(ctx, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
+            let p = ui.painter();
+            let fill = if resp.is_pointer_button_down_on() { 150 } else { 110 };
+            p.circle_filled(rect.center(), size / 2.0, egui::Color32::from_black_alpha(fill));
+            p.circle_stroke(
+                rect.center(),
+                size / 2.0 - k,
+                egui::Stroke::new(1.5 * k, egui::Color32::from_white_alpha(170)),
+            );
+            icon(p, rect.center(), size, k);
+            resp.clicked()
+        })
+        .inner
+}
+
+/// The last button of the three while `show`: true when tapped, which the caller makes the Escape key (it closes
+/// the window that has the keys or the chat line) or, with nothing of that open, the on-screen keyboard's going. The modern UI's windows have no close button and the classic UI's close by a
+/// key, so without a keyboard or a controller nothing could be closed (the user, 2026-12-06).
+pub fn escape_button(ctx: &egui::Context, show: bool) -> bool {
+    show && round_button(ctx, "escape", 3, |p, c, size, k| {
+        let r = size * 0.17;
+        let line = egui::Stroke::new(2.5 * k, egui::Color32::WHITE);
+        p.line_segment([c + egui::vec2(-r, -r), c + egui::vec2(r, r)], line);
+        p.line_segment([c + egui::vec2(-r, r), c + egui::vec2(r, -r)], line);
+    })
+}
+
+/// The first button, over the keyboard's, while `show` (in the world): a tap on it is the main menu's key (true
+/// when tapped). Without a keyboard or a controller nothing else opens the menu (the user, on the device,
+/// 2026-12-07). The order (menu, keyboard, close, from the place the keyboard's button first had) is the user's
+/// too.
+pub fn menu_button(ctx: &egui::Context, show: bool) -> bool {
+    show && round_button(ctx, "menu", 1, |p, c, size, k| {
+        let r = size * 0.2;
+        let line = egui::Stroke::new(2.5 * k, egui::Color32::WHITE);
+        for dy in [-0.3, 0.0, 0.3] {
+            p.line_segment([c + egui::vec2(-r, size * dy * 0.5), c + egui::vec2(r, size * dy * 0.5)], line);
+        }
+    })
+}
+
+/// A finger's tap that is on no actor exactly: the actor `pick` finds at one of eight places a finger's
+/// half-width (22 points) round `at` (the window's pixels), if any. A finger covers what it taps, and a tap just
+/// off an actor was taken as a tap on nothing (the user, on the device, 2026-12-07).
+pub fn near(at: (f64, f64), pick: impl Fn((f64, f64)) -> Option<u32>) -> Option<u32> {
+    let r = 22.0 * f64::from(super::window::scale());
+    (0..8).find_map(|i| {
+        let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
+        pick((at.0 + r * a.cos(), at.1 + r * a.sin()))
+    })
+}
+
 /// The left button's release ends a press that became a two-finger drag: it is no click on the world.
 pub fn took_press() -> bool {
     TOOK.get()
+}
+
+/// Where the screen was last touched (a fraction of its height, from the top), if that was a moment ago: the
+/// text field a tap opened is taken to be there (src/ios/keyboard.rs).
+pub fn last_tap() -> Option<f32> {
+    TAP.get().filter(|(_, at)| at.elapsed() < Duration::from_secs(20)).map(|(y, _)| y)
 }
 
 /// The mouse events one touch event stands for, to be handled now. The pointer moves at once; the button and the
@@ -77,7 +189,13 @@ pub fn took_press() -> bool {
 /// - the pointer's leaving a frame after the release. The client's windows take a click only with a pointer over
 ///   them (`UiInput` reads egui's hover position, gone the moment the pointer leaves): with both in one frame no
 ///   tap on the login screen or a classic window did anything (the user, 2026-12-06).
-pub fn as_pointer(t: &Touch) -> Vec<WindowEvent> {
+pub fn as_pointer(t: &Touch, height: u32) -> Vec<WindowEvent> {
+    if t.phase == TouchPhase::Started {
+        BEGUN.set(BEGUN.get() + 1);
+    }
+    if t.phase == TouchPhase::Started && height > 0 {
+        TAP.set(Some((t.location.y as f32 / height as f32, Instant::now())));
+    }
     let device_id = DeviceId::dummy();
     let moved = WindowEvent::CursorMoved { device_id, position: t.location };
     let button = |state| WindowEvent::MouseInput { device_id, state, button: MouseButton::Left };
