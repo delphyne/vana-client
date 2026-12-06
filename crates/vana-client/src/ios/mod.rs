@@ -8,6 +8,7 @@ pub mod scene;
 #[cfg(target_env = "sim")]
 mod sim;
 pub mod system;
+pub mod touch;
 pub mod window;
 
 /// Before the event loop runs.
