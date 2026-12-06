@@ -923,6 +923,8 @@ impl Config {
         if c.move_rate != crate::client::ground::MOVE_RATE_TICK {
             c.move_rate = crate::client::ground::MOVE_RATE_GAME;
         }
+        #[cfg(target_os = "ios")]
+        crate::ios::paths::fix(&mut c);
         c
     }
 
@@ -1152,6 +1154,10 @@ impl Config {
 
     /// The scene's size for a window of `window` pixels (0003 / 0004; 0 = the window's, not retail).
     pub fn background(&self, window: [u32; 2]) -> [u32; 2] {
+        // iOS (not retail): the screen turns and folds, so the scene's size follows it (src/ios/window.rs).
+        #[cfg(target_os = "ios")]
+        return crate::ios::window::scene_size(window);
+        #[cfg(not(target_os = "ios"))]
         match [self.tool("0003"), self.tool("0004")] {
             [w, h] if w > 0 && h > 0 => [w.min(8192), h.min(8192)],
             _ => window,
