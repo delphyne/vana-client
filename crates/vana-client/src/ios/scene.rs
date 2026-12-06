@@ -55,6 +55,7 @@ pub fn adopt(window: &winit::window::Window) {
     let view = unsafe { Retained::retain(h.ui_view.as_ptr().cast::<AnyObject>()) };
     VIEW.with(|v| *v.borrow_mut() = view);
     attach();
+    super::lifecycle::keep_awake();
 }
 
 /// Gives winit's window to the scene once both exist.
