@@ -1960,6 +1960,12 @@ impl GameUi {
         self.batch.vertex_count()
     }
 
+    /// iOS (not retail): the frame's quads drawn `dy` higher (src/ios/keyboard.rs).
+    #[cfg(target_os = "ios")]
+    pub fn lift(&mut self, dy: f32) {
+        self.batch.lift(dy);
+    }
+
     /// Clips what is pushed next to (x, y, w, h); None ends it.
     pub fn clip(&mut self, clip: Option<[f32; 4]>) {
         self.batch.set_clip(clip);

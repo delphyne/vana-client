@@ -74,6 +74,8 @@ mod input;
 mod iteminfo;
 mod items;
 mod keepawake;
+#[cfg(target_os = "ios")]
+mod keyboard_gc;
 mod lamps;
 mod lifts;
 mod listsearch;
@@ -1056,10 +1058,11 @@ fn login_window(
     let code_w = lu.text_width("00000000").max(lu.text_width(fields[n - 1].hint)) + 12.0;
     let upd_w = (lu.label_width(UPD) + 14.0).max(88.0);
     // Room for Update beside the box whether it shows or not, so nothing moves when it appears.
-    let (ww, wh) = (
-        380.0f32.max(148.0 + check_w + 8.0 + upd_w + 16.0).max(148.0 + code_w + 16.0 + trust_w + 16.0) * f,
-        base_h * f,
-    );
+    let base_w = 380.0f32.max(148.0 + check_w + 8.0 + upd_w + 16.0).max(148.0 + code_w + 16.0 + trust_w + 16.0);
+    // iOS (not retail): nor wider than the screen, which a tall one is not by much (the iPhone Duo upright).
+    #[cfg(target_os = "ios")]
+    let f = f.min(0.96 * sw / base_w);
+    let (ww, wh) = (base_w * f, base_h * f);
     // Centred between the title logo's foot (about half the height) and the copyright line (about 0.8); a larger
     // form stays below the logo's "ONLINE" line.
     let (wx, wy) = (((sw - ww) / 2.0).round(), (sh * 0.65 - wh / 2.0).max(sh * 0.52).round());
@@ -1068,6 +1071,15 @@ fn login_window(
         let w = if trusting && i == n - 1 { code_w * f } else { ww - 164.0 * f };
         [wx + 148.0 * f, row(i), w, 18.0 * f]
     };
+    // iOS (not retail): the on-screen keyboard while a text field has the focus (src/ios/keyboard.rs).
+    #[cfg(target_os = "ios")]
+    if *focus < n && !fields[*focus].read_only && combo.is_none() && !busy {
+        let r = field_rect(*focus);
+        crate::ios::keyboard::want_field(
+            Some((r[1] + r[3]) / sh),
+            fields[*focus].secret.then(|| fields[*focus].text.as_str()),
+        );
+    }
     // Remember password: the game font's box (filled when on) and its caption under the fields.
     let check_rect = [wx + 148.0 * f, row(check), check_w * f, 18.0 * f];
     let trust_rect = [wx + (148.0 + code_w + 16.0) * f, row(n - 1), trust_w * f, 18.0 * f];
@@ -15784,10 +15796,22 @@ impl App {
         let hud = &self.hud_blockers;
         let last_pick = &mut self.last_pick;
         let mut world_click = |phase: &mut Phase, b: (f64, f64), left: bool, drag: bool| -> bool {
-            let on_hud = hud.iter().any(|r| inside(r, (b.0 as f32 * k.0, b.1 as f32 * k.1)));
+            // iOS (not retail): the HUD is drawn lifted over the on-screen keyboard (src/ios/keyboard.rs).
+            #[cfg(target_os = "ios")]
+            let hud_y = b.1 + crate::ios::keyboard::lift_pixels();
+            #[cfg(not(target_os = "ios"))]
+            let hud_y = b.1;
+            let on_hud = hud.iter().any(|r| inside(r, (b.0 as f32 * k.0, hud_y as f32 * k.1)));
             let Phase::World(world) = phase else { return false };
             let aspect = cfgapply::aspect(size, retail_aspect, world.game.get(0x43));
             let picked = if left { Self::under_pointer(world, b, size, aspect).0 } else { None };
+            // iOS (not retail): a finger's tap takes the actor nearest it within a finger's width (src/ios/touch.rs).
+            #[cfg(target_os = "ios")]
+            let picked = picked.or_else(|| {
+                (left && !drag)
+                    .then(|| crate::ios::touch::near(b, |p| Self::under_pointer(world, p, size, aspect).0))
+                    .flatten()
+            });
             // Ours (the modern UI's mouse contract): a second plain left click on the same actor within the
             // double-click time runs the safe default (talk to an NPC, check anyone else). It gets past the action menu
             // the first click opened, so it does the same whether or not the actor was the target already.
@@ -15820,6 +15844,15 @@ impl App {
             {
                 world.actor_menu = Some(id);
                 return false;
+            }
+            // iOS (not retail): a tap on no actor is the right click (it cancels the prompt or clears the target),
+            // which a finger has no other way to make; retail's left click there confirms the target, so a tap
+            // meant for another actor that missed it opened the action menu on the old one (the user, on the
+            // device, 2026-12-07). A locked target keeps retail's confirm, and a tap on the target confirms it.
+            #[cfg(target_os = "ios")]
+            if left && !drag && picked.is_none() && (!world.locked || target::sub_up(world)) {
+                *last_pick = None;
+                return target::click(world, None, false, false, false);
             }
             // A click answering the sub-target prompt is no first click.
             let first = left && !drag && !double && !target::sub_up(world);
@@ -16044,6 +16077,26 @@ impl App {
         // Over a modern panel the pointer is egui's: the game's windows get no clicks or wheel there.
         let mine = !(matches!(&self.phase, Phase::World(w) if w.modern)
             && (ctx.is_pointer_over_egui() || ctx.egui_is_using_pointer()));
+        // iOS (not retail): a button to tap for Escape while a window or the chat line has the keys (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        {
+            // With nothing of those open and the on-screen keyboard up, the button puts the keyboard away.
+            let closes = matches!(&self.phase, Phase::World(w) if self.input.window_active() || text_field_open(w));
+            if crate::ios::touch::escape_button(ctx, closes || crate::ios::keyboard::shown()) {
+                if closes { keyboard_gc::tap(KeyCode::Escape) } else { crate::ios::keyboard::dismiss() }
+            }
+            // So does a controller's cancel or a keyboard's Escape (egui's Escape key this frame) with nothing left
+            // for it to cancel, a target included.
+            let idle = !closes && !matches!(&self.phase, Phase::World(w) if w.target.is_some());
+            if idle && crate::ios::keyboard::shown() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                crate::ios::keyboard::dismiss();
+            }
+        }
+        // iOS (not retail): a button for the main menu's key, over the keyboard's (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        if crate::ios::touch::menu_button(ctx, matches!(self.phase, Phase::World(_))) {
+            keyboard_gc::tap(KeyCode::NumpadSubtract);
+        }
         let input = ctx.input(|i| UiInput {
             wheel: if mine { notches as i32 } else { 0 },
             // No pointer while the mouse is outside the window, warped or not.
@@ -17303,6 +17356,11 @@ impl App {
                             && let Some(n) = random_name(*race, *face)
                         {
                             *new_name = n;
+                        }
+                        // iOS (not retail): the on-screen keyboard for the character's name.
+                        #[cfg(target_os = "ios")]
+                        if step == 5 && !world_open && !popup && !busy {
+                            crate::ios::keyboard::want(None);
                         }
                         for ev in input.events.iter().filter(|_| !busy) {
                             match ev {
@@ -18861,6 +18919,34 @@ impl App {
                 .any(|e| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, .. }));
             w.lua.synth_keys = self.synth_events.iter().any(|e| matches!(e, egui::Event::Key { .. }));
         }
+        // iOS (not retail): a hardware keyboard's keys (keyboard_gc.rs), entering as a mod's pressed keys do.
+        #[cfg(target_os = "ios")]
+        {
+            raw.events.extend(crate::ios::touch::announce());
+            // The bar over the on-screen keyboard (src/ios/keyboard.rs): its keys and its Paste.
+            raw.events.extend(crate::ios::keyboard::pasted());
+            crate::ios::keyboard::keys().into_iter().for_each(keyboard_gc::tap);
+            let mods_own = self.synth_events.len();
+            for c in keyboard_gc::poll() {
+                let (ctrl, alt, shift) = keyboard_gc::modifiers();
+                let k = lua::input::Synth { key: c.key, down: Some(c.down), ctrl, alt, shift };
+                if !c.repeat {
+                    self.synth_key(&k);
+                    continue;
+                }
+                for mut e in k.egui_events() {
+                    if let egui::Event::Key { repeat, .. } = &mut e {
+                        *repeat = true;
+                    }
+                    self.synth_events.push(e);
+                }
+            }
+            self.mods = keyboard_gc::modifiers_state();
+            // The key functions take a key at the next frame's start (key_functions runs before this), so egui gets
+            // it then too: a desktop's key reaches both in one frame, and the classic windows count on that.
+            let now = self.synth_events.split_off(mods_own);
+            self.synth_events.extend(keyboard_gc::a_frame_late(now));
+        }
         raw.events.append(&mut self.synth_events);
         self.numpad_presses.append(&mut self.numpad_synth);
         // A game controller through retail's pad word and stick bytes (client/gamepad.rs); the windows get the keys its
@@ -19147,7 +19233,17 @@ impl App {
         let ctx = gfx.egui_ctx.clone();
         self.update_netwait(dt);
         let before = self.ui_snap();
-        let mut output = perf::timed(|| "egui".into(), || ctx.run_ui(raw, |ui| self.ui(ui.ctx(), size)));
+        let mut output = perf::timed(
+            || "egui".into(),
+            || {
+                ctx.run_ui(raw, |ui| {
+                    self.ui(ui.ctx(), size);
+                    // iOS (not retail): the panels the on-screen keyboard would cover, drawn above it (src/ios/keyboard.rs).
+                    #[cfg(target_os = "ios")]
+                    crate::ios::keyboard::lift_shapes(ui.ctx());
+                })
+            },
+        );
         // Presses no key event took (no world this frame, or a window's text field had the keys).
         self.numpad_presses.clear();
         self.egui_deltas.append(std::mem::take(&mut output.textures_delta));
@@ -19244,8 +19340,20 @@ impl App {
                 });
             }
         }
+        // iOS (not retail): the on-screen keyboard for the other text fields, and the view kept above it.
+        #[cfg(target_os = "ios")]
+        {
+            if matches!(&self.phase, Phase::World(w) if text_field_open(w)) {
+                crate::ios::keyboard::want(None);
+            }
+            let panels = matches!(&self.phase, Phase::World(w) if w.modern);
+            crate::ios::keyboard::frame(&gfx.window, &ctx, panels, &mut platform.ime, ctx.viewport_rect());
+        }
         gfx.egui_state.handle_platform_output(&gfx.window, platform);
-        let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
+        #[cfg_attr(not(target_os = "ios"), expect(unused_mut))]
+        let mut jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
+        #[cfg(target_os = "ios")]
+        crate::ios::keyboard::lift_jobs(&ctx, &mut jobs);
         // egui-wgpu writes its meshes too (update_buffers): counted with ours.
         let egui_bytes: usize = jobs
             .iter()
@@ -19702,6 +19810,9 @@ impl App {
             }
             g.counts.ui_vertices = lu.vertex_count();
             lu.scene_depth = g.drew_world.then(|| scene_depth.clone());
+            // iOS (not retail): the windows drawn lifted over the on-screen keyboard (src/ios/keyboard.rs).
+            #[cfg(target_os = "ios")]
+            lu.lift(crate::ios::keyboard::lift_layout(&gfx.egui_ctx, self.cfg.ui_size(size), size));
             mark!("blit");
             perf::timed(
                 || "ui render".into(),
@@ -19967,6 +20078,9 @@ impl App {
         let mut raw = self.frame_input(&mut gfx, dt);
         let size = [gfx.config.width, gfx.config.height];
         let mut script_shot = self.drive_frame(&gfx, &mut raw);
+        // iOS (not retail): the UI is drawn lifted over the on-screen keyboard, and touches follow (src/ios/keyboard.rs).
+        #[cfg(target_os = "ios")]
+        crate::ios::keyboard::lift_input(&gfx.egui_ctx, &mut raw);
         let game_shot = self.shot_requests(&mut script_shot);
         let shoot = shoot || script_shot.is_some();
         let (jobs, pixels_per_point) = self.frame_ui(&mut gfx, raw, size, dt);
@@ -21838,7 +21952,7 @@ impl ApplicationHandler for App {
         };
         let window = Arc::new(event_loop.create_window(attrs).expect("creating the window"));
         #[cfg(target_os = "ios")]
-        crate::ios::scene::adopt(&window);
+        crate::ios::adopt(&window);
         #[cfg(windows)]
         windpi::keep_size(&window);
         // A first start (no config yet): Menu Size and Interface Size from the screen's size (client/screen.rs).
@@ -21951,11 +22065,15 @@ impl ApplicationHandler for App {
         }
         #[cfg(target_os = "ios")]
         if let WindowEvent::Touch(t) = &event {
-            for e in crate::ios::touch::as_pointer(t) {
+            let height = self.gfx.as_ref().map_or(0, |g| g.config.height);
+            for e in crate::ios::touch::as_pointer(t, height) {
                 self.window_event(event_loop, id, e);
             }
             return;
         }
+        // iOS (not retail): Return as the Enter key; a hardware keyboard's keys come from keyboard_gc.rs.
+        #[cfg(target_os = "ios")]
+        let Some(event) = keyboard_gc::fix(event) else { return };
         #[cfg(not(target_os = "ios"))]
         let _ = id;
         // Voice chat's push-to-talk sees every key and button (and takes none); Ctrl+Alt+Shift+V is its window's,

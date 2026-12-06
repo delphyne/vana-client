@@ -787,6 +787,11 @@ fn field(ui: &mut Ui, m: &Modern, text: &str, empty: &str, caret: Option<usize>)
     }
     let font = FontId::proportional(m.theme.ui);
     let at = pos2(r.min.x + 12.0, r.center().y);
+    // iOS (not retail): the on-screen keyboard keeps off the field being typed in and its panel (src/ios/keyboard.rs).
+    #[cfg(target_os = "ios")]
+    if caret.is_some() {
+        crate::ios::keyboard::typing_at(ui, r);
+    }
     if text.is_empty() {
         ui.painter().text(at, Align2::LEFT_CENTER, empty, font.clone(), m.theme.color("muted"));
     } else {
