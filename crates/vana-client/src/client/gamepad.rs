@@ -853,6 +853,10 @@ impl Gamepad {
         if self.dinput.is_some() || (!self.dinput_tried && self.hwnd != 0) {
             return;
         }
+        // iOS (not retail): gilrs has no backend there; gamepad_gc.rs reads the pads.
+        if cfg!(target_os = "ios") {
+            return;
+        }
         let now = Instant::now();
         if self.gilrs.is_none() && self.next_try.is_none_or(|t| now >= t) {
             self.next_try = Some(now + RETRY);
@@ -904,6 +908,10 @@ impl Gamepad {
             return self.read_retail(set, dt);
         }
         let _ = dt;
+        #[cfg(target_os = "ios")]
+        if let Some(p) = super::gamepad_gc::state() {
+            return Some(p);
+        }
         #[cfg(target_os = "linux")]
         if let Some(s) = &mut self.sdl {
             s.update();
@@ -1090,6 +1098,10 @@ impl Gamepad {
             .collect();
         v.sort();
         let mut v: Vec<String> = v.into_iter().map(|p| p.1).collect();
+        #[cfg(target_os = "ios")]
+        if v.is_empty() {
+            v = super::gamepad_gc::names();
+        }
         // SDL and XInput see gilrs's pads too: their list only when gilrs has none.
         #[cfg(target_os = "linux")]
         if let (true, Some(s)) = (v.is_empty(), &self.sdl) {

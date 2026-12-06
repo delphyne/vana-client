@@ -63,6 +63,8 @@ mod footsteps;
 mod game_ui;
 mod gamepad;
 mod gamepad_dinput;
+#[cfg(target_os = "ios")]
+mod gamepad_gc;
 #[cfg(target_os = "linux")]
 mod gamepad_sdl;
 #[cfg(any(windows, test))]
