@@ -19,9 +19,23 @@ pub fn adopt(window: &winit::window::Window) {
     keyboard::plain_typing(window);
 }
 
+/// Each frame, before egui-winit takes the frame's output (`ime`: its text input; `screen`: egui's screen).
+/// `panels`: the modern UI's panels are what is on the screen (in the world), for the keyboard to lift one by one.
+pub fn frame(
+    window: &winit::window::Window,
+    ctx: &egui::Context,
+    panels: bool,
+    ime: &mut Option<egui::output::IMEOutput>,
+    screen: egui::Rect,
+) {
+    self::window::fit(window);
+    keyboard::frame(window, ctx, panels, ime, screen);
+}
+
 /// Before the event loop runs.
 pub fn init() {
     scene::init();
+    window::init();
     keyboard::init();
     #[cfg(target_env = "sim")]
     sim::init();

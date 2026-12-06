@@ -569,7 +569,12 @@ impl Camera {
     }
 
     pub fn proj(&self, aspect: f32) -> Mat4 {
-        let mut m = glam::camera::rh::proj::directx::perspective(self.fov_y, aspect, NEAR, FAR);
+        // iOS (not retail): a view taller than retail's narrowest keeps that one's width (src/ios/window.rs).
+        #[cfg(target_os = "ios")]
+        let fov_y = crate::ios::window::fov_y(self.fov_y, aspect);
+        #[cfg(not(target_os = "ios"))]
+        let fov_y = self.fov_y;
+        let mut m = glam::camera::rh::proj::directx::perspective(fov_y, aspect, NEAR, FAR);
         // clip.w = -z view, so the NDC offset goes into the z column negated.
         m.z_axis.x -= self.jitter.x;
         m.z_axis.y -= self.jitter.y;

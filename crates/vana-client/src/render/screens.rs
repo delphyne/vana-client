@@ -87,6 +87,57 @@ pub struct TextSlot {
     pub align: u8,
 }
 
+/// The vertical scale of the title's art, where `sx` and `sy` stretch its 1024x768 design to the UI area: `sy`, the
+/// plain stretch, but on iOS (not retail) a screen taller than the design keeps the art's shape (src/ios/window.rs).
+fn title_art_scale(sx: f32, sy: f32) -> f32 {
+    #[cfg(target_os = "ios")]
+    return crate::ios::window::title_scale(sx, sy);
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = sx;
+        sy
+    }
+}
+
+/// How far down a block of the title's art goes (the design rows it covers) when it is drawn at the vertical scale
+/// `ay` rather than `sy`: its middle stays where the stretch puts it. Nothing when the two are the same.
+fn title_drop(rows: (f32, f32), sy: f32, ay: f32) -> f32 {
+    ((rows.0 + rows.1) / 2.0 * (sy - ay)).round()
+}
+
+/// The design rows cells cover.
+fn cell_rows<'a>(cells: impl Iterator<Item = &'a Cell>) -> (f32, f32) {
+    let ys = cells.flat_map(|c| c.corners.iter().map(|p| p[1] as f32));
+    let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+    if lo > hi { (0.0, 0.0) } else { (lo, hi) }
+}
+
+/// The design rows the title's five buttons cover (loby2win's children).
+fn button_rows(m: &Menu) -> (f32, f32) {
+    let ys = m.elements.iter().skip(1).map(|c| ((m.elements[0].y + c.y) as f32, c.h as f32));
+    let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), (y, h)| (lo.min(y), hi.max(y + h)));
+    if lo > hi { (0.0, 0.0) } else { (lo, hi) }
+}
+
+/// How the title's buttons (and the panel behind them) are drawn: a design point (x, y), `shift` added to x, goes
+/// to (x * bx + dx, y * by + dy), as [bx, by, dx, dy]. The plain stretch, [sx, sy, 0, 0], except on a tall iOS
+/// screen (not retail; title_art_scale): there the block keeps its shape about the middle the stretch gives it,
+/// at a size a finger can hit (src/ios/window.rs).
+fn button_fit(m: &Menu, sx: f32, sy: f32, shift: f32) -> [f32; 4] {
+    if title_art_scale(sx, sy) == sy {
+        return [sx, sy, 0.0, 0.0];
+    }
+    #[cfg(target_os = "ios")]
+    let b = crate::ios::window::title_button_scale(sx, sy);
+    #[cfg(not(target_os = "ios"))]
+    let b = sy;
+    let xs = m.elements.iter().skip(1).map(|c| ((m.elements[0].x + c.x) as f32, c.w as f32));
+    let (x0, x1) = xs.fold((f32::MAX, f32::MIN), |(lo, hi), (x, w)| (lo.min(x), hi.max(x + w)));
+    let (y0, y1) = button_rows(m);
+    let mid_x = if x0 > x1 { 0.0 } else { (x0 + x1) / 2.0 + shift };
+    [b, b, (mid_x * (sx - b)).round(), ((y0 + y1) / 2.0 * (sy - b)).round()]
+}
+
 /// The title screen (lobby main menu). `lobby` is file 39541 with 39542 and the window style file
 /// absorbed; `style` is that style's "win00" library.
 pub fn title_screen(lobby: &UiFile, style: &SpriteLib, w: f32, h: f32, st: &TitleState) -> (UiBatch, Vec<TextSlot>) {
@@ -95,11 +146,16 @@ pub fn title_screen(lobby: &UiFile, style: &SpriteLib, w: f32, h: f32, st: &Titl
     let Some(lib) = lobby.lib("menu    lobbywin") else { return (b, text) };
     // The title draws in a 1024x768 design space stretched to the UI area (FUN_10235810, FUN_10235620).
     let (sx, sy) = (w / 1024.0, h / 768.0);
+    // Each block of the art (the logo, the copyright line, the buttons, the expansion logos, the wardrobe icons) at
+    // the vertical scale `ay` about its own middle: `sy` and no move, except on a tall iOS screen (title_art_scale).
+    let ay = title_art_scale(sx, sy);
+    let [bx, by, bdx, bdy] =
+        lobby.menu("menu    loby2win").map_or([sx, sy, 0.0, 0.0], |m| button_fit(m, sx, sy, st.shift));
 
     // loby1win (FUN_1023a9c0): panel 0xba, a 2x wash of sprite 0's first cell, then sprite 0's art.
     // 0xba is the shadow panel behind the five buttons.
     if st.buttons && !st.modern {
-        b.push_sprite(lobby, lib, 0xba, (st.shift * sx).trunc(), 0.0, sx, sy, 0xf080_8080, 0);
+        b.push_sprite(lobby, lib, 0xba, (st.shift * bx + bdx).trunc(), bdy, bx, by, 0xf080_8080, 0);
     }
     if let Some(c) = lib.sprites.first().and_then(|s| s.cells.first()) {
         b.push_cell_rect(lobby, c, -15.0, -15.0, w / 2.0 + 15.0, h / 2.0 + 15.0, 2.0, 2.0, 0x4080_8080, 0);
@@ -107,7 +163,14 @@ pub fn title_screen(lobby: &UiFile, style: &SpriteLib, w: f32, h: f32, st: &Titl
     if let Some(s) = lib.sprites.first() {
         // The whole sprite sits at the window's position (FUN_10245120), so the copyright moves with the art.
         for c in s.cells.iter().skip(1) {
-            b.push_cell(lobby, c, st.shift * sx, 0.0, sx, sy, 0xf080_8080, 0);
+            // A cell's block: the cells on its rows (the logo is one cell, the copyright line two side by side).
+            let (y0, y1) = cell_rows(std::iter::once(c));
+            let block = s.cells.iter().skip(1).filter(|o| {
+                let (a, b) = cell_rows(std::iter::once(*o));
+                a < y1 && b > y0
+            });
+            let drop = title_drop(cell_rows(block), sy, ay);
+            b.push_cell(lobby, c, st.shift * sx, drop, sx, ay, 0xf080_8080, 0);
         }
     }
 
@@ -123,7 +186,7 @@ pub fn title_screen(lobby: &UiFile, style: &SpriteLib, w: f32, h: f32, st: &Titl
         for (i, &(on, off)) in TITLE_BUTTONS.iter().enumerate() {
             let Some(c) = m.elements.iter().find(|e| e.id as usize == i + 1) else { continue };
             let on = if st.enabled[i] { on } else { off };
-            let (cx, cy) = button_pos(m, c, sx, sy, st.shift);
+            let (cx, cy) = button_pos(m, c, [bx, by, bdx, bdy], st.shift);
             let selected = i == st.selected;
             let tint = if selected { 0x8080_5020 } else { 0x8080_8080 };
             // The selected child of the active menu sits one pixel up-left (FUN_101155e0), down-right while pressed.
@@ -133,21 +196,21 @@ pub fn title_screen(lobby: &UiFile, style: &SpriteLib, w: f32, h: f32, st: &Titl
                 _ if selected => -1.0,
                 _ => 0.0,
             };
-            b.push_sprite(lobby, lib, on as usize - 1, cx + d, cy + d, sx, sy, tint, 0);
+            b.push_sprite(lobby, lib, on as usize - 1, cx + d, cy + d, bx, by, tint, 0);
             // FUN_10119fb0 (N = 9): rings centred by the whole scale, as retail (off-centre when sx != 1).
             if let Some((c, true)) = press {
                 let (bw, bh) = (sprite_width(lib, on as usize - 1), sprite_height(lib, on as usize - 1));
                 for (s, a, blend) in press_rings(9.0, c) {
-                    let x = cx + d - ((sx * s - 1.0) * bw / 2.0).trunc();
-                    let y = cy + d - ((sy * s - 1.0) * bh / 2.0).trunc();
-                    b.push_sprite(lobby, lib, on as usize - 1, x, y, sx * s, sy * s, a << 24 | 0x80_5020, blend);
+                    let x = cx + d - ((bx * s - 1.0) * bw / 2.0).trunc();
+                    let y = cy + d - ((by * s - 1.0) * bh / 2.0).trunc();
+                    b.push_sprite(lobby, lib, on as usize - 1, x, y, bx * s, by * s, a << 24 | 0x80_5020, blend);
                 }
             }
             if selected
                 && st.hand
                 && let Some(anc) = lobby.lib("anc     anc_s")
             {
-                b.set_hand(&m.name, c.id, [cx, cy, c.w as f32 * sx, c.h as f32 * sy]);
+                b.set_hand(&m.name, c.id, [cx, cy, c.w as f32 * bx, c.h as f32 * by]);
                 // Cursor at child pos + child/window header (+6, +8) (FUN_10116b10), unscaled.
                 let ox = (i16::from_le_bytes([c.head[6], c.head[7]])
                     + i16::from_le_bytes([m.elements[0].head[6], m.elements[0].head[7]]))
@@ -170,23 +233,32 @@ pub fn title_screen(lobby: &UiFile, style: &SpriteLib, w: f32, h: f32, st: &Titl
         }
     }
     // Retail dims unowned logos (0x5040_4040); we list only what the server enables.
+    let logo_cells = TITLE_LOGOS.iter().filter_map(|&l| lib.sprites.get(l as usize)).flat_map(|s| s.cells.iter());
+    let logos_drop = title_drop(cell_rows(logo_cells), sy, ay);
     for (_, &logo) in TITLE_LOGOS.iter().enumerate().filter(|(i, _)| st.owned & (1 << i) != 0) {
-        b.push_sprite(lobby, lib, logo as usize, 0.0, 0.0, sx, sy, 0xff80_8080, 0);
+        b.push_sprite(lobby, lib, logo as usize, 0.0, logos_drop, sx, ay, 0xff80_8080, 0);
     }
     if st.buttons {
         for i in 0..6 {
             let on = st.wardrobes >> (i + 2) & 1 != 0;
             let (x, y) = (((74 + 21 * i) as f32 * w / 640.0).trunc(), (360.0 * h / 480.0).trunc());
             let (tint, blend) = if on { (0xff80_8080, 0) } else { (0x5040_4040, 0x44) };
-            b.push_sprite(lobby, lib, WARDROBE_ICONS + i, x, y, sx * 1.7, sy * 1.8, tint, blend);
+            // The icons are 16 design rows tall.
+            let y = y + (8.0 * 1.8 * (sy - ay)).round();
+            // Clear of the buttons where they are drawn larger (button_fit).
+            let foot = lobby.menu("menu    loby2win").filter(|_| by != sy).map(|m| button_rows(m).1 * by + bdy);
+            let y = foot.map_or(y, |f| y.max(f + 8.0));
+            b.push_sprite(lobby, lib, WARDROBE_ICONS + i, x, y, sx * 1.7, ay * 1.8, tint, blend);
         }
     }
     (b, text)
 }
 
-/// Child rect = window pos + child offset, then scaled by (sx, sy) (FUN_10235620).
-fn button_pos(m: &Menu, c: &crate::dat::ui::MenuElement, sx: f32, sy: f32, shift: f32) -> (f32, f32) {
-    ((((m.elements[0].x + c.x) as f32 + shift) * sx).trunc(), ((m.elements[0].y + c.y) as f32 * sy).trunc())
+/// Child rect = window pos + child offset, then scaled by (sx, sy) (FUN_10235620). `fit`: button_fit's scales and
+/// moves ([sx, sy, 0, 0] for the plain stretch).
+fn button_pos(m: &Menu, c: &crate::dat::ui::MenuElement, fit: [f32; 4], shift: f32) -> (f32, f32) {
+    let [bx, by, dx, dy] = fit;
+    ((((m.elements[0].x + c.x) as f32 + shift) * bx + dx).trunc(), ((m.elements[0].y + c.y) as f32 * by + dy).trunc())
 }
 
 /// Screen rects (x, y, w, h) of the five title buttons, for mouse hits.
@@ -195,11 +267,14 @@ pub fn title_button_rects(lobby: &UiFile, w: f32, h: f32, shift: f32) -> Vec<[f3
         return Vec::new();
     };
     let (sx, sy) = (w / 1024.0, h / 768.0);
+    // As title_screen draws them.
+    let fit = button_fit(m, sx, sy, shift);
+    let [sx, sy, ..] = fit;
     let mut out = Vec::new();
     for (i, &(on, _)) in TITLE_BUTTONS.iter().enumerate() {
         let Some(c) = m.elements.iter().find(|e| e.id as usize == i + 1) else { continue };
         let Some(s) = lib.sprites.get(on as usize - 1) else { continue };
-        let (cx, cy) = button_pos(m, c, sx, sy, shift);
+        let (cx, cy) = button_pos(m, c, fit, shift);
         let pts = s.cells.iter().flat_map(|c| c.corners);
         let (x0, y0, x1, y1) = pts.fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |(a, b, c, d), p| {
             (a.min(p[0] as f32), b.min(p[1] as f32), c.max(p[0] as f32), d.max(p[1] as f32))
