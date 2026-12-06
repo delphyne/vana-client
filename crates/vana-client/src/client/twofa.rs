@@ -6,8 +6,11 @@
 //! Game files gives the server its own game folder (Config::server_game_dirs), for one whose text ids follow another
 //! copy of the files than the client's (lenonk/vana-client#137); no server request.
 
+// iOS (not retail): rfd has no backend there.
 use super::game_ui::{GREY, GameUi, WHITE, YELLOW};
 use super::{UiInput, inside};
+#[cfg(target_os = "ios")]
+use crate::ios::rfd;
 use crate::net::auth::{Command, Reply};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

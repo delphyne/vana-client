@@ -17,6 +17,8 @@ mod fx;
 mod gamecfg;
 mod install;
 mod installs;
+#[cfg(target_os = "ios")]
+mod ios;
 mod itemshot;
 mod mpeg1;
 mod padreg;
