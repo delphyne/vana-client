@@ -1,7 +1,10 @@
 //! The runtime helpers mods expect (docs/lua-mods.md 4.1, 4.12, 4.15): files in the mod's data folder, JSON, calls
 //! and events between mods, Shift-JIS and auto-translate text, the clipboard.
 
+// iOS (not retail): rfd has no backend there.
 use super::api::{state, world};
+#[cfg(target_os = "ios")]
+use crate::ios::rfd;
 use mlua::{Function, Lua, LuaSerdeExt, MultiValue, Table, Value, WeakLua};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

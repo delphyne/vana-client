@@ -3,6 +3,12 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // iOS (the ios branch; not upstream): unrar_sys builds its C++ without naming the C++ library for this
+    // target, and the main thread gets 1 MB of stack as on Windows (macOS 8), so the same 16 MB is asked for.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rustc-link-lib=c++");
+        println!("cargo:rustc-link-arg-bins=-Wl,-stack_size,0x1000000");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

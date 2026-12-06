@@ -3,7 +3,10 @@
 //! Square Enix, installs its game files, brings them up to date and deletes what it downloaded, or to point at game
 //! files already on disk.
 
+// iOS (not retail): rfd has no backend there.
 use crate::install::Progress;
+#[cfg(target_os = "ios")]
+use crate::ios::rfd;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
