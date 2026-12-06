@@ -19347,7 +19347,7 @@ impl App {
                 crate::ios::keyboard::want(None);
             }
             let panels = matches!(&self.phase, Phase::World(w) if w.modern);
-            crate::ios::keyboard::frame(&gfx.window, &ctx, panels, &mut platform.ime, ctx.viewport_rect());
+            crate::ios::frame(&gfx.window, &ctx, panels, &mut platform.ime, ctx.viewport_rect());
         }
         gfx.egui_state.handle_platform_output(&gfx.window, platform);
         #[cfg_attr(not(target_os = "ios"), expect(unused_mut))]
@@ -22148,7 +22148,10 @@ impl ApplicationHandler for App {
                 #[cfg(not(target_os = "ios"))]
                 let now = gfx.window.inner_size();
                 #[cfg(target_os = "ios")]
-                let now = gfx.window.outer_size();
+                let now = {
+                    crate::ios::window::changed();
+                    gfx.window.outer_size()
+                };
                 if now != size {
                     log::info!("window resized to {}x{} (stale {}x{})", now.width, now.height, size.width, size.height);
                 } else {

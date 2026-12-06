@@ -1166,6 +1166,10 @@ impl Config {
 
     /// The UI layout size (0037 / 0038, 0 = the window's): laid out there and stretched to the window.
     pub fn ui_size(&self, window: [u32; 2]) -> [u32; 2] {
+        // iOS (not retail): the screen turns and folds, so the layout follows its shape (src/ios/window.rs).
+        #[cfg(target_os = "ios")]
+        return crate::ios::window::ui_size(window);
+        #[cfg(not(target_os = "ios"))]
         match [self.tool("0037"), self.tool("0038")] {
             [w, h] if w >= 320 && h >= 240 => [w.min(window[0].max(320) * 4), h.min(window[1].max(240) * 4)],
             _ => window,
