@@ -820,6 +820,11 @@ pub fn caret_text(ui: &Ui, m: &Modern, at: egui::Pos2, text: &str, caret: Option
     let shift = (dx + 4.0 - (right - at.x)).max(0.0);
     let clip = Rect::from_min_max(pos2(at.x - 2.0, at.y - 20.0), pos2(right, at.y + 20.0));
     let p = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    // iOS (not retail): the on-screen keyboard keeps off the field being typed in and its panel (src/ios/keyboard.rs).
+    #[cfg(target_os = "ios")]
+    if caret.is_some() {
+        crate::ios::keyboard::typing_at(ui, Rect::from_min_max(pos2(at.x, at.y - 15.0), pos2(right, at.y + 15.0)));
+    }
     p.text(pos2(at.x - shift, at.y), Align2::LEFT_CENTER, text, font.clone(), colour);
     if caret.is_some() && ((ui.ctx().input(|i| i.time) * 1.5) as u64).is_multiple_of(2) {
         let x = at.x - shift + dx;
