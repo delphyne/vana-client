@@ -101,6 +101,9 @@ impl GpuClass {
     pub fn of(info: &wgpu::AdapterInfo, features: wgpu::Features) -> Self {
         if info.device_type == wgpu::DeviceType::Cpu {
             Self::Software
+        } else if cfg!(target_os = "ios") {
+            // iOS (not retail): an Apple GPU without BC textures is not a GLES-class one.
+            Self::Capable
         } else if info.backend == wgpu::Backend::Gl || !features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
             Self::LowSpec
         } else {

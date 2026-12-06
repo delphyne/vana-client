@@ -445,7 +445,7 @@ pub fn font(name: &str) -> Option<&'static [u8]> {
 
 /// System fonts with Japanese (game text, Japanese players' chat) and their face index, tried in order *(ours: none of
 /// the bundled faces has kana or kanji)*.
-const CJK: [(&str, u32); 13] = [
+const CJK: [(&str, u32); 14] = [
     ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 0),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
     ("/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc", 0),
@@ -461,6 +461,9 @@ const CJK: [(&str, u32); 13] = [
     // game's U+266A (a line ending in a music note) drew as a missing glyph with GB alone.
     ("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
     ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+    // iOS (the ios branch): Hiragino Sans W3 is the fifth face of this collection (iOS 27.2's; the faces before
+    // it are the system's own interface faces). Without it no face had kana, kanji or U+266A on a phone.
+    ("/System/Library/Fonts/Core/HiraginoKakuGothic.ttc", 4),
 ];
 
 /// The first of `CJK` present, read once.

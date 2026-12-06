@@ -9637,6 +9637,10 @@ impl App {
     /// Window size and mode (0001 / 0002 / 0034) on the live window. Test runs stay windowed unless
     /// FFXI_TEST_WINDOW is set.
     fn apply_window(&self, window: &Window) {
+        // iOS (not retail): the window is the screen.
+        if cfg!(target_os = "ios") {
+            return;
+        }
         if self.drive.driven() && std::env::var_os("FFXI_TEST_WINDOW").is_none() {
             return;
         }
@@ -21795,6 +21799,8 @@ impl ApplicationHandler for App {
             attrs = attrs.with_position(centred(m, [ww, wh]));
         }
         let attrs = attrs.with_fullscreen(full);
+        #[cfg(target_os = "ios")]
+        let attrs = crate::ios::window::attributes(attrs);
         // Wayland ignores window icons: the compositor finds ours through the app id and vana-client.desktop.
         #[cfg(target_os = "linux")]
         let attrs = {
@@ -21803,6 +21809,8 @@ impl ApplicationHandler for App {
             WindowAttributesExtX11::with_name(attrs, "vana-client", "vana-client")
         };
         let window = Arc::new(event_loop.create_window(attrs).expect("creating the window"));
+        #[cfg(target_os = "ios")]
+        crate::ios::scene::adopt(&window);
         #[cfg(windows)]
         windpi::keep_size(&window);
         // A first start (no config yet): Menu Size and Interface Size from the screen's size (client/screen.rs).
@@ -21822,7 +21830,11 @@ impl ApplicationHandler for App {
         let surface = instance.create_surface(window.clone()).expect("creating the surface");
         self.gpus = crate::render::adapter_names(&instance, Some(&surface));
         let gpu = Gpu::with_adapter(instance, Some(&surface), &self.cfg.gpu).expect("opening the GPU");
+        // iOS (not retail): winit's inner size is the safe area there; the surface is the whole screen.
+        #[cfg(not(target_os = "ios"))]
         let size = window.inner_size();
+        #[cfg(target_os = "ios")]
+        let size = window.outer_size();
         // A low-spec GPU (GL / GLES, no BC textures, a software rasterizer) on a first start (no config file yet):
         // cheaper values than the defaults (Config::low_spec_defaults). An existing config is never rewritten, so an
         // upgrade or one run on another backend (WGPU_BACKEND=gl) leaves the player's settings alone.
@@ -21955,7 +21967,10 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Resized(size) => {
                 // One winit held back (raised inside our handler) can come after a newer size: the window's wins.
+                #[cfg(not(target_os = "ios"))]
                 let now = gfx.window.inner_size();
+                #[cfg(target_os = "ios")]
+                let now = gfx.window.outer_size();
                 if now != size {
                     log::info!("window resized to {}x{} (stale {}x{})", now.width, now.height, size.width, size.height);
                 } else {
@@ -22463,6 +22478,8 @@ pub fn run(cfg: Config, drive: Drive) -> Result<()> {
     }
     crate::patch::adopt_old_ffximain(&cfg.ffxi_dir());
     let event_loop = EventLoop::new()?;
+    #[cfg(target_os = "ios")]
+    crate::ios::init();
     let mut app = App::new(cfg, drive);
     event_loop.run_app(&mut app)?;
     Ok(())

@@ -103,6 +103,13 @@ libloading = "0.8"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFString", "std"] }
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["pwr_mgt"] }
 
+# iOS (the ios branch; not upstream): UIKit, GameController and the audio session are called from src/ios. All
+# three crates are already in the tree through winit, egui-winit and cpal.
+[target."cfg(target_os = \"ios\")".dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+block2 = "0.6.2"
+
 [target."cfg(unix)".dependencies]
 libc = "0.2"
 
