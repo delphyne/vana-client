@@ -823,6 +823,8 @@ pub struct Opts {
     pub touch: bool,
     /// The party window's compact form (config modern_party_compact).
     pub compact: bool,
+    /// As with a controller connected: the cursor's badges.
+    pub pad: bool,
     /// A panel of the kit's controls.
     pub kit: bool,
     /// The UI Modes editor.
@@ -869,6 +871,7 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     m.set_opacity(opts.opacity);
     m.theme.set_touch(opts.touch);
     m.set_party_compact(opts.compact);
+    m.set_pad(opts.pad);
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);
     }

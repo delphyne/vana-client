@@ -556,6 +556,11 @@ Milestone 1:
   top's middle, the location at the top right, the cast bar under the target, and the chat window's stack is the
   vitals, the macro bar, then the action menu. Saved places are kept. `modern-shot --compact` draws it. The macro
   bar is a panel too now ("macro bar"), on the vitals strip or the chat window, moved and docked as any other.
+- Controller badges (2026-12-07, kit.rs `pad_badge`, `pad_arrows`): while a controller is connected the cursor's
+  control carries the confirm button's badge (A) on its ring's corner (`kit::ring`, the cursor's row of `kit::list`),
+  a setting the cursor is on the d-pad's left and right, and the narrow windows' back buttons the cancel button's
+  (B). They stand in for the key help, which the narrow windows leave out. The letters are the default layout's;
+  another layout set in the Controller window still shows them. `modern-shot --pad` draws them.
 - The creator (2026-10-27, modern/lobby.rs creator_screen over client/creator.rs and client/mod.rs, which keep every
   step's rules and keys): one panel where the select list sits, the step's help line and "n/7"; the step's choices as
   rows (the race by its group 6 name, Face / Hair as the stats line's words, the size, job and nation rows'

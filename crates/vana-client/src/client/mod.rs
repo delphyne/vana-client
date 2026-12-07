@@ -15997,6 +15997,7 @@ impl App {
             m.theme.set_touch(self.cfg.modern_touch);
             m.set_macro_bar(self.cfg.modern_macro_bar);
             m.set_party_compact(self.cfg.modern_party_compact);
+            m.set_pad(self.gamepad.connected());
         }
         let ptr_dy = self.ptr_shift();
         let swallow = ctx.input(|i| i.pointer.primary_released()) && std::mem::take(&mut self.swallow_click);
