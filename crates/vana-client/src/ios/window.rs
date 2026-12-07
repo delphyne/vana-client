@@ -249,6 +249,15 @@ pub fn title_button_scale(sx: f32, sy: f32) -> f32 {
     (art * 2.6).min(art + (sy - art) * 2.4)
 }
 
+/// egui's zoom for the modern interface (`Theme::zoom`): 1, whatever the screen's size and the Interface Size
+/// setting. egui multiplies in the screen's pixels to a point, so one of the interface's units is one point: its
+/// body text is 16 points and, in the touch sizes, a row is 44, on the cover screen and the inner one, held either
+/// way. A desktop's zoom goes by the window's size against a 1080-line design, which on a phone's screens (466 to
+/// 669 points across) came to text of 6 to 8 points at the first start's Interface Size.
+pub fn interface_zoom(_window: [u32; 2], _scale: u32) -> f32 {
+    1.0
+}
+
 /// The window's pixels to a point.
 pub fn scale() -> u32 {
     SCALE.load(Ordering::Relaxed).max(1)

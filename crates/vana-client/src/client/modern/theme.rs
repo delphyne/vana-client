@@ -126,6 +126,8 @@ impl Theme {
 
     /// Config `modern_touch`: the touch set of sizes, or the standard one.
     pub fn set_touch(&self, on: bool) {
+        // iOS (not retail): a phone is always touched, whatever the setting says.
+        let on = on || cfg!(target_os = "ios");
         self.metrics.set(if on { Metrics::TOUCH } else { Metrics::STANDARD });
     }
 
@@ -147,6 +149,10 @@ impl Theme {
     /// design is not laid across a width narrower than that.
     /// egui multiplies in the monitor's scale, so a 200% panel draws the interface twice as large.
     pub fn zoom(&self, window: [u32; 2], scale: u32) -> f32 {
+        // iOS (not retail): the interface is laid out in the screen's points (src/ios/window.rs).
+        #[cfg(target_os = "ios")]
+        return crate::ios::window::interface_zoom(window, scale);
+        #[cfg(not(target_os = "ios"))]
         (window[0].min(window[1]) as f32 / 1080.0 * scale as f32 / 100.0).clamp(0.4, 3.0)
     }
 }
