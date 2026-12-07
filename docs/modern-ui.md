@@ -543,6 +543,11 @@ Milestone 1:
   pictures as before. `modern-shot --touch` draws the touch sizes. Not yet sized by it: the HUD panels, the
   Settings window's page list and value rows, the steppers' arrows (`kit::chevrons`, `kit::arrows`), the ON / OFF
   tags, and windows whose rows have no height constant of their own. A window's width is not changed by it.
+- Macro Bar (2026-12-07, Settings > Interface, config modern_macro_bar, default off; modern/macros.rs `macro_bar`):
+  both macro palettes of the open set kept up over the chat window, Ctrl's row over Alt's, for a mouse or a finger.
+  A click runs the macro through the gate its key goes through. A held palette takes its place while Ctrl or Alt is
+  down. Its keys are the held palette's size, narrower when ten of them would not fit the screen. Not drawn by
+  `modern-shot` (it needs a macro book), and not seen in a running client yet.
 - The creator (2026-10-27, modern/lobby.rs creator_screen over client/creator.rs and client/mod.rs, which keep every
   step's rules and keys): one panel where the select list sits, the step's help line and "n/7"; the step's choices as
   rows (the race by its group 6 name, Face / Hair as the stats line's words, the size, job and nation rows'
