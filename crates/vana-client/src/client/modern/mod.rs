@@ -111,6 +111,8 @@ pub struct Modern {
     opacity: std::cell::Cell<f32>,
     /// The macro bar shown (config `modern_macro_bar`; macros.rs).
     macro_bar: std::cell::Cell<bool>,
+    /// The party window's compact form (config `modern_party_compact`; hud.rs).
+    party_compact: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
     dragging: std::cell::RefCell<Option<String>>,
     /// How menu rows look (rows.rs), and window borders (borders.rs).
@@ -216,6 +218,7 @@ impl Modern {
             lobby_text: Default::default(),
             opacity: std::cell::Cell::new(0.85),
             macro_bar: Default::default(),
+            party_compact: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
             images: Default::default(),
@@ -266,6 +269,12 @@ impl Modern {
             display: None,
             name_split: Default::default(),
         }
+    }
+
+    /// The party window's form from the config (Settings' Compact Party).
+    pub fn set_party_compact(&self, on: bool) {
+        self.party_compact.set(on);
+        COMPACT_PLACES.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The macro bar from the config (Settings' Macro Bar).
@@ -696,6 +705,9 @@ fn focus_panel(w: &World) -> Option<&'static str> {
 const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
 const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
 
+/// The compact party window is on (`Modern::set_party_compact`): `default_place` gives its arrangement.
+static COMPACT_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
 /// The right edge's column (the main menu, its submenu and the windows it opens): the panels placed from the right
@@ -721,12 +733,32 @@ fn default_place(id: &str) -> Place {
     let at = |x, y| Place { x, y, ..Default::default() };
     let on =
         |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 4.0, dx: 0.0, right: false }), ..Default::default() };
+    // Flush on a panel, at its left: a panel not shown then leaves what sits on it exactly where the next one down
+    // puts it.
+    let flush =
+        |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 0.0, dx: 0.0, right: false }), ..Default::default() };
+    let compact = COMPACT_PLACES.load(std::sync::atomic::Ordering::Relaxed);
     match id {
         "chat" => Place { x: 0.0121, b: 0.9998, ..Default::default() },
+        // The compact party window (hud.rs): its narrow list on the left edge over the chat window's stack, the
+        // target near the top's middle and the location at the top right, which leaves the chat window's stack to
+        // our vitals, the macro bar and the action menu.
+        "party" if compact => Place { x: 0.004, b: 0.6, ..Default::default() },
+        "target" if compact => at(0.28, 0.2),
+        "where" if compact => at(-0.001, 0.06),
+        "combat" if compact => on("macro bar"),
+        // The cast bar and the pending action's chip under the target, clear of the list.
+        "cast" if compact => at(0.3, 0.34),
+        "pending" if compact => at(0.3, 0.29),
         "party" => Place { x: 0.8836, b: 0.9992, ..Default::default() },
-        "where" => {
-            Place { dock: Some(Dock { to: "chat".into(), gap: -0.5, dx: 1.25, right: false }), ..Default::default() }
-        }
+        // Ours: the compact party window's strip of our vitals on the chat window, the macro bar on it; neither
+        // shown, the location panel is on the chat window as before.
+        "vitals" => flush("chat"),
+        "macro bar" => flush("vitals"),
+        "where" => Place {
+            dock: Some(Dock { to: "macro bar".into(), gap: -0.5, dx: 1.25, right: false }),
+            ..Default::default()
+        },
         "combat" => on("where"),
         "target" => on("party"),
         // Ours: the focus and last targets on the target panel.

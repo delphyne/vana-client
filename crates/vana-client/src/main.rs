@@ -676,6 +676,9 @@ enum Cmd {
         /// The touch sizes: rows, buttons and tabs at a finger's size (config modern_touch).
         #[arg(long)]
         touch: bool,
+        /// The party window's compact form (config modern_party_compact).
+        #[arg(long)]
+        compact: bool,
         /// A panel of the widget kit's controls (long and short values, a long label) in place of the frames.
         #[arg(long)]
         kit: bool,
@@ -1561,6 +1564,7 @@ fn main() -> Result<()> {
             borders,
             opacity,
             touch,
+            compact,
             kit,
             alliance,
             menus,
@@ -1587,6 +1591,7 @@ fn main() -> Result<()> {
                     borders,
                     opacity,
                     touch,
+                    compact,
                     kit,
                     alliance,
                     menus,
