@@ -285,7 +285,7 @@ impl Modern {
         window: [u32; 2],
         cfg: &mut crate::config::Config,
     ) -> bool {
-        let zoom = self.theme.zoom(window[1] as f32, cfg.modern_scale);
+        let zoom = self.theme.zoom(window, cfg.modern_scale);
         if (zoom - self.zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
             self.zoom = zoom;
