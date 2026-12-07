@@ -1329,13 +1329,29 @@ impl<'a> Panels<'a> {
                     ui.spacing_mut().item_spacing.y = keep;
                 }
                 let inner = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
-                    ui.set_width(room.x - margin.sum().x);
+                    // A window drawn wider than the screen (a small window, a phone) is held to the screen and its
+                    // contents slide sideways under the title, instead of standing partly off the screen where
+                    // nothing reaches them.
+                    let (inside, fits) = (room.x - margin.sum().x, screen.width() - margin.sum().x);
+                    let pans = !o.resizable && at.is_none() && inside > fits;
+                    ui.set_width(if pans { fits } else { inside });
                     ui.visuals_mut().override_text_color = Some(m.theme.color("text"));
                     if let Some(t) = &title {
                         title_row(ui, m, t);
                         ui.add_space(6.0);
                     }
-                    add(ui, room);
+                    if pans {
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("modern pan", id))
+                            .max_width(fits)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_width(inside);
+                                add(ui, room);
+                            });
+                    } else {
+                        add(ui, room);
+                    }
                 });
                 let r = inner.response.rect;
                 let showing = Rect::from_min_max(pos2(r.min.x, r.max.y - r.height() * fold), r.max);
