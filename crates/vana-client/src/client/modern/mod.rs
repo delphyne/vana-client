@@ -719,6 +719,24 @@ fn focus_panel(w: &World) -> Option<&'static str> {
 const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
 const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
 
+/// Two columns `gap` apart for a screen that may be narrower than they were drawn for: the widths themselves when
+/// they fit beside the window's frame, else the first shrunk to `min` at least and then the second, as far as the
+/// screen asks (a window still too wide slides sideways, `Panels::show`).
+pub(super) fn squeeze(ctx: &Context, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
+    squeeze_into(ctx.content_rect().width() - MARGIN.sum().x, first, second, gap, min)
+}
+
+/// `squeeze` for `room` inside the frame.
+fn squeeze_into(room: f32, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
+    let over = first + gap + second - room;
+    if over <= 0.0 {
+        return (first, second);
+    }
+    let a = (first - over).max(min.0.min(first));
+    let b = (second - (over - (first - a))).max(min.1.min(second));
+    (a, b)
+}
+
 /// The compact party window is on (`Modern::set_party_compact`): `default_place` gives its arrangement.
 static COMPACT_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1900,6 +1918,16 @@ pub(super) fn one_line(
 #[cfg(test)]
 mod layout_tests {
     use super::{display_key, layout_of, name_lines};
+
+    /// Columns that fit are left alone; too wide, the first gives way to its least width, then the second.
+    #[test]
+    fn squeeze_narrows_the_first_column_first() {
+        use super::squeeze_into;
+        assert_eq!(squeeze_into(700.0, 190.0, 400.0, 18.0, (150.0, 300.0)), (190.0, 400.0));
+        assert_eq!(squeeze_into(582.0, 190.0, 400.0, 18.0, (150.0, 300.0)), (164.0, 400.0));
+        assert_eq!(squeeze_into(582.0, 230.0, 430.0, 18.0, (150.0, 320.0)), (150.0, 414.0));
+        assert_eq!(squeeze_into(300.0, 230.0, 430.0, 18.0, (150.0, 320.0)), (150.0, 320.0));
+    }
 
     #[test]
     fn long_names_break_like_the_target_window() {
