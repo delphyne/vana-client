@@ -1165,6 +1165,9 @@ const TILT: f32 = 0.4536;
 
 pub fn where_panel(p: &mut Panels, v: &WhereView) {
     let m = p.m;
+    if m.party_compact.get() {
+        return where_compact(p, v);
+    }
     p.panel("where", None, 430.0, |ui| {
         // The zone over the time and day at the left, the grid over the compass, the weather centred in the rest.
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
@@ -1219,6 +1222,57 @@ pub fn where_panel(p: &mut Panels, v: &WhereView) {
         }
         if let Some(id) = v.weather {
             m.tip_with(ui, room, || {
+                let (name, body) = weather_tip(id);
+                (name.to_string(), body)
+            });
+        }
+    });
+}
+
+/// Ours (not retail): the location panel beside the compact party window (config `modern_party_compact`), one line
+/// as wide as its text: the zone, the map square, the weather and the Vana'diel time and day. No compass or clock
+/// line: a small screen has the minimap for the one and no room for the other.
+fn where_compact(p: &mut Panels, v: &WhereView) {
+    let m = p.m;
+    let time = format!("{}:{:02}", v.time.0, v.time.1);
+    let (strong, body, small) = (
+        FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into())),
+        FontId::proportional(m.theme.small),
+        FontId::proportional(m.theme.small - 1.5),
+    );
+    let weather = v.weather.and_then(|id| m.art.sprite(&format!("weather/w{id:02}")));
+    // The parts left to right, 8 apart: (text, font, colour).
+    let parts = [
+        (v.zone.as_str(), strong, m.theme.color("gold")),
+        (v.grid.as_str(), small.clone(), m.theme.color("muted")),
+        (time.as_str(), body, m.theme.color("text")),
+        (v.day.1.as_str(), small, m.theme.color("muted")),
+    ];
+    let widths: Vec<f32> = parts
+        .iter()
+        .map(|(t, f, _)| {
+            p.ctx.fonts_mut(|fonts| fonts.layout_no_wrap(t.to_string(), f.clone(), Color32::WHITE).size().x)
+        })
+        .collect();
+    let icon = if weather.is_some() { 20.0 + 8.0 } else { 0.0 };
+    let width = widths.iter().sum::<f32>() + 8.0 * (parts.len() - 1) as f32 + icon;
+    p.panel("where", None, width + super::MARGIN.sum().x, |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+        let painter = ui.painter();
+        let mut x = r.min.x;
+        for (k, ((text, font, colour), w)) in parts.iter().zip(&widths).enumerate() {
+            // The weather between the place and the time.
+            if k == 2
+                && let Some(s) = &weather
+            {
+                painter.add(paint::image(s, pos2(x, r.center().y - 10.0), 20.0, Color32::WHITE));
+                x += 28.0;
+            }
+            painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, *text, font.clone(), *colour);
+            x += w + 8.0;
+        }
+        if let Some(id) = v.weather {
+            m.tip_with(ui, r, || {
                 let (name, body) = weather_tip(id);
                 (name.to_string(), body)
             });
