@@ -113,6 +113,8 @@ pub struct Modern {
     macro_bar: std::cell::Cell<bool>,
     /// The party window's compact form (config `modern_party_compact`; hud.rs).
     party_compact: std::cell::Cell<bool>,
+    /// A controller is connected: the cursor's control carries the confirm button's badge (kit.rs `pad_badge`).
+    pad: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
     dragging: std::cell::RefCell<Option<String>>,
     /// How menu rows look (rows.rs), and window borders (borders.rs).
@@ -219,6 +221,7 @@ impl Modern {
             opacity: std::cell::Cell::new(0.85),
             macro_bar: Default::default(),
             party_compact: Default::default(),
+            pad: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
             images: Default::default(),
@@ -269,6 +272,11 @@ impl Modern {
             display: None,
             name_split: Default::default(),
         }
+    }
+
+    /// Whether a controller is connected (client/gamepad.rs).
+    pub fn set_pad(&self, on: bool) {
+        self.pad.set(on);
     }
 
     /// The party window's form from the config (Settings' Compact Party).
