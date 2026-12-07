@@ -526,6 +526,8 @@ pub struct Config {
     pub modern_touch: bool,
     /// Both macro palettes always shown over the chat window, to click or tap (modern/macros.rs `macro_bar`).
     pub modern_macro_bar: bool,
+    /// The modern party window's compact form: narrow rows, our own HP, MP and TP a strip over the chat window.
+    pub modern_party_compact: bool,
     pub modern_places: std::collections::BTreeMap<String, ModernLayout>,
     pub modern_chat_font: f32,
     /// The modern edge windows folded to their tabs, by panel (the minimap, Wide Scan).
@@ -844,6 +846,7 @@ impl Default for Config {
             modern_opacity: 0.85,
             modern_touch: false,
             modern_macro_bar: false,
+            modern_party_compact: false,
             modern_places: Default::default(),
             modern_chat_font: 15.0,
             modern_folded: Default::default(),

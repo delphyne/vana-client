@@ -83,6 +83,7 @@ const PAGES: [(&str, &str, &[Item]); 14] = [
             Retail("conf3win", 12),
             Head("Party & Target"),
             Ours("Party TP"),
+            Ours("Compact Party"),
             Retail("conf12wi", 9),
             Retail("conf12wi", 11),
             Head("Other"),

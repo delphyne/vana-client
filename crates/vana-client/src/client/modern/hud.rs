@@ -621,6 +621,9 @@ pub fn party_panel(
     if rows.is_empty() {
         return None;
     }
+    if p.m.party_compact.get() {
+        return party_compact(p, id, rows, pets);
+    }
     let (m, look) = (p.m, p.look());
     let full = id == "party";
     let row_h = if full { PARTY_ROW } else { ALLY_ROW };
@@ -813,6 +816,158 @@ pub fn party_panel(
         exp_bar(p, id, r, e);
     }
     clicked
+}
+
+/// The compact rows' width inside the frame and their height (a finger's, in the touch sizes).
+const COMPACT_W: f32 = 128.0;
+const COMPACT_ROW: f32 = 40.0;
+
+/// Ours (not retail): the party window's compact form (config `modern_party_compact`), for a small screen. A member
+/// is a narrow row: the job with the level on its corner, the name, the HP bar and a thin MP bar, with no numbers; a
+/// member elsewhere has the zone's name where the bars would be, so the name keeps the row's width. Pets and the
+/// fellow follow as rows of the same kind. Our own row is not in the list: our HP, MP and TP are a strip over the
+/// chat window (`own_strip`), and solo the list is not drawn at all. No title, rest tick or experience bar. What
+/// was clicked, if anything.
+fn party_compact(p: &mut Panels, id: &str, rows: &[PartyRow], pets: &[PetRow]) -> Option<PartyPick> {
+    let m = p.m;
+    let (own, rows) = match rows.split_first() {
+        Some((own, rest)) if id == "party" && own.slot == 0 => (Some(own), rest),
+        _ => (None, rows),
+    };
+    if let Some(v) = own.and_then(|o| o.here.as_ref()) {
+        own_strip(p, v);
+    }
+    let pets = if id == "party" { pets } else { &[] };
+    if rows.is_empty() && pets.is_empty() {
+        return None;
+    }
+    let row_h = m.theme.control(COMPACT_ROW);
+    let n = (rows.len() + pets.len()) as f32;
+    let show = super::Show {
+        size: vec2(COMPACT_W + super::MARGIN.sum().x, 0.0),
+        height: Some(super::MARGIN.sum().y + n * row_h + (n - 1.0) * 4.0),
+        ..Default::default()
+    };
+    let mut clicked = None;
+    p.show(id, show, |ui, _| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // A row's ground, its name and what stands under it: the bars (HP, and MP when there is one) or a line of
+        // text.
+        let row = |ui: &mut Ui,
+                   k: usize,
+                   marked: bool,
+                   icon: Option<(&str, u8)>,
+                   name: (&str, Color32),
+                   under: Result<(f32, Option<f32>), &str>| {
+            if k > 0 {
+                ui.add_space(4.0);
+            }
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+            let painter = ui.painter();
+            if marked || resp.hovered() {
+                let c = m.theme.color("focus");
+                painter.rect(
+                    r.expand2(vec2(4.0, 1.0)),
+                    4.0,
+                    c.gamma_multiply(0.18),
+                    egui::Stroke::new(1.0, c.gamma_multiply(if marked { 0.9 } else { 0.4 })),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            let mut x = r.min.x;
+            if let Some((job, level)) = icon {
+                if let Some(s) = m.art.sprite(job) {
+                    let at = Rect::from_min_size(pos2(x, r.min.y + 2.0), vec2(20.0, 20.0));
+                    painter.add(paint::image(&s, at.min, 20.0, Color32::WHITE));
+                    if level > 0 {
+                        super::corner_number(painter, at, &level.to_string(), Color32::WHITE);
+                    }
+                }
+                x += 26.0;
+            }
+            let font = FontId::new(m.theme.small, FontFamily::Name(super::NAME.into()));
+            let (shown, font) = super::kit::fit(ui, name.0, &font, r.max.x - x, 0.8);
+            painter.text(pos2(x, r.min.y + 12.0), Align2::LEFT_CENTER, shown, font, name.1);
+            match under {
+                Ok((hpf, mpf)) => {
+                    bar(
+                        ui,
+                        m,
+                        "hp",
+                        Rect::from_min_max(pos2(r.min.x, r.max.y - 15.0), pos2(r.max.x, r.max.y - 7.0)),
+                        hpf,
+                    );
+                    if let Some(mpf) = mpf {
+                        bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, r.max.y - 5.0), r.max), mpf);
+                    }
+                }
+                Err(text) => {
+                    let font = FontId::proportional(m.theme.small - 2.0);
+                    let (shown, font) = super::kit::fit(ui, text, &font, r.width(), 0.8);
+                    painter.text(
+                        pos2(r.min.x, r.max.y - 8.0),
+                        Align2::LEFT_CENTER,
+                        shown,
+                        font,
+                        m.theme.color("muted"),
+                    );
+                }
+            }
+            resp
+        };
+        for (k, member) in rows.iter().enumerate() {
+            let here = member.here.as_ref();
+            let ink = if here.is_some() { m.theme.color("text") } else { m.theme.color("muted") };
+            let resp = row(
+                ui,
+                k,
+                member.marked,
+                member.icon.as_deref().map(|j| (j, member.level)),
+                (&member.name, ink),
+                here.map(|v| (v.hpf, v.mpf)).ok_or(member.zone.as_str()),
+            );
+            if resp.clicked() {
+                clicked = Some(PartyPick::Slot(member.slot));
+            }
+            row_menu(m, &resp, member.slot);
+        }
+        for (k, pet) in pets.iter().enumerate() {
+            let ink = if pet.pet { m.theme.color("text") } else { m.theme.color("focus") };
+            let under = if pet.gauge {
+                Ok((pet.hpp as f32 / 100.0, None))
+            } else {
+                Err(if pet.pet { "Pet" } else { "Fellow" })
+            };
+            if row(ui, rows.len() + k, pet.marked, None, (&pet.name, ink), under).clicked() {
+                clicked = Some(PartyPick::Entity(pet.id));
+            }
+        }
+    });
+    clicked
+}
+
+/// The compact party window's strip (`party_compact`): our HP, MP and TP as three bars in a row over the chat window,
+/// each with its number.
+fn own_strip(p: &mut Panels, v: &RowVitals) {
+    let (m, ctx) = (p.m, p.ctx);
+    // On the chat window by default (mod.rs `default_place`), the macro bar on it.
+    let width = (ctx.content_rect().width() - 16.0).min(560.0);
+    let (hp, mp, tp) = (v.hp.to_string(), v.mp.to_string(), v.tp.unwrap_or(0).to_string());
+    p.panel("vitals", None, width, |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        // HP takes the most room; 10 between the bars.
+        let unit = (r.width() - 20.0) / 7.0;
+        let mut x = r.min.x;
+        for (kind, label, share, f, value, colour) in [
+            ("hp", "HP", 3.0, v.hpf, &hp, v.hp_colour),
+            ("mp", "MP", 2.0, v.mpf.unwrap_or(0.0), &mp, m.theme.color("text")),
+            ("tp", "TP", 2.0, (v.tp.unwrap_or(0) as f32 / 3000.0).min(1.0), &tp, m.theme.color("text")),
+        ] {
+            let b = Rect::from_min_max(pos2(x, r.max.y - BAR), pos2(x + unit * share, r.max.y));
+            labelled_bar(ui, m, kind, b, f, (label, m.theme.color("muted")), (value, colour));
+            x = b.max.x + 10.0;
+        }
+    });
 }
 
 /// A pet or fellow row: a slimmer row with the name, the HP gauge and its percent, and the pet's TP (as party TP shows);
@@ -1445,7 +1600,8 @@ fn party_rows(p: Look, w: &World) -> (Vec<PartyRow>, [Option<Vec<PartyRow>>; 2])
                 hp,
                 hp_max: super::super::party::hp_max(w.own_hp_max.or(w.stats.as_ref().map(|s| s.hp_max)), hp, hpp),
                 mp,
-                tp: w.party_tp.then_some(tp),
+                // The compact window's strip always has our TP.
+                tp: (w.party_tp || p.m.party_compact.get()).then_some(tp),
                 hpf: gh as f32 / 100.0,
                 mpf: Some(gm as f32 / 100.0),
                 hp_colour: hp_colour(hpp),

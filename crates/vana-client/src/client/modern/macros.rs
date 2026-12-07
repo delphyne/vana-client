@@ -592,16 +592,13 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
         return;
     }
     let Some(mac) = w.macros.as_ref() else { return };
-    let screen = ctx.content_rect();
     let key = vec2(palette_key(ctx, LABEL + KEY_GAP), m.theme.control(36.0));
+    // On the chat window by default, over the compact party window's strip when that is up (mod.rs
+    // `default_place`); moved and docked as any panel.
     let width = palette_width(key.x) + LABEL + KEY_GAP;
-    let h = m.rects.borrow().get("macro bar").map_or(2.0 * key.y + 40.0, |r| r.height());
-    // On the chat window, else the screen's bottom, as the held palette.
-    let edge = m.chat_edge.get().filter(|c| !c.1).map_or(screen.max.y, |(r, _)| r.min.y).min(screen.max.y);
-    let at = pos2(screen.center().x - width / 2.0, edge - h - 6.0);
     let keys: Vec<(String, bool)> = (0..20).map(|n| (mac.recs[n].title(), m.macro_off(w, &mac.recs[n]))).collect();
     let mut run = None;
-    p.panel_at("macro bar", None, width, at, |ui| {
+    p.panel("macro bar", None, width, |ui| {
         for (pal, label) in ["Ctrl", "Alt"].into_iter().enumerate() {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(LABEL, key.y), Sense::hover());
