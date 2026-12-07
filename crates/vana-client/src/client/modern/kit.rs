@@ -201,9 +201,49 @@ pub struct Btn {
     pub off: bool,
 }
 
-/// The keyboard cursor's ring round `r`.
+/// The keyboard cursor's ring round `r`, with the confirm button's badge on its corner while a controller is
+/// connected.
 pub fn ring(p: &egui::Painter, m: &Modern, r: Rect, radius: f32) {
     p.rect_stroke(r, radius, Stroke::new(2.0, m.theme.color("focus")), StrokeKind::Outside);
+    pad_badge(p, m, pos2(r.max.x - 2.0, r.min.y + 2.0), PAD_CONFIRM);
+}
+
+/// Ours (not retail): the d-pad's left and right as a badge centred on `at` (a setting the cursor is on: left and
+/// right change it), drawn only while a controller is connected.
+pub fn pad_arrows(p: &egui::Painter, m: &Modern, at: egui::Pos2) {
+    if !m.pad.get() {
+        return;
+    }
+    let r = Rect::from_center_size(at, vec2(30.0, 18.0));
+    p.rect(r, 9.0, m.theme.color("charcoal"), Stroke::new(1.5, m.theme.color("focus")), StrokeKind::Inside);
+    let c = m.theme.color("text");
+    for dir in [-1.0f32, 1.0] {
+        let tip = pos2(at.x + dir * 9.0, at.y);
+        let base = at.x + dir * 3.0;
+        p.add(egui::Shape::convex_polygon(vec![tip, pos2(base, at.y - 4.0), pos2(base, at.y + 4.0)], c, Stroke::NONE));
+    }
+}
+
+/// The confirm and cancel buttons' names on the badges: the default layout's (client/gamepad.rs: A confirms, B
+/// cancels). A pad given another layout in the Controller window still shows these.
+pub const PAD_CONFIRM: &str = "A";
+pub const PAD_CANCEL: &str = "B";
+
+/// Ours (not retail): a controller button's badge centred on `at`, a small disc with the button's letter, drawn
+/// only while a controller is connected. It stands on the control the button acts on (the cursor's: confirm; a
+/// way back: cancel) in place of a line of help about the keys.
+pub fn pad_badge(p: &egui::Painter, m: &Modern, at: egui::Pos2, button: &str) {
+    if !m.pad.get() {
+        return;
+    }
+    p.circle(at, 9.0, m.theme.color("charcoal"), Stroke::new(1.5, m.theme.color("focus")));
+    p.text(
+        at,
+        Align2::CENTER_CENTER,
+        button,
+        FontId::new(11.0, FontFamily::Name(super::STRONG.into())),
+        m.theme.color("text"),
+    );
 }
 
 /// A button in the pack's frame, `width` wide (0: as its label); its response (a click on one that is off does
@@ -326,6 +366,7 @@ fn setting_noted<R>(
             Stroke::new(1.5, m.theme.color("focus").gamma_multiply(0.85)),
             StrokeKind::Outside,
         );
+        pad_arrows(ui.painter(), m, pos2(r.max.x - 20.0, r.min.y));
     }
     if focus && follow {
         ui.scroll_to_rect(r, None);
@@ -618,6 +659,9 @@ pub fn list(
             };
             rows::face(ui.painter(), m, r, face, Color32::WHITE);
             paint(ui, Row { index: k, rect: r, cursor: on && focus, off: dim });
+            if on && focus && !dim {
+                pad_badge(ui.painter(), m, pos2(r.max.x - 12.0, r.min.y + 2.0), PAD_CONFIRM);
+            }
             if on && follow {
                 ui.scroll_to_rect(r, None);
             }
