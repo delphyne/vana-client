@@ -52,6 +52,9 @@ mod msi_db;
 mod net;
 mod render;
 mod secret;
+// iOS (not retail): the settings sync a phone runs itself; the desktops' is the workspace's tools/sync.py.
+#[cfg(any(target_os = "ios", test))]
+mod settings_sync;
 mod sounddump;
 mod texpack;
 mod uishot;
@@ -1342,6 +1345,9 @@ fn main() -> Result<()> {
         material::set_enabled(true);
     }
     let Some(cmd) = cli.cmd else {
+        // iOS (not retail): the settings sync, before anything reads the files it may change (src/ios/sync.rs).
+        #[cfg(target_os = "ios")]
+        ios::sync::at_launch();
         return client::run(config::Config::load(), client::Drive::default());
     };
     match cmd {
