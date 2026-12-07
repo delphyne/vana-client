@@ -536,6 +536,13 @@ Milestone 1:
 - Panel Opacity (2026-10-27, Settings > Client, config modern_opacity, default 85 %): every window background the layer
   paints (the frame gradient, the other border styles' fill, the edge windows, the auto-translate list); borders and
   text stay opaque.
+- Touch Targets (2026-12-07, Settings > Interface, config modern_touch, default off): the layer's rows, buttons, tabs,
+  fields and sliders at a finger's size. `Theme::row(h)` gives a row's height from the one its window was drawn for
+  (half as tall again, and never under 44 of the interface's points) and `Theme::control(h)` a small control's (44
+  at least, no taller than it was); with the setting off both give `h` back, and `modern-shot` draws the same
+  pictures as before. `modern-shot --touch` draws the touch sizes. Not yet sized by it: the HUD panels, the
+  Settings window's page list and value rows, the steppers' arrows (`kit::chevrons`, `kit::arrows`), the ON / OFF
+  tags, and windows whose rows have no height constant of their own. A window's width is not changed by it.
 - The creator (2026-10-27, modern/lobby.rs creator_screen over client/creator.rs and client/mod.rs, which keep every
   step's rules and keys): one panel where the select list sits, the step's help line and "n/7"; the step's choices as
   rows (the race by its group 6 name, Face / Hair as the stats line's words, the size, job and nation rows'

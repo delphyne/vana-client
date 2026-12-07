@@ -12,7 +12,10 @@ const COL_W: f32 = 280.0;
 const STAT_W: f32 = 170.0;
 const ROW: f32 = 28.0;
 const ICON: f32 = 20.0;
-const TALL: f32 = 14.0 * (ROW + 2.0);
+/// The list's height: 14 rows in the theme's sizes.
+fn tall(m: &super::Modern) -> f32 {
+    14.0 * (m.theme.row(ROW) + 2.0)
+}
 const ELEMENTS: [&str; 8] = ["Fire", "Ice", "Wind", "Earth", "Lightning", "Water", "Light", "Dark"];
 
 fn heading(ui: &mut Ui, m: &super::Modern, text: &str) {
@@ -41,10 +44,12 @@ fn rows(
     let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
     ctx.data_mut(|d| d.insert_temp(seen, cursor));
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt(salt).max_height(TALL).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(salt).max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
         for (k, (text, item, t)) in rows.iter().enumerate() {
-            let (rect, resp) =
-                ui.allocate_exact_size(vec2(COL_W - 14.0, ROW), if clicks { Sense::click() } else { Sense::hover() });
+            let (rect, resp) = ui.allocate_exact_size(
+                vec2(COL_W - 14.0, m.theme.row(ROW)),
+                if clicks { Sense::click() } else { Sense::hover() },
+            );
             let face = match () {
                 _ if k == cursor && focused => "controls/list_row_selected",
                 _ if k == cursor || clicks && resp.hovered() => "controls/list_row_hover",

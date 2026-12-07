@@ -12,7 +12,10 @@ use crate::inventory::TINT_WHITE;
 use egui::{Align2, Color32, FontFamily, FontId, Rect, Sense, Ui, pos2, vec2};
 
 const ROW: f32 = 28.0;
-const TALL: f32 = 12.0 * (ROW + 2.0);
+/// The list's height: 12 rows in the theme's sizes.
+fn tall(m: &super::Modern) -> f32 {
+    12.0 * (m.theme.row(ROW) + 2.0)
+}
 /// A list with level and cost cells; a plain list (jobs, categories).
 const LIST_W: f32 = 460.0;
 const SIDE_W: f32 = 250.0;
@@ -30,10 +33,12 @@ fn rows(ui: &mut Ui, m: &super::Modern, gu: &GameUi, salt: &str, l: &PointList, 
     ctx.data_mut(|d| d.insert_temp(seen, l.cursor));
     let next = gu.lobby_msg(0xc, 0x5a, "NEXT");
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt(salt).max_height(TALL).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(salt).max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in l.rows.iter().enumerate() {
-            let (rect, resp) = ui
-                .allocate_exact_size(vec2(width - 14.0, ROW), if l.focused { Sense::click() } else { Sense::hover() });
+            let (rect, resp) = ui.allocate_exact_size(
+                vec2(width - 14.0, m.theme.row(ROW)),
+                if l.focused { Sense::click() } else { Sense::hover() },
+            );
             let face = match () {
                 _ if k == l.cursor && l.focused => "controls/list_row_selected",
                 _ if k == l.cursor || l.focused && resp.hovered() => "controls/list_row_hover",

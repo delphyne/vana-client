@@ -170,12 +170,13 @@ pub fn line_job(stamp: (&str, Color32), line: &str, base: [u8; 4], font: &FontId
 /// The tabs the settings hide are left out, and those past the button too (the open one stays).
 fn tabs(ui: &mut Ui, m: &Modern, alpha: f32, unread: &[u32; 11], hidden: &[String]) -> (Rect, bool) {
     let tab = m.chat_tab.get();
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), TAB_H), Sense::hover());
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.control(TAB_H)), Sense::hover());
+    let tab_h = m.theme.control(super::tabs::H);
     let font = FontId::proportional(m.theme.small);
     let mut x = row.min.x;
     // The tabs on a baseline up to the settings button; the open one painted last, over the baseline.
     let end = row.max.x - row.height() - 4.0;
-    super::tabs::baseline(ui.painter(), m, Rect::from_min_max(row.min, pos2(end, row.min.y + super::tabs::H)), alpha);
+    super::tabs::baseline(ui.painter(), m, Rect::from_min_max(row.min, pos2(end, row.min.y + tab_h)), alpha);
     let widths: Vec<(usize, f32)> = (0..TABS.len())
         .filter(|&i| tab_shown(hidden, i))
         .map(|i| (i, super::tabs::width(ui, TABS[i].0, &font, 56.0)))
@@ -183,7 +184,7 @@ fn tabs(ui: &mut Ui, m: &Modern, alpha: f32, unread: &[u32; 11], hidden: &[Strin
     let mut open_tab = None;
     for (i, w) in fitting(&widths, tab as usize, end - row.min.x) {
         let name = TABS[i].0;
-        let r = Rect::from_min_size(pos2(x, row.min.y), vec2(w, super::tabs::H));
+        let r = Rect::from_min_size(pos2(x, row.min.y), vec2(w, tab_h));
         x = r.max.x + 3.0;
         let resp = ui.interact(r, ui.scope_id().with(("chat tab", i)), Sense::click());
         let state = super::tabs::State { open: i == tab as usize, hover: resp.hovered(), cursor: false };

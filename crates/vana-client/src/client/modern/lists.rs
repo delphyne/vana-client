@@ -35,7 +35,7 @@ fn row(
     off: bool,
     star: Option<bool>,
 ) -> (egui::Response, bool) {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click());
     // A row that can be a favourite keeps its right end for the star (favs.rs).
     let starred = star.map(|on| super::favs::star(ui, m, r, on, resp.hovered()));
     let r = if star.is_some() { Rect::from_min_max(r.min, pos2(r.max.x - super::favs::STAR_W, r.max.y)) } else { r };

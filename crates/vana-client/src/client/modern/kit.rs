@@ -215,7 +215,7 @@ pub fn button(ui: &mut Ui, m: &Modern, label: &str, width: f32, s: Btn) -> Respo
     } else {
         (ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 24.0).max(64.0)
     };
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, m.theme.row(26.0)), Sense::click());
     paint_button(ui.painter(), m, r, label, &font, s, resp.hovered());
     resp
 }
@@ -225,7 +225,7 @@ pub fn button(ui: &mut Ui, m: &Modern, label: &str, width: f32, s: Btn) -> Respo
 pub fn chip(ui: &mut Ui, m: &Modern, label: &str, s: Btn, colour: Option<Color32>) -> Response {
     let font = FontId::proportional(m.theme.small);
     let w = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 14.0;
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, m.theme.control(20.0)), Sense::click());
     paint_button(ui.painter(), m, r, "", &font, s, resp.hovered());
     let c = match () {
         _ if s.off => m.theme.color("muted"),
@@ -529,9 +529,11 @@ fn slider(ui: &mut Ui, m: &Modern, n: usize, at: usize, shown: &str) -> Option<u
     let avail = ui.available_width();
     let value =
         ui.painter().layout_no_wrap(shown.to_string(), FontId::proportional(m.theme.small), m.theme.color("text"));
-    let (r, resp) = ui.allocate_exact_size(vec2((avail - SLIDER_ROOM).max(0.0), 20.0), Sense::click_and_drag());
+    let (r, resp) =
+        ui.allocate_exact_size(vec2((avail - SLIDER_ROOM).max(0.0), m.theme.control(20.0)), Sense::click_and_drag());
     let f = if n > 1 { at as f32 / (n - 1) as f32 } else { 1.0 };
-    let track = r.shrink2(vec2(0.0, 6.0));
+    // The track keeps its 8 points whatever the row's height is.
+    let track = r.shrink2(vec2(0.0, (r.height() - 8.0) / 2.0));
     let p = ui.painter();
     p.rect_filled(track, 4.0, m.theme.color("charcoal"));
     p.rect_filled(
@@ -602,6 +604,7 @@ pub fn list(
     mut paint: impl FnMut(&mut Ui, Row),
 ) -> ListOut {
     let mut out = ListOut::default();
+    let h = m.theme.row(h);
     scroll(ui, id, max, |ui| {
         for k in 0..n {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
@@ -631,8 +634,8 @@ pub fn list(
 }
 
 /// The height `list` takes for `rows` rows `h` tall (each row's spacing in).
-pub fn list_height(ui: &Ui, h: f32, rows: usize) -> f32 {
-    (h + 2.0 + ui.spacing().item_spacing.y) * rows as f32
+pub fn list_height(ui: &Ui, m: &Modern, h: f32, rows: usize) -> f32 {
+    (m.theme.row(h) + 2.0 + ui.spacing().item_spacing.y) * rows as f32
 }
 
 /// A row's label colour (gold on the cursor in the row styles that do it, grey when off).
@@ -662,7 +665,7 @@ pub fn field(
     font: FontId,
     icon: Option<&str>,
 ) -> Rect {
-    let (r, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(width, m.theme.row(30.0)), Sense::hover());
     let sprite = if caret.is_some() { "controls/input_focused" } else { "controls/input_normal" };
     if let Some(s) = m.art.sprite(sprite).or_else(|| m.art.sprite("controls/input_focused")) {
         ui.painter().add(paint::nine_slice(&s, r, (r.height() / s.size.y).min(1.0), Color32::WHITE));
@@ -689,7 +692,8 @@ pub fn field_lines(
     rows: usize,
 ) -> Rect {
     let line_h = (font.size * 1.45).round();
-    let (r, _) = ui.allocate_exact_size(vec2(width, 30.0 + line_h * rows.saturating_sub(1) as f32), Sense::hover());
+    let (r, _) =
+        ui.allocate_exact_size(vec2(width, m.theme.row(30.0) + line_h * rows.saturating_sub(1) as f32), Sense::hover());
     let sprite = if caret.is_some() { "controls/input_focused" } else { "controls/input_normal" };
     if let Some(s) = m.art.sprite(sprite).or_else(|| m.art.sprite("controls/input_focused")) {
         ui.painter().add(paint::nine_slice(&s, r, (30.0 / s.size.y).min(1.0), Color32::WHITE));
@@ -746,7 +750,9 @@ pub fn combo_list(
     follow: bool,
     font: FontId,
 ) -> ComboOut {
-    const H: f32 = 26.0;
+    // `H`: a row's height in the theme's sizes.
+    #[allow(non_snake_case)]
+    let H = m.theme.row(26.0);
     let (full, screen) = (H * items.len() as f32, ctx.content_rect());
     let below = (screen.max.y - field.max.y - 12.0).max(H);
     let above = (field.min.y - screen.min.y - 12.0).max(H);
