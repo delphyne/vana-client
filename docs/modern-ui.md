@@ -549,6 +549,14 @@ Milestone 1:
   A click runs the macro through the gate its key goes through. A held palette takes its place while Ctrl or Alt is
   down. Its keys are the held palette's size, narrower when ten of them would not fit the screen. Not drawn by
   `modern-shot` (it needs a macro book), and not seen in a running client yet.
+- Compact Party (2026-12-07, Settings > Interface, config modern_party_compact, default off; hud.rs `party_compact`):
+  the party window for a small screen. A member is a narrow row (the job with its level, the name, the HP bar and a
+  thin MP bar, no numbers); a member elsewhere has the zone's name where the bars would be. Our own row is not in the
+  list: our HP, MP and TP are a strip (`own_strip`, panel "vitals") on the chat window, and solo there is no list.
+  With it on the panels' default places change (`default_place`): the list on the left edge, the target near the
+  top's middle, the location at the top right, the cast bar under the target, and the chat window's stack is the
+  vitals, the macro bar, then the action menu. Saved places are kept. `modern-shot --compact` draws it. The macro
+  bar is a panel too now ("macro bar"), on the vitals strip or the chat window, moved and docked as any other.
 - The creator (2026-10-27, modern/lobby.rs creator_screen over client/creator.rs and client/mod.rs, which keep every
   step's rules and keys): one panel where the select list sits, the step's help line and "n/7"; the step's choices as
   rows (the race by its group 6 name, Face / Hair as the stats line's words, the size, job and nation rows'
