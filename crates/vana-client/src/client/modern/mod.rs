@@ -742,7 +742,9 @@ fn default_place(id: &str) -> Place {
         // our vitals, the macro bar and the action menu.
         "party" if compact => Place { x: 0.004, b: 0.6, ..Default::default() },
         "target" if compact => at(0.28, 0.2),
-        "where" if compact => at(-0.001, 0.06),
+        // On the top edge, left of the network box; the status icons in a row under it.
+        "where" if compact => at(-0.31, 0.012),
+        "status" if compact => at(0.0, 0.085),
         "combat" if compact => on("macro bar"),
         // The cast bar and the pending action's chip under the target, clear of the list.
         "cast" if compact => at(0.3, 0.34),
