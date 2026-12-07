@@ -270,6 +270,9 @@ impl Modern {
 
     /// The macro bar from the config (Settings' Macro Bar).
     pub fn set_macro_bar(&self, on: bool) {
+        // iOS (not retail): with no controller connected nothing else reaches a macro, so the bar is up.
+        #[cfg(target_os = "ios")]
+        let on = on || !super::gamepad_gc::connected();
         self.macro_bar.set(on);
     }
 
