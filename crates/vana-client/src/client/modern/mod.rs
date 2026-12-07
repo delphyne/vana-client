@@ -918,11 +918,11 @@ fn log_list(
         ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
         egui::ScrollArea::vertical()
             .id_salt((id, "rows"))
-            .max_height(8.0 * (ROW + 2.0))
+            .max_height(8.0 * (m.theme.row(ROW) + 2.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (k, (text, base)) in rows.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(W - 58.0, ROW), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(vec2(W - 58.0, m.theme.row(ROW)), Sense::click());
                     let face = match () {
                         _ if k == cursor => "controls/list_row_selected",
                         _ if resp.hovered() => "controls/list_row_hover",

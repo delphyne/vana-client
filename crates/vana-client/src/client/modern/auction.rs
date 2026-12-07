@@ -16,7 +16,10 @@ const LIST_W: f32 = 400.0;
 const HIST_W: f32 = 460.0;
 const ROW: f32 = 28.0;
 const ICON: f32 = 22.0;
-const TALL: f32 = 12.0 * (ROW + 2.0);
+/// The list's height: 12 rows in the theme's sizes.
+fn tall(m: &super::Modern) -> f32 {
+    12.0 * (m.theme.row(ROW) + 2.0)
+}
 
 /// What the mouse did on the top pane, the price and shopsell this frame.
 #[derive(Default)]
@@ -66,7 +69,7 @@ fn item_rows(
     let mut click = None;
     egui::ScrollArea::vertical().id_salt(salt).max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in rows.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(LIST_W - 14.0, ROW), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(LIST_W - 14.0, m.theme.row(ROW)), Sense::click());
             let face = match () {
                 _ if k == cur && focused => "controls/list_row_selected",
                 _ if k == cur || resp.hovered() => "controls/list_row_hover",
@@ -129,7 +132,7 @@ fn history_rows(
     let follow = m.moved("auction history", cur);
     super::kit::scroll(ui, "auction history", tall, |ui| {
         for (k, r) in rows.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(HIST_W - 14.0, ROW - 4.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(HIST_W - 14.0, m.theme.row(ROW) - 4.0), Sense::click());
             if k == cur && follow {
                 ui.scroll_to_rect(rect, None);
             }
@@ -199,7 +202,7 @@ fn pane(
 ) -> f32 {
     ui.vertical(|ui| {
         ui.set_width(width(p));
-        let tall = |ui: &Ui| (fill - ui.min_rect().height()).max(TALL);
+        let tall = |ui: &Ui| (fill - ui.min_rect().height()).max(tall(m));
         match p {
             Pane::Menu { name, sel, off, labels } => {
                 let v = MenuWin {

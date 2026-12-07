@@ -673,6 +673,9 @@ enum Cmd {
         /// The windows' background opacity (config modern_opacity).
         #[arg(long, default_value_t = 0.85)]
         opacity: f32,
+        /// The touch sizes: rows, buttons and tabs at a finger's size (config modern_touch).
+        #[arg(long)]
+        touch: bool,
         /// A panel of the widget kit's controls (long and short values, a long label) in place of the frames.
         #[arg(long)]
         kit: bool,
@@ -1557,6 +1560,7 @@ fn main() -> Result<()> {
             rows,
             borders,
             opacity,
+            touch,
             kit,
             alliance,
             menus,
@@ -1582,6 +1586,7 @@ fn main() -> Result<()> {
                     rows,
                     borders,
                     opacity,
+                    touch,
                     kit,
                     alliance,
                     menus,

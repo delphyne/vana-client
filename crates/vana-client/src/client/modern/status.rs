@@ -297,7 +297,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 ui.vertical(|ui| {
                     ui.set_width(SIDE_W);
                     for (k, (id, label)) in ROWS.iter().enumerate() {
-                        let (r, resp) = ui.allocate_exact_size(vec2(SIDE_W, ROW_H), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(SIDE_W, m.theme.row(ROW_H)), Sense::click());
                         let off = s.off.contains(id) || (*id == 6 && s.off.contains(&10) && s.off.contains(&6));
                         let face = match () {
                             _ if k == row => "controls/list_row_selected",
@@ -321,7 +321,8 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 });
                 ui.add_space(18.0);
                 // The page as tall as it needs, up to most of the screen; at least the list beside it.
-                let height = (ui.ctx().content_rect().height() * 0.7).max(ROWS.len() as f32 * (ROW_H + 2.0));
+                let height =
+                    (ui.ctx().content_rect().height() * 0.7).max(ROWS.len() as f32 * (m.theme.row(ROW_H) + 2.0));
                 let mut area = egui::ScrollArea::vertical()
                     .id_salt("status page")
                     .max_height(height)

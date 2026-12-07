@@ -336,7 +336,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     }
                     egui::ScrollArea::vertical().id_salt(bank_side).max_height(tall).min_scrolled_height(tall).auto_shrink([false, true]).show(ui, |ui| {
                         for (k, name) in names.iter().enumerate() {
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click_and_drag());
                             let (c, s) = if bank_side { (bag[k].0, &bag[k].1) } else { (gitems::INVENTORY, &inv[k]) };
                             let held_row = manual_held == Some((bank_side, c, s.index));
                             resp.dnd_set_drag_payload(Held { bank_side, k, c, index: s.index, id: s.id });
