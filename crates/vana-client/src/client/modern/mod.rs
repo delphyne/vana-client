@@ -276,6 +276,9 @@ impl Modern {
 
     /// Whether a controller is connected (client/gamepad.rs).
     pub fn set_pad(&self, on: bool) {
+        // iOS (not retail): the controllers are GameController's (client/gamepad_gc.rs).
+        #[cfg(target_os = "ios")]
+        let on = on || super::gamepad_gc::connected();
         self.pad.set(on);
     }
 
@@ -781,6 +784,8 @@ fn default_place(id: &str) -> Place {
         "list" => on("cats"),
         // Below zero x is from the right edge.
         "status" => at(0.0637, 0.0313),
+        // iOS (not retail): left of the round buttons' column on the right edge (src/ios/touch.rs), under the top bar.
+        "command" if cfg!(target_os = "ios") => at(-0.105, 0.075),
         "command" => at(-0.0047, 0.034),
         // raid1 / raid2's places (y 48 and 150 of the 448 layout).
         "alliance1" => at(0.87, 0.107),
