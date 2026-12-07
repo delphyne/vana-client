@@ -2530,7 +2530,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             ui.vertical(|ui| {
             ui.set_width(page_w);
             if narrow && c.m_sub.is_none() && keys.is_none() && ask.is_none() {
-                if kit::button(ui, m, "\u{2039} Settings", 0.0, Btn::default()).clicked() {
+                let back = kit::button(ui, m, "\u{2039} Settings", 0.0, Btn::default());
+                kit::pad_badge(ui.painter(), m, back.rect.right_top() + vec2(-2.0, 2.0), kit::PAD_CANCEL);
+                if back.clicked() {
                     click = Some(Click::Pages);
                 }
                 ui.add_space(6.0);
@@ -2771,7 +2773,8 @@ pub fn sample(p: &mut Panels, s: &SettingsUi) {
                 ui.vertical(|ui| {
                     ui.set_width(page_w);
                     if narrow {
-                        kit::button(ui, m, "\u{2039} Settings", 0.0, Btn::default());
+                        let back = kit::button(ui, m, "\u{2039} Settings", 0.0, Btn::default());
+                        kit::pad_badge(ui.painter(), m, back.rect.right_top() + vec2(-2.0, 2.0), kit::PAD_CANCEL);
                         ui.add_space(6.0);
                     }
                     find_bar(ui, m, c.m_find.as_deref(), false, page_w);
