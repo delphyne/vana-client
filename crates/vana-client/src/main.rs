@@ -678,6 +678,9 @@ enum Cmd {
         /// target 44).
         #[arg(long)]
         touch: bool,
+        /// As with a controller connected: the confirm and cancel buttons' badges on the cursor's controls.
+        #[arg(long)]
+        pad: bool,
         /// A panel of the widget kit's controls (long and short values, a long label) in place of the frames.
         #[arg(long)]
         kit: bool,
@@ -1566,6 +1569,7 @@ fn main() -> Result<()> {
             edit,
             opacity,
             touch,
+            pad,
             kit,
             alliance,
             menus,
@@ -1595,6 +1599,7 @@ fn main() -> Result<()> {
                     edit,
                     opacity,
                     touch,
+                    pad,
                     kit,
                     alliance,
                     menus,

@@ -16014,6 +16014,7 @@ impl App {
         let ppp = ctx.pixels_per_point();
         if let Some(m) = &self.modern {
             m.set_opacity(self.cfg.modern_opacity);
+            m.set_pad(self.gamepad.connected());
         }
         let ptr_dy = self.ptr_shift();
         let swallow = ctx.input(|i| i.pointer.primary_released()) && std::mem::take(&mut self.swallow_click);

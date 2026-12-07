@@ -1072,6 +1072,11 @@ impl Gamepad {
     }
 
     /// The connected pads' names (gilrs's, else SDL's), the one that plays first.
+    /// Whether a controller is connected (the modern interface marks its cursor with the confirm button then).
+    pub fn connected(&self) -> bool {
+        !self.pads().is_empty()
+    }
+
     pub fn pads(&self) -> Vec<String> {
         #[cfg(windows)]
         if let (true, Some(d)) = (self.di_plays, &self.dinput) {
