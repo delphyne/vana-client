@@ -258,6 +258,48 @@ pub fn interface_zoom(_window: [u32; 2], _scale: u32) -> f32 {
     1.0
 }
 
+/// The screen's corner radius in points, 0 when the screen does not say. UIKit has no public answer; UIScreen's
+/// `_displayCornerRadius` is asked for when it is there (a private method: this app is not for the App Store).
+/// Written from the name alone and not yet run on a device or in the Simulator: the log line says what came back.
+fn corner_radius() -> f32 {
+    let Some(view) = super::scene::view() else { return 0.0 };
+    // SAFETY: UIKit calls on the main thread, on winit's view, its UIWindow and that window's UIScreen; the
+    // private getter is only sent when the screen answers to it, and gives a CGFloat.
+    let r: f64 = unsafe {
+        let ui_window: Option<Retained<AnyObject>> = msg_send![&*view, window];
+        let Some(ui_window) = ui_window else { return 0.0 };
+        let screen: Option<Retained<AnyObject>> = msg_send![&*ui_window, screen];
+        let Some(screen) = screen else { return 0.0 };
+        let sel = objc2::sel!(_displayCornerRadius);
+        let responds: bool = msg_send![&*screen, respondsToSelector: sel];
+        if !responds {
+            log::info!("screen corners: the screen has no _displayCornerRadius");
+            return 0.0;
+        }
+        msg_send![&*screen, _displayCornerRadius]
+    };
+    log::info!("screen corners: radius {r:.1} points");
+    if r.is_finite() { (r as f32).clamp(0.0, 120.0) } else { 0.0 }
+}
+
+/// The system's safe area with the screen's rounded corners added, for the modern interface (egui's
+/// `content_rect`, which every panel is placed in). The system's insets keep clear of the camera and the home
+/// bar; along an edge with neither they are 0, and a panel in that corner is cut by the glass (the user, on the
+/// iPhone Duo's inner screen, 2026-12-07: "this corner radius is very large on the duo"). A square-cornered panel
+/// is clear of a corner of radius r when it stands r(1 - 1/sqrt 2), about 0.3 r, in from both edges, so every
+/// edge's inset is that at least.
+pub fn clear_corners(mut insets: egui::SafeAreaInsets) -> egui::SafeAreaInsets {
+    let c = corner_clearance(corner_radius());
+    let m = &mut insets.0;
+    (m.left, m.right, m.top, m.bottom) = (m.left.max(c), m.right.max(c), m.top.max(c), m.bottom.max(c));
+    insets
+}
+
+/// How far in from two edges a square corner must stand to clear a screen corner of `radius`.
+fn corner_clearance(radius: f32) -> f32 {
+    (radius * (1.0 - std::f32::consts::FRAC_1_SQRT_2)).ceil()
+}
+
 /// The window's pixels to a point.
 pub fn scale() -> u32 {
     SCALE.load(Ordering::Relaxed).max(1)
