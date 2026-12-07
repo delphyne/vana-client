@@ -14,7 +14,10 @@ use egui::{Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
 const W: f32 = 470.0;
 const ROW: f32 = 30.0;
 const ICON: f32 = 24.0;
-const TALL: f32 = 12.0 * (ROW + 2.0);
+/// The list's height: 12 rows in the theme's sizes.
+fn tall(m: &super::Modern) -> f32 {
+    12.0 * (m.theme.row(ROW) + 2.0)
+}
 const SHOPMAIN: &str = "menu    shopmain";
 const GUILDSHO: &str = "menu    guildsho";
 const SHOPBUY: &str = "menu    shopbuy";
@@ -48,9 +51,9 @@ fn list(ui: &mut Ui, m: &super::Modern, gu: &GameUi, info: &ItemCache, v: &Look,
     let seen = egui::Id::unique("modern shop cursor seen");
     let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(v.cursor);
     ctx.data_mut(|d| d.insert_temp(seen, v.cursor));
-    egui::ScrollArea::vertical().id_salt("shop rows").max_height(TALL).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("shop rows").max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in v.rows.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(W - 42.0, ROW), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(W - 42.0, m.theme.row(ROW)), Sense::click());
             let face = match () {
                 _ if k == v.cursor && focused => "controls/list_row_selected",
                 _ if k == v.cursor || resp.hovered() => "controls/list_row_hover",

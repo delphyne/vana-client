@@ -819,6 +819,8 @@ pub struct Opts {
     pub borders: Option<String>,
     /// The windows' background opacity.
     pub opacity: f32,
+    /// The touch sizes (config modern_touch).
+    pub touch: bool,
     /// A panel of the kit's controls.
     pub kit: bool,
     /// The UI Modes editor.
@@ -863,6 +865,7 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     warm.textures_delta.clear();
     let m = Modern::new(&ctx);
     m.set_opacity(opts.opacity);
+    m.theme.set_touch(opts.touch);
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);
     }

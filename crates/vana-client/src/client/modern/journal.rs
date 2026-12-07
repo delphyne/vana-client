@@ -234,7 +234,7 @@ struct Mouse {
 
 /// A navigation row (a log, an area, a category) with its count; the chosen one lit while this column has the keys.
 fn nav_row(ui: &mut Ui, m: &super::Modern, text: &str, count: &str, on: bool, keys: bool, off: bool) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, ROW), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, m.theme.row(ROW)), Sense::click());
     let face = match () {
         _ if on => "controls/list_row_selected",
         _ if off => "controls/list_row_disabled",
@@ -266,14 +266,16 @@ fn nav_row(ui: &mut Ui, m: &super::Modern, text: &str, count: &str, on: bool, ke
 fn list(ui: &mut Ui, m: &super::Modern, lines: &[Line], cursor: usize, keys: bool, follow: bool, mouse: &mut Mouse) {
     egui::ScrollArea::vertical()
         .id_salt("journal list")
-        .max_height(ROWS as f32 * ROW)
-        .min_scrolled_height(ROWS as f32 * ROW)
+        .max_height(ROWS as f32 * m.theme.row(ROW))
+        .min_scrolled_height(ROWS as f32 * m.theme.row(ROW))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(LIST_W);
             for (k, l) in lines.iter().enumerate() {
-                let (r, resp) =
-                    ui.allocate_exact_size(vec2(LIST_W, ROW), if l.head { Sense::hover() } else { Sense::click() });
+                let (r, resp) = ui.allocate_exact_size(
+                    vec2(LIST_W, m.theme.row(ROW)),
+                    if l.head { Sense::hover() } else { Sense::click() },
+                );
                 if l.head {
                     ui.painter().text(
                         pos2(r.min.x + 4.0, r.center().y + 2.0),
@@ -639,8 +641,8 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     ui.set_width(NAV_W);
                     egui::ScrollArea::vertical()
                         .id_salt("journal nav")
-                        .max_height(ROWS as f32 * ROW + DESC_H + 40.0)
-                        .min_scrolled_height(ROWS as f32 * ROW + DESC_H + 40.0)
+                        .max_height(ROWS as f32 * m.theme.row(ROW) + DESC_H + 40.0)
+                        .min_scrolled_height(ROWS as f32 * m.theme.row(ROW) + DESC_H + 40.0)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             let follow = m.moved("journal nav", chosen);

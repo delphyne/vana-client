@@ -157,7 +157,7 @@ fn list(p: &mut Panels, w: &mut World) {
                         .color(m.theme.color("muted")),
                 );
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click());
             let sprite = match () {
                 _ if k == cursor && sort.is_none() => "controls/list_row_selected",
                 // Hovering lights a row only while the list has the focus (iuse and itmsort2 take it).

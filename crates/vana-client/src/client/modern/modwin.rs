@@ -530,7 +530,7 @@ pub(super) fn body(
                     here,
                     here && (came || row_moved),
                     h,
-                    kit::list_height(ui, h, *height),
+                    kit::list_height(ui, m, h, *height),
                     |_| false,
                     |ui, row| {
                         let r = &rows[row.index];

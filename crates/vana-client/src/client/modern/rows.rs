@@ -249,7 +249,7 @@ pub fn menu_row(
     hover: bool,
 ) -> egui::Response {
     let style = m.row_style.get();
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(32.0)), Sense::click());
     let s = State { on, off, hover: hover || resp.hovered() };
     let p = ui.painter();
     back(p, m, r, s, style);
