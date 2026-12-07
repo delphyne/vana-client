@@ -16097,6 +16097,15 @@ impl App {
         if crate::ios::touch::menu_button(ctx, matches!(self.phase, Phase::World(_))) {
             keyboard_gc::tap(KeyCode::NumpadSubtract);
         }
+        // iOS (not retail): a button that brings the on-screen keyboard up with no text field open (src/ios/keyboard.rs).
+        #[cfg(target_os = "ios")]
+        crate::ios::keyboard::button(ctx, matches!(self.phase, Phase::World(_)));
+        // iOS (not retail): the settings sync's window over the login screen (src/ios/sync.rs), which takes the taps
+        // and the typing while it is up.
+        #[cfg(target_os = "ios")]
+        let ios_modal = crate::ios::sync::ui(ctx, matches!(self.phase, Phase::Login { .. }));
+        #[cfg(target_os = "ios")]
+        let mine = mine && !ios_modal;
         let input = ctx.input(|i| UiInput {
             wheel: if mine { notches as i32 } else { 0 },
             // No pointer while the mouse is outside the window, warped or not.
@@ -16114,6 +16123,8 @@ impl App {
             page: i.modifiers.ctrl || i.modifiers.alt,
             events: i.events.clone(),
         });
+        #[cfg(target_os = "ios")]
+        let input = if ios_modal { UiInput { events: Vec::new(), pointer: None, ..input } } else { input };
         if input.moved
             && let Some(gu) = &self.game_ui
         {
@@ -22050,6 +22061,13 @@ impl ApplicationHandler for App {
         match &event {
             WindowEvent::Occluded(hidden) => {
                 crate::ios::lifecycle::occluded(*hidden);
+                if *hidden {
+                    crate::ios::sync::in_background(|| {
+                        if let Err(e) = self.cfg.save() {
+                            log::warn!("saving the config: {e:#}");
+                        }
+                    });
+                }
                 if !*hidden {
                     self.next_frame = Some(Instant::now());
                 }
