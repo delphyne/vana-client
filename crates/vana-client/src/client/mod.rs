@@ -16096,6 +16096,11 @@ impl App {
         if crate::ios::touch::menu_button(ctx, matches!(self.phase, Phase::World(_))) {
             keyboard_gc::tap(KeyCode::NumpadSubtract);
         }
+        // iOS (not retail): a button for the next-target key, under the close button's place (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        if crate::ios::touch::target_button(ctx, matches!(self.phase, Phase::World(_))) {
+            keyboard_gc::tap(KeyCode::Tab);
+        }
         // iOS (not retail): a button that brings the on-screen keyboard up with no text field open (src/ios/keyboard.rs).
         #[cfg(target_os = "ios")]
         crate::ios::keyboard::button(ctx, matches!(self.phase, Phase::World(_)));

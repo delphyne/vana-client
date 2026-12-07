@@ -159,6 +159,20 @@ pub fn menu_button(ctx: &egui::Context, show: bool) -> bool {
     })
 }
 
+/// The button under the close button's place while `show` (in the world): a tap on it is the next-target key (true
+/// when tapped), so a target can be had without hitting it with a finger (asked for on the design canvas,
+/// 2026-12-07: "the target button is a good idea"). A ring with four ticks.
+pub fn target_button(ctx: &egui::Context, show: bool) -> bool {
+    show && round_button(ctx, "target", 4, |p, c, size, k| {
+        let r = size * 0.2;
+        let line = egui::Stroke::new(2.5 * k, egui::Color32::WHITE);
+        p.circle_stroke(c, r, line);
+        for d in [egui::vec2(1.0, 0.0), egui::vec2(-1.0, 0.0), egui::vec2(0.0, 1.0), egui::vec2(0.0, -1.0)] {
+            p.line_segment([c + d * r * 0.6, c + d * r * 1.6], line);
+        }
+    })
+}
+
 /// A finger's tap that is on no actor exactly: the actor `pick` finds at one of eight places a finger's
 /// half-width (22 points) round `at` (the window's pixels), if any. A finger covers what it taps, and a tap just
 /// off an actor was taken as a tap on nothing (the user, on the device, 2026-12-07).
