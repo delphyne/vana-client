@@ -146,10 +146,13 @@ impl Theme {
         h.max(self.metrics.get().target)
     }
 
-    /// egui's zoom: the window height in pixels against 1080 times the size setting (percent), clamped to 0.4 .. 3.
+    /// egui's zoom: the window's shorter side in pixels against 1080 times the size setting (percent), clamped to
+    /// 0.4 .. 3. The shorter side is the height of any window wider than tall; a window taller than wide (a screen
+    /// turned upright) goes by its width, so the interface keeps its size when the screen turns and its 1080-line
+    /// design is not laid across a width narrower than that.
     /// egui multiplies in the monitor's scale, so a 200% panel draws the interface twice as large.
-    pub fn zoom(&self, height_px: f32, scale: u32) -> f32 {
-        (height_px / 1080.0 * scale as f32 / 100.0).clamp(0.4, 3.0)
+    pub fn zoom(&self, window: [u32; 2], scale: u32) -> f32 {
+        (window[0].min(window[1]) as f32 / 1080.0 * scale as f32 / 100.0).clamp(0.4, 3.0)
     }
 }
 
@@ -607,6 +610,17 @@ mod tests {
         assert_eq!(t.control(52.0), 52.0);
         t.set_touch(false);
         assert_eq!(t.row(28.0), 28.0);
+    }
+
+    /// A window wider than tall is zoomed by its height, as before; one turned upright by its width, so both
+    /// ways of holding a screen give the same size.
+    #[test]
+    fn zoom_goes_by_the_shorter_side() {
+        let t = Theme::load();
+        assert_eq!(t.zoom([1920, 1080], 100), 1.0);
+        assert_eq!(t.zoom([3840, 2160], 60), 1.2);
+        assert_eq!(t.zoom([2670, 1878], 100), t.zoom([1878, 2670], 100));
+        assert_eq!(t.zoom([1080, 1920], 100), 1.0);
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.

@@ -184,7 +184,8 @@ Milestone 1:
   any size, nine-slices, gauges), `hud.rs` (the panels from views gathered from the World), `chat.rs`, `command.rs`,
   `combat.rs`, `mod.rs` (the layer, zoom, panels with saved places), `shot.rs` (`vana-client modern-shot
   [--backdrop PNG] --out PNG`: the panels with sample values and every frame, offscreen).
-- egui's zoom follows the window height against 1080, times Settings > Client > Interface Size (config modern_scale,
+- egui's zoom follows the window's shorter side against 1080 (the height of a window wider than tall; the width of
+  one turned upright, 2026-12-07, so a screen that turns keeps the interface's size), times Settings > Client > Interface Size (config modern_scale,
   20 .. 150% in 5% steps, default 60%). egui multiplies the monitor's scale in, so the same size is twice as large
   on a 200% desktop: the steps under 50% are for those (30% at 200% and 20% at 300% take the share of the window that
   60% takes at 100%), and a first start picks its size over the system's scale (client/screen.rs).
