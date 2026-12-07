@@ -874,12 +874,25 @@ pub fn chevrons(
     up_off: bool,
     down_off: bool,
 ) -> Option<bool> {
-    let (r, _) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::hover());
+    // Stacked, 14 tall each; in the touch sizes side by side, a finger's size each (stacked they would double the
+    // row's height).
+    let side = m.theme.control(14.0);
+    let wide = side > 14.0;
+    let (r, _) =
+        ui.allocate_exact_size(if wide { vec2(side * 2.0 + 4.0, side) } else { vec2(30.0, 28.0) }, Sense::hover());
+    let halves = if wide {
+        [
+            Rect::from_min_size(r.min, vec2(side, side)),
+            Rect::from_min_size(pos2(r.max.x - side, r.min.y), vec2(side, side)),
+        ]
+    } else {
+        [
+            Rect::from_min_max(r.min, pos2(r.max.x, r.center().y - 0.5)),
+            Rect::from_min_max(pos2(r.min.x, r.center().y + 0.5), r.max),
+        ]
+    };
     let mut out = None;
-    for (up, half, off) in [
-        (true, Rect::from_min_max(r.min, pos2(r.max.x, r.center().y - 0.5)), up_off),
-        (false, Rect::from_min_max(pos2(r.min.x, r.center().y + 0.5), r.max), down_off),
-    ] {
+    for (up, half, off) in [(true, halves[0], up_off), (false, halves[1], down_off)] {
         let dir = vec2(0.0, if up { -1.0 } else { 1.0 });
         if chevron_button(ui, m, half, ui.scope_id().with((salt, up)), dir, off, cursor == Some(up)) {
             out = Some(up);
@@ -897,10 +910,11 @@ pub fn arrows(
     left_off: bool,
     right_off: bool,
 ) -> Option<bool> {
-    let (r, _) = ui.allocate_exact_size(vec2(56.0, 26.0), Sense::hover());
+    let side = m.theme.control(26.0);
+    let (r, _) = ui.allocate_exact_size(vec2(side * 2.0 + 4.0, side), Sense::hover());
     let mut out = None;
-    for (right, x, off) in [(false, r.min.x, left_off), (true, r.max.x - 26.0, right_off)] {
-        let b = Rect::from_min_size(pos2(x, r.min.y), vec2(26.0, 26.0));
+    for (right, x, off) in [(false, r.min.x, left_off), (true, r.max.x - side, right_off)] {
+        let b = Rect::from_min_size(pos2(x, r.min.y), vec2(side, side));
         let dir = vec2(if right { 1.0 } else { -1.0 }, 0.0);
         if chevron_button(ui, m, b, ui.scope_id().with((salt, right)), dir, off, false) {
             out = Some(right);
