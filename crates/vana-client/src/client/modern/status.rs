@@ -269,10 +269,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
 
     let mut click = None;
     let mut open = false;
+    // A narrow screen: the list gives way first, then the page.
+    let (side_w, page_w) = super::squeeze(p.ctx, SIDE_W, PAGE_W, 18.0, (150.0, 300.0));
     p.panel(
         "window",
         Some(Title { icon: Some("icons/status"), text: "Status", note: None, name: false }),
-        SIDE_W + 18.0 + PAGE_W,
+        side_w + 18.0 + page_w,
         |ui| {
             equip::persona_row(ui, m, &persona, &stats);
             ui.add_space(6.0);
@@ -295,9 +297,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             ui.add_space(10.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(SIDE_W);
+                    ui.set_width(side_w);
                     for (k, (id, label)) in ROWS.iter().enumerate() {
-                        let (r, resp) = ui.allocate_exact_size(vec2(SIDE_W, m.theme.row(ROW_H)), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(side_w, m.theme.row(ROW_H)), Sense::click());
                         let off = s.off.contains(id) || (*id == 6 && s.off.contains(&10) && s.off.contains(&6));
                         let face = match () {
                             _ if k == row => "controls/list_row_selected",
@@ -334,7 +336,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 }
                 let out = area.show(ui, |ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(PAGE_W);
+                        ui.set_width(page_w);
                         ui.label(
                             egui::RichText::new(name(sel, ROWS[row].1))
                                 .size(m.theme.title)
