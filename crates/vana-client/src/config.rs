@@ -524,6 +524,8 @@ pub struct Config {
     pub modern_opacity: f32,
     /// The modern layer's rows, buttons and tabs at a finger's size (modern/theme.rs `Metrics::TOUCH`).
     pub modern_touch: bool,
+    /// Both macro palettes always shown over the chat window, to click or tap (modern/macros.rs `macro_bar`).
+    pub modern_macro_bar: bool,
     pub modern_places: std::collections::BTreeMap<String, ModernLayout>,
     pub modern_chat_font: f32,
     /// The modern edge windows folded to their tabs, by panel (the minimap, Wide Scan).
@@ -841,6 +843,7 @@ impl Default for Config {
             modern_scale: 60,
             modern_opacity: 0.85,
             modern_touch: false,
+            modern_macro_bar: false,
             modern_places: Default::default(),
             modern_chat_font: 15.0,
             modern_folded: Default::default(),

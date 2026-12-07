@@ -109,6 +109,8 @@ pub struct Modern {
     lobby_text: std::cell::Cell<f32>,
     /// The windows' background opacity (config `modern_opacity`).
     opacity: std::cell::Cell<f32>,
+    /// The macro bar shown (config `modern_macro_bar`; macros.rs).
+    macro_bar: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
     dragging: std::cell::RefCell<Option<String>>,
     /// How menu rows look (rows.rs), and window borders (borders.rs).
@@ -213,6 +215,7 @@ impl Modern {
             dragging: Default::default(),
             lobby_text: Default::default(),
             opacity: std::cell::Cell::new(0.85),
+            macro_bar: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
             images: Default::default(),
@@ -263,6 +266,11 @@ impl Modern {
             display: None,
             name_split: Default::default(),
         }
+    }
+
+    /// The macro bar from the config (Settings' Macro Bar).
+    pub fn set_macro_bar(&self, on: bool) {
+        self.macro_bar.set(on);
     }
 
     /// The windows' background opacity from the config (Settings' Panel Opacity).
