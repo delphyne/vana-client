@@ -1486,7 +1486,7 @@ fn entry_list(ui: &mut Ui, m: &super::Modern, labels: &[&str], entry: usize, ope
     ui.vertical(|ui| {
         ui.set_width(150.0);
         for (k, label) in labels.iter().enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(150.0, 30.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(150.0, m.theme.row(30.0)), Sense::click());
             let face = match () {
                 _ if k == entry && !open => "controls/list_row_selected",
                 _ if k == entry || resp.hovered() => "controls/list_row_hover",
@@ -1698,7 +1698,8 @@ fn colour_rows(
             name_room,
         );
         let line = ui.painter().layout(gu.group_b(sample as usize).unwrap_or_default(), font, col, sample_room);
-        let (r, resp) = ui.allocate_exact_size(vec2(full, name.size().y.max(line.size().y) + 14.0), Sense::click());
+        let (r, resp) = ui
+            .allocate_exact_size(vec2(full, m.theme.control(name.size().y.max(line.size().y) + 14.0)), Sense::click());
         let face = if open {
             "controls/list_row_selected"
         } else if resp.hovered() {
@@ -2767,7 +2768,7 @@ fn nav_list(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, click: &mu
                 group_head(ui, m, g, k == 0);
                 group = g;
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, 28.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, m.theme.row(28.0)), Sense::click());
             let face = match () {
                 _ if k == entry && !open => "controls/list_row_selected",
                 _ if k == entry || resp.hovered() => "controls/list_row_hover",
