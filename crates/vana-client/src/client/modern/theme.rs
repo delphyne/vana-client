@@ -51,6 +51,22 @@ struct ThemeFile {
     palette: HashMap<String, String>,
 }
 
+/// What a list row, a button or a tab is sized by beside the fonts (not retail). The standard set leaves every
+/// height as its window wrote it; the touch set makes them a finger's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metrics {
+    /// Every row's and control's height times this.
+    pub row: f32,
+    /// The least height of something pressed, in the interface's points (0: none).
+    pub target: f32,
+}
+
+impl Metrics {
+    pub const STANDARD: Metrics = Metrics { row: 1.0, target: 0.0 };
+    /// Rows half as tall again and nothing pressed under 44 points, the least a finger hits surely.
+    pub const TOUCH: Metrics = Metrics { row: 1.5, target: 44.0 };
+}
+
 pub struct Theme {
     colors: HashMap<String, Color32>,
     /// Colours mods set (ui.skin.colour).
@@ -59,6 +75,8 @@ pub struct Theme {
     pub ui: f32,
     pub title: f32,
     pub small: f32,
+    /// The rows' and controls' sizes (config `modern_touch`).
+    metrics: std::cell::Cell<Metrics>,
 }
 
 /// "#rrggbb" or "#rrggbbaa".
@@ -83,7 +101,14 @@ impl Theme {
         // The pack's previews: parchment white text, a slate grey for the quiet parts.
         colors.entry("text".into()).or_insert(Color32::from_rgb(0xe6, 0xe1, 0xd6));
         colors.entry("muted".into()).or_insert(Color32::from_rgb(0x8f, 0x9d, 0xa6));
-        Self { colors, skin: Default::default(), ui: 16.0, title: 18.0, small: 14.5 }
+        Self {
+            colors,
+            skin: Default::default(),
+            ui: 16.0,
+            title: 18.0,
+            small: 14.5,
+            metrics: std::cell::Cell::new(Metrics::STANDARD),
+        }
     }
 
     /// The colours mods set, in place of the palette's.
@@ -97,6 +122,23 @@ impl Theme {
             return *c;
         }
         self.colors.get(name).copied().unwrap_or(Color32::MAGENTA)
+    }
+
+    /// Config `modern_touch`: the touch set of sizes, or the standard one.
+    pub fn set_touch(&self, on: bool) {
+        self.metrics.set(if on { Metrics::TOUCH } else { Metrics::STANDARD });
+    }
+
+    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself in the standard set.
+    pub fn row(&self, h: f32) -> f32 {
+        let m = self.metrics.get();
+        (h * m.row).max(m.target.min(h * 2.0))
+    }
+
+    /// A small control's height (a chip, a tab, a stepper's arrow) from its `h`: the least a finger hits, and no
+    /// taller, so a strip of them does not grow as the rows do. `h` itself in the standard set.
+    pub fn control(&self, h: f32) -> f32 {
+        h.max(self.metrics.get().target)
     }
 
     /// egui's zoom: the window height in pixels against 1080 times the size setting (percent), clamped to 0.4 .. 3.
@@ -540,6 +582,26 @@ mod tests {
         for f in FRAMES.iter().map(|f| format!("frames/{f}")).chain([FRAME_MASK.to_string()]) {
             assert!(m.items.iter().any(|it| it.id == f && it.nine_slice == Some([24.0; 4])), "{f}");
         }
+    }
+
+    /// The standard sizes are the windows' own; the touch set's rows are a finger tall, and a thin row (a bar, a
+    /// rule) is not blown up to one.
+    #[test]
+    fn metrics_size_rows() {
+        let t = Theme::load();
+        for h in [20.0, 26.0, 28.0, 34.0, 60.0] {
+            assert_eq!(t.row(h), h);
+            assert_eq!(t.control(h), h);
+        }
+        t.set_touch(true);
+        assert_eq!(t.row(28.0), 44.0);
+        assert_eq!(t.row(34.0), 51.0);
+        assert_eq!(t.row(60.0), 90.0);
+        assert_eq!(t.row(8.0), 16.0);
+        assert_eq!(t.control(20.0), 44.0);
+        assert_eq!(t.control(52.0), 52.0);
+        t.set_touch(false);
+        assert_eq!(t.row(28.0), 28.0);
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.

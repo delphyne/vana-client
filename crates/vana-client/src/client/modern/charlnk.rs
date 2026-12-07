@@ -28,7 +28,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let free = w.confirm.is_none();
     // Kept on the screen: last frame's height (a guess the first one).
     let screen = p.ctx.content_rect();
-    let h = m.rects.borrow().get("charlnk").map_or(10.0 * (ROW + 2.0) + 60.0, |r| r.height());
+    let h = m.rects.borrow().get("charlnk").map_or(10.0 * (m.theme.row(ROW) + 2.0) + 60.0, |r| r.height());
     let at = m.charlnk_at.get().unwrap_or(pos2(screen.width() * 0.4, 120.0));
     let at = pos2(at.x.min(screen.max.x - W - 8.0), at.y.min(screen.max.y - h - 8.0).max(screen.min.y + 8.0));
     let (mut click, mut back) = (None, false);
@@ -39,7 +39,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         at,
         |ui| {
             for (k, text) in &rows {
-                let (r, resp) = ui.allocate_exact_size(vec2(W - 44.0, ROW), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(W - 44.0, m.theme.row(ROW)), Sense::click());
                 let on = !off.contains(k);
                 let face = match () {
                     _ if *k == c.cursor && free => "controls/list_row_selected",

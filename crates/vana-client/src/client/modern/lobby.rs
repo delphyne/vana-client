@@ -998,8 +998,10 @@ const SELECT_ROW: f32 = 54.0;
 
 /// One character: the name in its colour and the job and level at the right, the race and area under them.
 fn row(ui: &mut Ui, m: &Modern, r: &super::super::select::RowView, on: bool, focused: bool) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(W - 14.0, SELECT_ROW), if focused { Sense::click() } else { Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(W - 14.0, m.theme.row(SELECT_ROW)),
+        if focused { Sense::click() } else { Sense::hover() },
+    );
     let face = match () {
         _ if on && focused => "controls/list_row_selected",
         _ if on || focused && resp.hovered() => "controls/list_row_hover",

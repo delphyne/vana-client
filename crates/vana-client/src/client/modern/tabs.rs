@@ -99,12 +99,13 @@ pub fn strip(
         x += w + GAP;
     }
     let mut out: Vec<Option<Response>> = (0..labels.len()).map(|_| None).collect();
+    let h = m.theme.control(H);
     for row_tabs in rows {
-        let (row, _) = ui.allocate_exact_size(vec2(avail, H), Sense::hover());
+        let (row, _) = ui.allocate_exact_size(vec2(avail, h), Sense::hover());
         let mut rects = Vec::new();
         let mut x = row.min.x;
         for &k in &row_tabs {
-            let r = Rect::from_min_size(pos2(x, row.min.y), vec2(widths[k], H));
+            let r = Rect::from_min_size(pos2(x, row.min.y), vec2(widths[k], h));
             x = r.max.x + GAP;
             let resp = ui.interact(r, ui.scope_id().with((salt, k)), Sense::click());
             rects.push((k, r, resp.hovered()));

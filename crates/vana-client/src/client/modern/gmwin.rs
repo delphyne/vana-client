@@ -227,7 +227,7 @@ fn list(ui: &mut Ui, m: &super::Modern, g: &gm::Gm, click: &mut Option<Click>) {
             );
         }
         for c in shown.iter().skip(page * gm::PER_PAGE).take(gm::PER_PAGE) {
-            let (r, resp) = ui.allocate_exact_size(vec2(LIST_W, ROW_H), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(LIST_W, m.theme.row(ROW_H)), Sense::click());
             let on = g.selected.as_deref() == Some(c.name.as_str());
             let face = if on {
                 "controls/list_row_selected"

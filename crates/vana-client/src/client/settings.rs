@@ -45,6 +45,7 @@ pub struct Settings {
     pub modern_ui: bool,
     pub modern_scale: u32,
     pub modern_opacity: u32,
+    pub modern_touch: bool,
     /// The mod packs in priority order (the Mods page; config `mods`).
     pub mods: Vec<crate::config::ModRef>,
     /// UI Setup's Reset pressed: this character's modern panels go back to where they start; its From: the setup
@@ -95,6 +96,7 @@ impl Settings {
             modern_ui: c.modern_ui,
             modern_scale: c.modern_scale,
             modern_opacity: pct(c.modern_opacity),
+            modern_touch: c.modern_touch,
             mods: crate::modpack::merged(&c.mods, &crate::modpack::folders()),
             reset_places: false,
             copy_ui: None,
@@ -135,6 +137,7 @@ impl Settings {
         c.modern_ui = self.modern_ui;
         c.modern_scale = self.modern_scale;
         c.modern_opacity = self.modern_opacity as f32 / 100.0;
+        c.modern_touch = self.modern_touch;
         c.mods = self.mods.clone();
         c.gamepad = self.gamepad;
         c.gamepad_deadzone = self.gamepad_dead as f32 / 100.0;
@@ -197,6 +200,7 @@ enum Val {
     ModernUi,
     ModernScale,
     ModernOpacity,
+    ModernTouch,
     ResetPlaces,
     Gamepad,
     PadDeadZone,
@@ -814,6 +818,13 @@ fn rows(kind: Kind, tab: usize, in_game: bool, modern: bool) -> &'static [SRow] 
             &[(super::ground::MOVE_RATE_GAME, "30"), (super::ground::MOVE_RATE_TICK, "60")],
             Now,
         ),
+        row(
+            "Touch Targets",
+            "Makes the modern windows' rows, buttons and tabs big enough for a finger (not retail).",
+            ModernTouch,
+            OFF_ON,
+            Now,
+        ),
     ];
     const MAPS: &[SRow] = &[
         row(
@@ -1160,6 +1171,7 @@ impl SettingsUi {
             Val::ModernUi => self.s.modern_ui as u32,
             Val::ModernScale => self.s.modern_scale,
             Val::ModernOpacity => self.s.modern_opacity,
+            Val::ModernTouch => self.s.modern_touch as u32,
             Val::ResetPlaces => self.s.reset_places as u32,
             Val::Gamepad => self.s.gamepad as u32,
             Val::PadDeadZone => self.s.gamepad_dead,
@@ -1235,6 +1247,7 @@ impl SettingsUi {
             Val::ModernUi => self.s.modern_ui = x != 0,
             Val::ModernScale => self.s.modern_scale = x,
             Val::ModernOpacity => self.s.modern_opacity = x,
+            Val::ModernTouch => self.s.modern_touch = x != 0,
             Val::ResetPlaces => self.s.reset_places = x != 0,
             Val::Gamepad => self.s.gamepad = x != 0,
             Val::PadDeadZone => self.s.gamepad_dead = x,
