@@ -300,6 +300,16 @@ fn corner_clearance(radius: f32) -> f32 {
     (radius * (1.0 - std::f32::consts::FRAC_1_SQRT_2)).ceil()
 }
 
+/// Whether the screen is a phone's: its short side under 700 points (the iPhone Duo's inner screen is 669
+/// across, its cover screen 466; the smallest iPad 744). The modern party window is compact there. Kept by `fit`,
+/// which looks when the screen changes, so nothing is asked of the system each frame.
+pub fn small() -> bool {
+    SMALL.load(Ordering::Relaxed)
+}
+
+/// `small`'s answer, a phone until `fit` has looked.
+static SMALL: AtomicBool = AtomicBool::new(true);
+
 /// The window's pixels to a point.
 pub fn scale() -> u32 {
     SCALE.load(Ordering::Relaxed).max(1)
@@ -341,6 +351,7 @@ pub fn fit(window: &Window) {
         let idiom: isize = msg_send![&*device, userInterfaceIdiom];
         (ui_window, screen, frame, insets, idiom == 0)
     };
+    SMALL.store(screen.w.min(screen.h) < 700.0, Ordering::Relaxed);
     // Landscape everywhere; upright too on a folding phone's inner screen (the user's choice, 2026-12-05).
     // VANA_IOS_PORTRAIT=1 allows it on any screen, to try the tall view without the device (=force also turns the
     // scene upright at once).

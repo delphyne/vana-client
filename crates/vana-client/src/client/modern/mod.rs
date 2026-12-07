@@ -273,6 +273,9 @@ impl Modern {
 
     /// The party window's form from the config (Settings' Compact Party).
     pub fn set_party_compact(&self, on: bool) {
+        // iOS (not retail): a phone's screen has no room for the full window.
+        #[cfg(target_os = "ios")]
+        let on = on || crate::ios::window::small();
         self.party_compact.set(on);
         COMPACT_PLACES.store(on, std::sync::atomic::Ordering::Relaxed);
     }
