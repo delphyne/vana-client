@@ -1341,7 +1341,9 @@ fn page(
     ui.vertical(|ui| {
         ui.set_width(mm.cols.page);
         if mm.cols.narrow {
-            if kit::button(ui, m, "\u{2039} Mods", 0.0, Btn::default()).clicked() {
+            let back = kit::button(ui, m, "\u{2039} Mods", 0.0, Btn::default());
+            kit::pad_badge(ui.painter(), m, back.rect.right_top() + vec2(-2.0, 2.0), kit::PAD_CANCEL);
+            if back.clicked() {
                 click.push(Click::List);
             }
             ui.add_space(6.0);

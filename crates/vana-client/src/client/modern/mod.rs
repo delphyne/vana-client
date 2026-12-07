@@ -146,6 +146,8 @@ pub struct Modern {
     lobby_text: std::cell::Cell<f32>,
     /// The windows' background opacity (config `modern_opacity`).
     opacity: std::cell::Cell<f32>,
+    /// A controller is connected: the cursor's control carries the confirm button's badge (kit.rs `pad_badge`).
+    pad: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
     dragging: std::cell::RefCell<Option<String>>,
     /// How menu rows look (rows.rs), and window borders (borders.rs).
@@ -285,6 +287,7 @@ impl Modern {
             border_style: std::cell::Cell::new(look.frame),
             retro: Default::default(),
             mod_keys: Default::default(),
+            pad: Default::default(),
             images: Default::default(),
             images_pruned: Default::default(),
             log_found: Default::default(),
@@ -345,6 +348,11 @@ impl Modern {
         *self.tabs_seen.borrow_mut() = std::mem::take(&mut *self.tabs_now.borrow_mut());
         self.tabs_drawn.borrow_mut().clear();
         self.tab_rects.borrow_mut().clear();
+    }
+
+    /// Whether a controller is connected (client/gamepad.rs).
+    pub fn set_pad(&self, on: bool) {
+        self.pad.set(on);
     }
 
     /// A tab group that drew nothing (its shown member closed, the members that came before it passed over) keeps last
