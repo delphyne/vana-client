@@ -740,9 +740,18 @@ pub fn party_panel(
     clicked
 }
 
-/// The compact rows' width inside the frame and their height (a finger's, in the touch sizes).
-const COMPACT_W: f32 = 128.0;
+/// The compact rows' width and their height (a finger's, in the touch sizes).
+const COMPACT_W: f32 = 144.0;
 const COMPACT_ROW: f32 = 40.0;
+/// The room round a slim panel's plates (the compact party list, the vitals strip).
+const SLIM: egui::Margin = egui::Margin { left: 2, right: 2, top: 2, bottom: 2 };
+
+/// A slim panel's ground: a rounded plate in the window's colour at the panels' opacity, `edge` round it, lighter
+/// under the pointer.
+fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bool) {
+    let fill = if hovered { m.theme.color("surface") } else { m.theme.color("charcoal") };
+    p.rect(r, 6.0, m.bg(fill), egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+}
 
 /// Ours (not retail): the party window's compact form (config `modern_party_compact`), for a small screen. A member
 /// is a narrow row: the job with the level on its corner, the name, the HP bar and a thin MP bar, with no numbers; a
@@ -765,9 +774,13 @@ fn party_compact(p: &mut Panels, id: &str, rows: &[PartyRow], pets: &[PetRow]) -
     }
     let row_h = m.theme.control(COMPACT_ROW);
     let n = (rows.len() + pets.len()) as f32;
+    // No window frame: each row is a plate of its own, so the list is as wide as its rows and the world shows
+    // between them.
     let show = super::Show {
-        size: vec2(COMPACT_W + super::MARGIN.sum().x, 0.0),
-        height: Some(super::MARGIN.sum().y + n * row_h + (n - 1.0) * 4.0),
+        size: vec2(COMPACT_W + SLIM.sum().x, 0.0),
+        height: Some(SLIM.sum().y + n * row_h + (n - 1.0) * 4.0),
+        frame: "none",
+        margin: Some(SLIM),
         ..Default::default()
     };
     let mut clicked = None;
@@ -786,16 +799,10 @@ fn party_compact(p: &mut Panels, id: &str, rows: &[PartyRow], pets: &[PetRow]) -
             }
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
             let painter = ui.painter();
-            if marked || resp.hovered() {
-                let c = m.theme.color("focus");
-                painter.rect(
-                    r.expand2(vec2(4.0, 1.0)),
-                    4.0,
-                    c.gamma_multiply(0.18),
-                    egui::Stroke::new(1.0, c.gamma_multiply(if marked { 0.9 } else { 0.4 })),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            let edge = if marked { m.theme.color("focus") } else { m.theme.color("bronze").gamma_multiply(0.8) };
+            plate(painter, m, r, edge, resp.hovered());
+            // The row's contents stand in from the plate's edge.
+            let r = r.shrink2(vec2(8.0, 4.0));
             let mut x = r.min.x;
             if let Some((job, level)) = icon {
                 if let Some(s) = m.art.sprite(job) {
@@ -872,22 +879,33 @@ fn party_compact(p: &mut Panels, id: &str, rows: &[PartyRow], pets: &[PetRow]) -
 /// each with its number.
 fn own_strip(p: &mut Panels, v: &RowVitals) {
     let (m, ctx) = (p.m, p.ctx);
-    // On the chat window by default (mod.rs `default_place`), the macro bar on it.
-    let width = (ctx.content_rect().width() - 16.0).min(560.0);
+    // As wide as the chat window it stands on by default (mod.rs `default_place`), else the screen.
+    let width = m.rects.borrow().get("chat").map_or(ctx.content_rect().width() - 16.0, |r| r.width());
     let (hp, mp, tp) = (v.hp.to_string(), v.mp.to_string(), v.tp.unwrap_or(0).to_string());
-    p.panel("vitals", None, width, |ui| {
+    let show = super::Show { size: vec2(width, 0.0), frame: "none", margin: Some(SLIM), ..Default::default() };
+    p.show("vitals", show, |ui, _| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-        // HP takes the most room; 10 between the bars.
-        let unit = (r.width() - 20.0) / 7.0;
+        let painter = ui.painter();
+        plate(painter, m, r, m.theme.color("bronze").gamma_multiply(0.8), false);
+        let r = r.shrink2(vec2(12.0, 0.0));
+        // One line: each a label and its number, then its bar in the room left; HP takes the most. 12 between.
+        let font = FontId::new(m.theme.small, FontFamily::Name(super::LABEL.into()));
+        let unit = (r.width() - 24.0) / 7.0;
         let mut x = r.min.x;
         for (kind, label, share, f, value, colour) in [
             ("hp", "HP", 3.0, v.hpf, &hp, v.hp_colour),
             ("mp", "MP", 2.0, v.mpf.unwrap_or(0.0), &mp, m.theme.color("text")),
             ("tp", "TP", 2.0, (v.tp.unwrap_or(0) as f32 / 3000.0).min(1.0), &tp, m.theme.color("text")),
         ] {
-            let b = Rect::from_min_max(pos2(x, r.max.y - BAR), pos2(x + unit * share, r.max.y));
-            labelled_bar(ui, m, kind, b, f, (label, m.theme.color("muted")), (value, colour));
-            x = b.max.x + 10.0;
+            let end = x + unit * share;
+            let l = painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, label, font.clone(), m.theme.color(kind));
+            let n = painter.text(pos2(l.max.x + 5.0, r.center().y), Align2::LEFT_CENTER, value, font.clone(), colour);
+            // The number's room is its widest digits', so the bar holds still as it changes.
+            let from = l.max.x + 5.0 + widest_digits(ui, value, &font).max(n.width()) + 8.0;
+            if end - from > 12.0 {
+                bar(ui, m, kind, Rect::from_min_max(pos2(from, r.center().y - 4.0), pos2(end, r.center().y + 4.0)), f);
+            }
+            x = end + 12.0;
         }
     });
 }
@@ -1156,6 +1174,15 @@ pub fn where_panel(p: &mut Panels, v: &WhereView) {
 /// line: a small screen has the minimap for the one and no room for the other.
 fn where_compact(p: &mut Panels, v: &WhereView) {
     let m = p.m;
+    // It shares the top edge with the top bar's title and help boxes, which are up while a menu is: under them it
+    // gives way, as retail's own top windows take that edge.
+    if let (Some((span, alpha)), Some(r)) = (m.top_bar.get(), m.rects.borrow().get("where").copied())
+        && alpha > 0.0
+        && span.intersects(r)
+    {
+        p.this.insert("where".into(), r);
+        return;
+    }
     let time = format!("{}:{:02}", v.time.0, v.time.1);
     let (strong, body, small) = (
         FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into())),

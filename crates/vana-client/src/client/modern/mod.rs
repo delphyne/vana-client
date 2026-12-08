@@ -1093,6 +1093,8 @@ struct Show<'s> {
     cap: f32,
     /// The height it grows back to, when it folds or grows (the chat window): its whole room for ui.native.rect.
     full: Option<f32>,
+    /// The room inside the frame in place of the frame's own (a slim panel that draws its ground itself).
+    margin: Option<egui::Margin>,
 }
 
 impl Default for Show<'_> {
@@ -1108,6 +1110,7 @@ impl Default for Show<'_> {
             fold: 1.0,
             cap: 0.0,
             full: None,
+            margin: None,
         }
     }
 }
@@ -1315,7 +1318,14 @@ impl<'a> Panels<'a> {
         let (m, ctx) = (self.m, self.ctx);
         let screen = ctx.content_rect();
         let mut place = self.place(id);
-        let room = if o.resizable { self.room(id, o.size) } else { o.size };
+        // A resizable panel is never wider than the screen: a width saved on a larger one (or at another size of
+        // the interface) would put its right edge, and its grip, where nothing reaches them.
+        let room = if o.resizable {
+            let r = self.room(id, o.size);
+            vec2(r.x.min(screen.width()), r.y)
+        } else {
+            o.size
+        };
         let h = o.height.or_else(|| m.rects.borrow().get(id).map(|r| r.height())).unwrap_or(0.0);
         // A mod's top left (window pixels, negative from the right or bottom edge) makes it a panel at a fixed point:
         // the player's drag no longer moves it, and its place stays saved.
@@ -1355,7 +1365,7 @@ impl<'a> Panels<'a> {
             let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
             pos = on_screen(Rect::from_min_size(pos, vec2(w, h)), screen);
         }
-        let margin = if o.resizable { ROOM_MARGIN } else { MARGIN };
+        let margin = o.margin.unwrap_or(if o.resizable { ROOM_MARGIN } else { MARGIN });
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };
