@@ -800,7 +800,19 @@ static COMPACT_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// handheld's or a phone's panel). The chat window takes its whole width there (chat.rs) and the main menu opens its
 /// categories in its own panel (command.rs).
 pub(super) fn narrow(ctx: &Context) -> bool {
-    ctx.content_rect().width() < 700.0
+    let narrow = ctx.content_rect().width() < 700.0;
+    NARROW_PLACES.store(narrow, std::sync::atomic::Ordering::Relaxed);
+    narrow
+}
+
+/// The screen was narrow when `narrow` was last asked: `default_place` puts the action menu at the top right then.
+static NARROW_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ours (not retail): on a narrow screen the action menu, the category window it opens and the list that opens
+/// are one panel at one place, each standing in for the one before it (the id the three are shown under); on a
+/// wider screen each is a panel of its own, the list on the categories on the menu.
+pub(super) fn action_panel<'a>(ctx: &Context, own: &'a str) -> &'a str {
+    if narrow(ctx) { "combat" } else { own }
 }
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
@@ -844,6 +856,9 @@ fn default_place(id: &str) -> Place {
         // On the top edge, left of the network box; the status icons in a row under it.
         "where" if compact => at(-0.31, 0.012),
         "status" if compact => at(0.0, 0.085),
+        // On a narrow screen the action menu drops from the top right, under where a hand's buttons are, clear of
+        // the party list and the chat window; the categories and the list take its place (`action_panel`).
+        "combat" if compact && NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) => at(-0.032, 0.232),
         "combat" if compact => on("macro bar"),
         // The cast bar and the pending action's chip under the target, clear of the list.
         "cast" if compact => at(0.3, 0.34),
