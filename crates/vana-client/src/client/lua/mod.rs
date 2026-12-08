@@ -26,6 +26,7 @@ mod vm;
 pub(super) mod window;
 
 pub(in crate::client) use input::combo_label;
+pub(in crate::client) use skin::Skin;
 pub(in crate::client) use state::Placed;
 
 use super::World;
@@ -3459,6 +3460,9 @@ mod tests {
             r#"ui.native.hide("command")"#,
             r#"ui.skin.sprite("nope", false)"#,
             r#"ui.skin.colour("nope", false)"#,
+            r#"ui.skin.metric("nope", 1)"#,
+            r#"ui.skin.metric("text", 400)"#,
+            r#"ui.skin.metric("text", "big")"#,
             r#"hud.rect("r", {anchor = "nope"})"#,
         ] {
             assert!(run(&a, bad).is_err(), "{bad}");
@@ -3480,6 +3484,16 @@ mod tests {
         }
         host.info.borrow_mut().skin.forget("a");
         assert_eq!((host.info.borrow().skin.ver, host.info.borrow().skin.colours.len()), (2, 0));
+        // A size is its mod's as a colour is: the newest in use, a release giving the one before it back.
+        run(&a, r#"ui.skin.metric("text", 14); ui.skin.metric("pad", 0.5)"#).unwrap();
+        run(&b, r#"ui.skin.metric("text", 20)"#).unwrap();
+        let text = || host.info.borrow().skin.metrics.get("text").and_then(|v| v.last()).map(|e| e.1);
+        assert_eq!(text(), Some(20.0));
+        run(&b, r#"ui.skin.metric("text", false)"#).unwrap();
+        assert_eq!(text(), Some(14.0));
+        assert_eq!(a.lua.load(r#"return ui.skin.list().metrics.text.standard"#).eval::<f32>().unwrap(), 16.0);
+        run(&a, r#"ui.skin.reset()"#).unwrap();
+        assert!(host.info.borrow().skin.metrics.is_empty());
         host.set_native_rects(vec![("party".into(), [1.0, 2.0, 3.0, 4.0])], Vec::new());
         assert_eq!(
             a.lua

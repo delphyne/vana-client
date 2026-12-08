@@ -352,7 +352,7 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     }
     let look = p.look();
     let per = v.effects.len().min(FX_ROW);
-    let width = super::MARGIN.sum().x + (per - 1) as f32 * FX_STEP + FX;
+    let width = p.m.theme.margin().sum().x + (per - 1) as f32 * FX_STEP + FX;
     // No frame: the icons alone (movable all the same).
     p.framed("status", None, width, "none", |ui| {
         effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor)
@@ -552,7 +552,7 @@ pub fn party_panel(
     let strip = if rest.is_some() { REST_H } else { 0.0 };
     let cap = if exp.is_some() { EXP_CAP } else { 0.0 };
     let pets_h = pets.len() as f32 * (PET_ROW + 4.0);
-    let height = cap + super::MARGIN.sum().y + 37.0 + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
+    let height = cap + m.theme.margin().sum().y + 37.0 + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
     let mut clicked = None;
     let show = super::Show {
         title: Some(Title { icon: None, text: title, note: note.as_deref(), name: false }),

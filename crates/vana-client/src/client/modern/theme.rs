@@ -45,11 +45,21 @@ pub const LABEL: &str = "label";
 /// Party-list names out of the zone: their face, kept whatever the interface's is.
 pub const NAME: &str = "name";
 
+/// The standard room between a window's frame and its contents, and a window's with a grip under them.
+const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
+const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct ThemeFile {
     palette: HashMap<String, String>,
 }
+
+/// The sizes a skin may set (ui.skin.metric), not retail: name, the standard value, and the least and most a skin
+/// may give. `text`, `title` and `small` are the point sizes of body text, titles and small print; `pad` is the room
+/// between a window's frame and its contents, as a share of the standard room.
+pub const METRICS: [(&str, f32, f32, f32); 4] =
+    [("text", 16.0, 8.0, 40.0), ("title", 18.0, 8.0, 48.0), ("small", 14.5, 6.0, 36.0), ("pad", 1.0, 0.0, 3.0)];
 
 pub struct Theme {
     colors: HashMap<String, Color32>,
@@ -59,6 +69,8 @@ pub struct Theme {
     pub ui: f32,
     pub title: f32,
     pub small: f32,
+    /// The room inside a window's frame, as a share of the standard room.
+    pub pad: f32,
 }
 
 /// "#rrggbb" or "#rrggbbaa".
@@ -80,12 +92,41 @@ impl Theme {
         });
         let colors: HashMap<String, Color32> =
             f.palette.iter().filter_map(|(k, v)| Some((k.clone(), hex(v)?))).collect();
-        Self { colors, skin: Default::default(), ui: 16.0, title: 18.0, small: 14.5 }
+        Self { colors, skin: Default::default(), ui: 16.0, title: 18.0, small: 14.5, pad: 1.0 }
     }
 
     /// The colours mods set, in place of the palette's.
     pub fn set_skin(&self, colours: HashMap<String, Color32>) {
         *self.skin.borrow_mut() = colours;
+    }
+
+    /// The sizes mods set (ui.skin.metric) in place of the standard ones: every size not named is the standard one
+    /// again, and one out of its range is brought into it.
+    pub fn set_metrics(&mut self, set: &HashMap<String, f32>) {
+        for (name, standard, min, max) in METRICS {
+            let v = set.get(name).map_or(standard, |v| v.clamp(min, max));
+            match name {
+                "text" => self.ui = v,
+                "title" => self.title = v,
+                "small" => self.small = v,
+                _ => self.pad = v,
+            }
+        }
+    }
+
+    /// The room between a window's frame and its contents (`pad` of the standard room).
+    pub fn margin(&self) -> egui::Margin {
+        self.padded(MARGIN)
+    }
+
+    /// `margin` for a window with a grip under its contents (the chat window).
+    pub fn room_margin(&self) -> egui::Margin {
+        self.padded(ROOM_MARGIN)
+    }
+
+    fn padded(&self, m: egui::Margin) -> egui::Margin {
+        let k = |v: i8| (v as f32 * self.pad).round() as i8;
+        egui::Margin { left: k(m.left), right: k(m.right), top: k(m.top), bottom: k(m.bottom) }
     }
 
     /// A palette colour (theme.json "palette").
@@ -554,6 +595,18 @@ mod tests {
             }
         }
         assert!(seen > 500, "{seen} named colours found");
+    }
+
+    /// A skin's sizes take the standard ones' place, kept in their ranges, and give them back.
+    #[test]
+    fn metrics_set_and_give_back() {
+        let mut t = Theme::load();
+        assert_eq!((t.ui, t.title, t.small, t.margin().left), (16.0, 18.0, 14.5, 22));
+        t.set_metrics(&HashMap::from([("text".into(), 14.0), ("pad".into(), 0.5), ("small".into(), 99.0)]));
+        assert_eq!((t.ui, t.title, t.small), (14.0, 18.0, 36.0));
+        assert_eq!((t.margin().left, t.margin().top, t.room_margin().bottom), (11, 8, 13));
+        t.set_metrics(&HashMap::new());
+        assert_eq!((t.ui, t.small, t.margin().bottom, t.room_margin().bottom), (16.0, 14.5, 18, 26));
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.

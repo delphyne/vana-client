@@ -255,7 +255,7 @@ fn settings(
         .fixed_pos(pos2(at.max.x, y))
         .show(ctx, |ui| {
             let bg = ui.painter().add(egui::Shape::Noop);
-            let inner = egui::Frame::NONE.inner_margin(super::MARGIN).show(ui, |ui| {
+            let inner = egui::Frame::NONE.inner_margin(m.theme.margin()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
@@ -721,13 +721,13 @@ pub struct Shown {
 }
 
 /// The window's height without lines: its margins, the tab row and the gap under it.
-fn chrome() -> f32 {
-    super::ROOM_MARGIN.sum().y + TAB_H + GAP
+fn chrome(m: &Modern) -> f32 {
+    m.theme.room_margin().sum().y + TAB_H + GAP
 }
 
 /// The lines' wrap width for a room: its inside, less a little air at the right.
-fn wrap_width(room: Vec2) -> f32 {
-    room.x - super::ROOM_MARGIN.sum().x - 6.0
+fn wrap_width(m: &Modern, room: Vec2) -> f32 {
+    room.x - m.theme.room_margin().sum().x - 6.0
 }
 
 /// The chat window under the retail log's rule: each wrapped row a new line brings keeps it open a period longer, up to
@@ -752,7 +752,7 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     let battle_in_all = *p.battle_in_all;
     let font = FontId::proportional(*p.chat_font);
     let room = p.room("chat", default_room(p.ctx));
-    let wrap = wrap_width(room);
+    let wrap = wrap_width(m, room);
     let row = p.ctx.fonts_mut(|f| f.row_height(&font));
     let mut rule = w.log_rule;
     rule.cfg.max = (room.y / row).floor().clamp(1.0, 24.0);
@@ -800,7 +800,7 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     }
     let frames = ml.ticker.frames();
     ml.anim.run(&rule, frames);
-    let floor = -chrome() / row;
+    let floor = -chrome(m) / row;
     let target = if ml.anim.lines() > 0 { ml.anim.lines() as f32 } else { floor };
     let mut h = ml.shown.unwrap_or(floor);
     for _ in 0..frames {
@@ -924,8 +924,8 @@ fn full(p: &mut Panels, w: &mut World) {
                 .fold(0.0, f32::max)
         })
     };
-    let height = (bottom - sh * 0.107 - riders).max(chrome() + 4.0 * row);
-    let lines_h = height - chrome();
+    let height = (bottom - sh * 0.107 - riders).max(chrome(m) + 4.0 * row);
+    let lines_h = height - chrome(m);
     let tab = m.chat_tab.get();
     let battle_in_all = *p.battle_in_all;
     // The find (client/mod.rs log_find_events): the tab's lines holding the text, any case.
@@ -966,7 +966,7 @@ fn full(p: &mut Panels, w: &mut World) {
             hovered = resp.hovered();
             let selecting = m.log_sel.borrow().is_some_and(|s| !s.empty());
             clicked = (resp.clicked() && !selecting).then(|| resp.interact_pointer_pos()).flatten();
-            let wrap = wrap_width(room);
+            let wrap = wrap_width(m, room);
             // The chat line in the bottom row while typing.
             let input_r = v.input.as_ref().map(|_| {
                 Rect::from_min_max(pos2(area.min.x, area.max.y - row - 5.0), pos2(area.max.x, area.max.y + 5.0))
@@ -1161,8 +1161,8 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     let space = if v.input.is_some() { row.max(LINE_PAD + TAB_RISE) } else { row };
     let over = if lift { space - row } else { 0.0 };
     let lift = if lift { row + space } else { 0.0 };
-    let total = chrome() + s.rows * row + over;
-    let full = chrome() + s.full * row + over;
+    let total = chrome(m) + s.rows * row + over;
+    let full = chrome(m) + s.full * row + over;
     if total < 0.5 {
         // Gone: what sits on it sits on its bottom.
         let at = p.resolve("chat", &p.place("chat"), 0.0);
@@ -1174,14 +1174,14 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     }
     // Whole pixels: an eased height in fractions moved the bottom edge a pixel back and forth as it changed.
     let ppp = p.ctx.pixels_per_point();
-    let height = ((chrome() + (s.rows * row).max(0.0) + over) * ppp).round() / ppp;
+    let height = ((chrome(m) + (s.rows * row).max(0.0) + over) * ppp).round() / ppp;
     // Rounded down, a height with almost no rows can fall a fraction under the chrome.
-    let lines_h = (height - chrome()).max(0.0);
+    let lines_h = (height - chrome(m)).max(0.0);
     // The lines stand on the window's bottom edge, which stays put while it resizes, on a whole pixel: the layout
     // above them is rounded to pixels from the moving top, which made the text hop a pixel as the height changed.
     let floor = {
         let place = p.place("chat");
-        let y = p.resolve("chat", &place, height).y + height - super::ROOM_MARGIN.bottom as f32;
+        let y = p.resolve("chat", &place, height).y + height - m.theme.room_margin().bottom as f32;
         (y * ppp).round() / ppp
     };
     let mut button = (Rect::NOTHING, false);
@@ -1203,7 +1203,7 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
             button = tabs(ui, m, 1.0, &v.unread, &hidden);
             ui.add_space(GAP);
             let (area, resp) = ui.allocate_exact_size(vec2(ui.available_width(), lines_h), Sense::click_and_drag());
-            let wrap = wrap_width(room);
+            let wrap = wrap_width(m, room);
             let input_r = v.input.as_ref().map(|_| {
                 Rect::from_min_max(pos2(area.min.x, floor - row - LINE_PAD), pos2(area.max.x, floor + LINE_PAD))
             });
