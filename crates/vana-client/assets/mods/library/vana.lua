@@ -618,19 +618,19 @@ function ui.native.config(id) end
 ---@param value integer 
 function ui.native.set_config(id, value) end
 
---- Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). false gives it back. Needs ui.native.
+--- Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). A table in place of the path gives more: path, or game and index (a sprite of the game's own menus by its library's name and its number, read from the player's game files and drawn unfiltered), and slice ({left, top, right, bottom}, the image's own nine-slice insets in the sprite's logical pixels). false gives it back. Needs ui.native.
 ---@param name string e.g. 'gauges/hp_full'
----@param path string|false a PNG in the mod's folder
-function ui.skin.sprite(name, path) end
+---@param sprite string|{path: string?, game: string?, index: integer?, slice: number[]?}|false a PNG in the mod's folder, or a table
+function ui.skin.sprite(name, sprite) end
 
 --- Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp, the rows', frames' and timers' ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.
 ---@param name string 
 ---@param colour {r, g, b, a}|false 
 function ui.skin.colour(name, colour) end
 
---- Changes a modern window frame (window_normal, window_focused, window_inactive, window_alert, window_tooltip): path, a border PNG (a square, corners drawn as they are, transparent inside; edges tile from the middle); top / bottom, the interior's colours; and size, corner and inset, the border's own geometry in logical pixels when it is not laid out as the pack's (the square's side, its corners' side, how far in the interior starts). Any not given stay the pack's. false gives it back. The border shows in the pack border style; the line-drawn styles (ui.skin.style) fill with the colours. The retail windows drawn under Modern take window_normal's. Needs ui.native.
+--- Changes a modern window frame (window_normal, window_focused, window_inactive, window_alert, window_tooltip): path, a border PNG (a square, corners drawn as they are, transparent inside; edges tile from the middle), or game, one of the game's own window styles (1 to 8, or true for the one the player has chosen) made into a border with its geometry and its background's colours; top / bottom, the interior's colours; and size, corner and inset, the border's own geometry in logical pixels when it is not laid out as the pack's (the square's side, its corners' side, how far in the interior starts). Any not given stay the pack's. false gives it back. The border shows in the pack border style; the line-drawn styles (ui.skin.style) fill with the colours. The retail windows drawn under Modern take window_normal's. Needs ui.native.
 ---@param name string 
----@param frame {path: string?, top: table?, bottom: table?, size: number?, corner: number?, inset: number?}|false 
+---@param frame {path: string?, game: integer|boolean?, top: table?, bottom: table?, size: number?, corner: number?, inset: number?}|false 
 function ui.skin.frame(name, frame) end
 
 --- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), and radius and line (the line-drawn borders' corner radius and line width). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.

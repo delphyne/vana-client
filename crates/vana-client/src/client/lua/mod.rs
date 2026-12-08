@@ -26,7 +26,7 @@ mod vm;
 pub(super) mod window;
 
 pub(in crate::client) use input::combo_label;
-pub(in crate::client) use skin::Skin;
+pub(in crate::client) use skin::{GAME_KEY, GameArt, Skin};
 pub(in crate::client) use state::Placed;
 
 use super::World;
@@ -296,9 +296,11 @@ impl Looks<'_> {
 /// entry file and its `load` handlers run in a VM of their own, with every permission it asks given and `set` in
 /// place of its settings' defaults, and what it changed through ui.skin comes back. A mod that waits for a login to
 /// apply its look changes nothing here.
+/// `art` is the game's menu art for the mod's `game` sources, when the game's files are there.
 pub(in crate::client) fn skin_alone(
     dir: &std::path::Path,
     set: &[(String, serde_json::Value)],
+    art: Option<GameArt>,
 ) -> Result<Skin, String> {
     let m = manifest::read(dir).map_err(|e| format!("{e:#}"))?;
     let host = Host::default();
@@ -312,6 +314,9 @@ pub(in crate::client) fn skin_alone(
     vm.lua.set_app_data(host.dir.clone());
     vm.lua.set_app_data(host.info.clone());
     vm.lua.set_app_data(host.lobby.clone());
+    if let Some(art) = art {
+        vm.lua.set_app_data(std::rc::Rc::new(art));
+    }
     api::install(&vm.lua, &vm, (serde_json::Value::Null, serde_json::Value::Null)).map_err(|e| format!("{e}"))?;
     vm.run_entry();
     vm.emit("load", ());
@@ -3493,6 +3498,11 @@ mod tests {
             r#"ui.skin.metric("nope", 1)"#,
             r#"ui.skin.font("nope", false)"#,
             r#"ui.skin.style("nope", "hairline")"#,
+            r#"ui.skin.sprite("gauges/hp_full", {})"#,
+            r#"ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 1})"#,
+            r#"ui.skin.sprite("gauges/hp_full", {path = "assets/modern/badges/badge_a0.png", slice = {1, 2}})"#,
+            r#"ui.skin.frame("window_normal", {game = 9})"#,
+            r#"ui.skin.frame("window_normal", {game = 1})"#,
             r#"ui.skin.style("rows", "pack")"#,
             r#"ui.skin.frame("window_normal", {size = 40, corner = 20})"#,
             r#"ui.skin.frame("window_normal", {corner = 8, inset = 9})"#,
@@ -3534,6 +3544,13 @@ mod tests {
         run(&a, r#"ui.skin.font("body", "assets/fonts/Inter-SemiBold.ttf")"#).unwrap();
         assert!(host.info.borrow().skin.fonts["body"][0].1.key.starts_with("a/assets/fonts/Inter-SemiBold.ttf#"));
         assert_eq!(a.lua.load(r#"return #ui.skin.list().fonts"#).eval::<usize>().unwrap(), 5);
+        // A sprite may bring its own nine-slice insets.
+        run(
+            &a,
+            r#"ui.skin.sprite("gauges/hp_full", {path = "assets/modern/badges/badge_a0.png", slice = {4, 2, 4, 2}})"#,
+        )
+        .unwrap();
+        assert_eq!(host.info.borrow().skin.slices["gauges/hp_full"][0].1, [4.0, 2.0, 4.0, 2.0]);
         // A style is by name, and a frame may bring its own geometry.
         run(&a, r#"ui.skin.style("borders", "hairline"); ui.skin.style("rows", ui.skin.list().styles.rows[2])"#)
             .unwrap();
@@ -3548,6 +3565,7 @@ mod tests {
         run(&a, r#"ui.skin.reset()"#).unwrap();
         assert!(host.info.borrow().skin.metrics.is_empty() && host.info.borrow().skin.fonts.is_empty());
         assert!(host.info.borrow().skin.styles.is_empty() && host.info.borrow().skin.frames.is_empty());
+        assert!(host.info.borrow().skin.slices.is_empty() && host.info.borrow().skin.sprites.is_empty());
         host.set_native_rects(vec![("party".into(), [1.0, 2.0, 3.0, 4.0])], Vec::new());
         assert_eq!(
             a.lua

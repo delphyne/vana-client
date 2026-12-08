@@ -23,7 +23,7 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 
 | Function | What it does |
 | --- | --- |
-| [`ui.skin.sprite(name, path)`](#uiskinsprite) | Replaces a sprite with a PNG from your mod's folder. |
+| [`ui.skin.sprite(name, sprite)`](#uiskinsprite) | Replaces a sprite with a PNG from your mod's folder, or with one of the game's own. |
 | [`ui.skin.colour(name, colour)`](#uiskincolour) | Sets a palette colour. |
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
 | [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, or the room inside a window. |
@@ -36,6 +36,8 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 
 ```lua
 ui.skin.sprite(name, path)
+ui.skin.sprite(name, {path = ..., slice = ...})
+ui.skin.sprite(name, {game = ..., index = ..., slice = ...})
 ```
 
 Replaces one of the modern UI's sprites with a PNG from your mod's folder. The sprite keeps its size on screen and its
@@ -49,7 +51,22 @@ bar's value).
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | yes | The sprite's name, such as `"gauges/hp_full"`, `"jobs/war"` or `"controls/list_row_selected"`. |
-| `path` | `string` or `false` | yes | A PNG in your mod's folder; `false` gives the sprite back. |
+| `path` | `string`, `table` or `false` | yes | A PNG in your mod's folder, or a table (below); `false` gives the sprite back. |
+
+**The table's fields**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `path` | `string` | A PNG in your mod's folder. |
+| `game` | `string` | In place of `path`: a sprite library of the game's own menus, by its name as the game's files have it (`"menu    windowps"`, eight characters then the library's). |
+| `index` | `integer` | With `game`: the sprite's number in the library, from 0. Default 0. |
+| `slice` | `{left, top, right, bottom}` | The image's own nine-slice insets, in the sprite's logical pixels, in place of the pack's: for art that is not cut as the pack's. |
+
+**The game's own art.** A `game` sprite is read from the player's game files when your mod sets it, so a skin can
+dress the modern interface in the game's art without shipping any of it. It is drawn unfiltered, as the game draws
+its pixel art. `vana-client ui-dump --id 39542 --out <folder>` writes the in-game menus' libraries as pictures with a
+listing of every sprite, which is where the names and numbers come from. The art is there once a character is in
+the game: set `game` sprites from your `login` handler, not at load.
 
 **Returns** nothing.
 
@@ -58,6 +75,8 @@ bar's value).
 **Errors**
 - An unknown name: `no sprite "..." (ui.skin.list() names them)`.
 - A file outside your mod's folder, missing, or not a PNG: the file's error.
+- A `game` sprite that is not there: `no game sprite 3 in "menu    windowps"`; before the game's art is loaded,
+  `the game's UI data is not available here (only in the mod phase)`.
 
 **Example**
 
@@ -153,6 +172,7 @@ geometry in the `pack` style (stretched along the edges there, not tiled), the l
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | the pack's border | A PNG in your mod's folder. |
+| `game` | `integer` or `true` | none | In place of `path`: one of the game's own eight window styles, 1 to 8 in the order of the game's files, or `true` for the one the player has chosen. The client makes the border from the style's corner and edge pieces as the game draws them (a style may leave some edges out), with their geometry (`size` 72, `corner` 24, `inset` 0), and takes `top` and `bottom` from the style's background where you give none. Read from the player's game files, as a `game` sprite is. |
 | `top` | `{r, g, b, a}` | the pack's | The inside's colour at the top. |
 | `bottom` | `{r, g, b, a}` | the pack's | The inside's colour at the bottom. |
 | `size` | `number` | the pack's | The side of the square the border PNG stands for, in logical pixels. More than twice `corner`, 1024 at most. |
@@ -174,6 +194,11 @@ The window opacity setting still applies over these colours.
 ```lua
 ui.skin.frame("window_normal", {path = "frames/plain.png", top = {30, 30, 36, 240}, bottom = {12, 12, 16, 240}})
 ui.skin.frame("window_focused", {path = "frames/plain_lit.png"})
+
+-- The game's own window frame, a little less see-through than the game draws it.
+events.on("login", function()
+  ui.skin.frame("window_normal", {game = true, top = {16, 16, 48, 200}, bottom = {24, 20, 80, 200}})
+end)
 ```
 
 ## `ui.skin.metric`
