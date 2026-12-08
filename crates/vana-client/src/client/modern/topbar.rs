@@ -10,6 +10,10 @@ const PAD: f32 = 16.0;
 const H: f32 = 46.0;
 const SIDE: f32 = 200.0;
 const NET: f32 = 168.0;
+/// Ours (not retail): the network box beside the compact party window (config `modern_party_compact`), the meter
+/// and the percentage alone, and the bar's height there.
+const NET_COMPACT: f32 = 92.0;
+const H_COMPACT: f32 = 36.0;
 const GAP: f32 = 4.0;
 /// The legends' and the network numbers' size: small, but readable at any Interface Size.
 const SMALL: f32 = 14.0;
@@ -30,10 +34,17 @@ pub fn draw(m: &Modern, ctx: &Context, v: &TopView) {
     }
     let p = ctx.layer_painter(LayerId::new(Order::Background, Id::unique("modern top bar")));
     let screen = ctx.content_rect();
+    // Beside the compact party window the network box is its meter and percentage, and the row is lower: the
+    // location line and the status icons share it (hud.rs), told where the box ends.
+    let compact = m.party_compact.get();
+    let (net_w, bar_h) = if compact { (NET_COMPACT, H_COMPACT) } else { (NET, H) };
+    m.top_row.set(
+        compact.then(|| Rect::from_min_size(pos2(screen.max.x - PAD - net_w, screen.min.y + PAD), vec2(net_w, bar_h))),
+    );
     // What the bar covers, for the windows on the top edge.
-    let (x0, x1) = (if v.title_up { PAD } else { PAD + SIDE + GAP }, if v.net_up { PAD } else { PAD + NET + GAP });
+    let (x0, x1) = (if v.title_up { PAD } else { PAD + SIDE + GAP }, if v.net_up { PAD } else { PAD + net_w + GAP });
     let span =
-        Rect::from_min_max(pos2(screen.min.x + x0, screen.min.y), pos2(screen.max.x - x1, screen.min.y + PAD + H));
+        Rect::from_min_max(pos2(screen.min.x + x0, screen.min.y), pos2(screen.max.x - x1, screen.min.y + PAD + bar_h));
     m.top_bar.set((v.alpha > 0.0).then_some((span, v.alpha)));
     let frame = |r: Rect| {
         if v.alpha > 0.0 {
@@ -42,7 +53,7 @@ pub fn draw(m: &Modern, ctx: &Context, v: &TopView) {
     };
     // titlewin: the title, clipped to the box; the content is drawn whatever the fade.
     if v.title_up {
-        let r = Rect::from_min_size(pos2(screen.min.x + PAD, screen.min.y + PAD), vec2(SIDE, H));
+        let r = Rect::from_min_size(pos2(screen.min.x + PAD, screen.min.y + PAD), vec2(SIDE, bar_h));
         frame(r);
         let font = FontId::new(m.theme.ui, FontFamily::Name(STRONG.into()));
         p.with_clip_rect(r.shrink2(vec2(10.0, 0.0))).text(
@@ -56,7 +67,7 @@ pub fn draw(m: &Modern, ctx: &Context, v: &TopView) {
     // helpwind between the two, its "Help" legend only while fully shown.
     let r = Rect::from_min_max(
         pos2(screen.min.x + PAD + SIDE + GAP, screen.min.y + PAD),
-        pos2(screen.max.x - PAD - NET - GAP, screen.min.y + PAD + H),
+        pos2(screen.max.x - PAD - net_w - GAP, screen.min.y + PAD + bar_h),
     );
     frame(r);
     if v.shown {
@@ -64,12 +75,23 @@ pub fn draw(m: &Modern, ctx: &Context, v: &TopView) {
     }
     help(m, ctx, &p, r, v);
     if v.net_up {
-        let r = Rect::from_min_size(pos2(screen.max.x - PAD - NET, screen.min.y + PAD), vec2(NET, H));
+        let r = Rect::from_min_size(pos2(screen.max.x - PAD - net_w, screen.min.y + PAD), vec2(net_w, bar_h));
         frame(r);
-        if v.alpha > 0.0 {
+        // In the compact layout the box is a plate of its own while the bar's frames are away (no menu up), as the
+        // location line beside it is.
+        if compact && v.alpha <= 0.0 {
+            p.rect(
+                r,
+                6.0,
+                m.bg(m.theme.color("charcoal")),
+                egui::Stroke::new(1.0, m.theme.color("bronze").gamma_multiply(0.8)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if v.alpha > 0.0 && !compact {
             legend(&p, m, r, "Network", false);
         }
-        network(&p, m, r, v);
+        network(&p, m, r, v, compact);
         // Its tooltip (ours) where no window covers it.
         if let Some(at) = ctx
             .input(|i| i.pointer.hover_pos())
@@ -137,7 +159,8 @@ fn help(m: &Modern, ctx: &Context, p: &Painter, r: Rect, v: &TopView) {
 }
 
 /// netstat: the meter (four bars by level, the lit step walking as retail's frames do), the percentage, S / R.
-fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView) {
+/// `compact` leaves the sent and received figures out (the box is the meter's and the percentage's width).
+fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView, compact: bool) {
     // Retail's state 2 on the mail page: a Help Desk reply is waiting (/helpdesk shows it).
     if v.gm_reply {
         if let Some(s) = m.art.sprite("icons/help") {
@@ -194,7 +217,7 @@ fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView) {
         1 => m.theme.color("hp"),
         _ => m.theme.color("muted"),
     };
-    let x0 = r.min.x + 14.0;
+    let x0 = r.min.x + if compact { 10.0 } else { 14.0 };
     for k in 0..4 {
         let h = 7.0 + k as f32 * 5.0;
         let bar = Rect::from_min_size(pos2(x0 + k as f32 * 7.0, r.center().y + 11.0 - h), vec2(5.0, h));
@@ -213,9 +236,12 @@ fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView) {
         pos2(x0 + 36.0, r.center().y + 2.0),
         Align2::LEFT_CENTER,
         format!("{}%", v.pct),
-        FontId::proportional(m.theme.ui + 2.0),
+        FontId::proportional(if compact { m.theme.small } else { m.theme.ui + 2.0 }),
         m.theme.color("text"),
     );
+    if compact {
+        return;
+    }
     // S and R in a column, their numbers right-aligned beside them.
     let (lx, nx) = (r.max.x - 66.0, r.max.x - 14.0);
     for (k, (label, n)) in [("S", v.sent), ("R", v.recv)].into_iter().enumerate() {

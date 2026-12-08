@@ -125,6 +125,9 @@ pub struct Modern {
     macro_bar: std::cell::Cell<bool>,
     /// The party window's compact form (config `modern_party_compact`; hud.rs).
     party_compact: std::cell::Cell<bool>,
+    /// The compact layout's network box this frame (topbar.rs): the location line stands at its left and the status
+    /// icons fill the row from the screen's left edge to it. None in the full layout.
+    top_row: std::cell::Cell<Option<Rect>>,
     /// Our own row is in the party window (no mod hides `party_self`).
     party_self: std::cell::Cell<bool>,
     /// A controller is connected: the cursor's control carries the confirm button's badge (kit.rs `pad_badge`).
@@ -246,6 +249,7 @@ impl Modern {
             opacity: std::cell::Cell::new(0.85),
             macro_bar: Default::default(),
             party_compact: Default::default(),
+            top_row: Default::default(),
             party_self: std::cell::Cell::new(true),
             pad: Default::default(),
             row_style: Default::default(),
@@ -854,8 +858,13 @@ fn default_place(id: &str) -> Place {
         "party" if compact => Place { x: 0.004, b: 0.6, ..Default::default() },
         "target" if compact => at(0.28, 0.2),
         // On the top edge, left of the network box; the status icons in a row under it.
-        "where" if compact => at(-0.31, 0.012),
-        "status" if compact => at(0.0, 0.085),
+        // The location line just left of the network box and level with it; the status icons from the left edge
+        // of the same row (hud.rs `where_compact`, `status_panel`). Until the box has been drawn, near there.
+        "where" if compact => match hud::top_row_place() {
+            (x, y) if x > 0.0 => at(-x, y),
+            _ => at(-0.19, 0.018),
+        },
+        "status" if compact => at(0.026, 0.018),
         // On a narrow screen the action menu drops from the top right, under where a hand's buttons are, clear of
         // the party list and the chat window; the categories and the list take its place (`action_panel`).
         "combat" if compact && NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) => at(-0.032, 0.232),

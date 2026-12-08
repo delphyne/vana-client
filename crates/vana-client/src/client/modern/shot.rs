@@ -480,13 +480,16 @@ fn titles_sample(p: &mut Panels) {
 }
 
 fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
+    // The compact layout as it is played, with no menu up: the top row is the status icons', the location line's
+    // and the network box's.
+    let menu = !opts.compact;
     let top = crate::client::hudtop::TopView {
         visible: true,
         title: "Status".into(),
-        help: "View status.".into(),
-        alpha: 1.0,
-        shown: true,
-        title_up: true,
+        help: if menu { "View status.".into() } else { String::new() },
+        alpha: if menu { 1.0 } else { 0.0 },
+        shown: menu,
+        title_up: menu,
         net_up: true,
         busy: None,
         pct: 100,

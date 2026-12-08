@@ -563,6 +563,13 @@ Milestone 1:
   a setting the cursor is on the d-pad's left and right, and the narrow windows' back buttons the cancel button's
   (B). They stand in for the key help, which the narrow windows leave out. The letters are the default layout's;
   another layout set in the Controller window still shows them. `modern-shot --pad` draws them.
+- The compact top row (2026-12-08, topbar.rs, hud.rs `where_compact`, `status_panel`): beside the compact party
+  window the network box is its meter and percentage alone (92 wide, 36 high; no "Network" legend, no sent and
+  received figures), a plate of its own while no menu is up. The location line is a plate of the same height just
+  left of it (`TOP_ROW` tells `default_place` where, since the box is sized in points), and the status icons start
+  at the left of the same row, as many to a row as fit before the location line (four at least), the rest in rows
+  under. While a menu is up the top bar's title and help boxes take the row and both give way. `modern-shot
+  --compact` draws the row as it is with no menu up.
 - The compact target (2026-12-08, hud.rs `target_compact`): beside the compact party window the target is a plate
   as the party's rows are, 330 wide at most: the name in its colour with the distance and the HP percent at the
   line's right, a thin HP bar, and while it casts or readies something that name over a thinner bar. Locked on, the
