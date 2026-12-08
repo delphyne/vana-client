@@ -3504,6 +3504,7 @@ mod tests {
             r#"ui.skin.frame("window_normal", {game = 9})"#,
             r#"ui.skin.frame("window_normal", {game = 1})"#,
             r#"ui.skin.style("rows", "pack")"#,
+            r#"ui.skin.style("tabs", "framed")"#,
             r#"ui.skin.frame("window_normal", {size = 40, corner = 20})"#,
             r#"ui.skin.frame("window_normal", {corner = 8, inset = 9})"#,
             r#"ui.skin.font("body", "no-such-font.ttf")"#,
@@ -3551,12 +3552,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(host.info.borrow().skin.slices["gauges/hp_full"][0].1, [4.0, 2.0, 4.0, 2.0]);
-        // A style is by name, and a frame may bring its own geometry.
+        // A style is by name (a tab style given and given back), and a frame may bring its own geometry.
+        run(&a, r#"ui.skin.style("tabs", "underline")"#).unwrap();
+        assert_eq!(host.info.borrow().skin.styles["tabs"][0].1, "underline");
+        run(&a, r#"ui.skin.style("tabs", false)"#).unwrap();
         run(&a, r#"ui.skin.style("borders", "hairline"); ui.skin.style("rows", ui.skin.list().styles.rows[2])"#)
             .unwrap();
         run(&a, r#"ui.skin.frame("window_normal", {size = 32, corner = 8, inset = 2})"#).unwrap();
         {
             let f = host.info.borrow();
+            assert!(!f.skin.styles.contains_key("tabs"));
             let style = |what: &str| f.skin.styles[what][0].1.clone();
             assert_eq!((style("borders"), style("rows")), ("hairline".to_string(), "hairline".to_string()));
             let frame = &f.skin.frames["window_normal"][0].1;

@@ -638,8 +638,8 @@ function ui.skin.frame(name, frame) end
 ---@param value number|false 
 function ui.skin.metric(name, value) end
 
---- Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) or its list rows ('rows': framed, hairline, soft, gilt, bevel) while the mod is loaded. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.
----@param what string 'borders' or 'rows'
+--- Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) its list rows ('rows': framed, hairline, soft, gilt, bevel) or its tabs ('tabs': raised, underline) while the mod is loaded. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.
+---@param what string 'borders', 'rows' or 'tabs'
 ---@param name string|false a style's name
 function ui.skin.style(what, name) end
 

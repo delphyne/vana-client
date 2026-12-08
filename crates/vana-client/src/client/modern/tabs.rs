@@ -10,6 +10,29 @@ const DROP: f32 = 4.0;
 const GAP: f32 = 3.0;
 const PAD: f32 = 12.0;
 
+/// How the tabs are drawn (a skin's choice, ui.skin.style("tabs", ...)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Raised tabs: each a box with rounded top corners, the open one taller and opening into what is below it.
+    #[default]
+    Raised,
+    /// No boxes: the labels on the baseline, a gold rule under the open one.
+    Underline,
+}
+
+/// The styles' names, for mods.
+pub const NAMES: [&str; 2] = ["raised", "underline"];
+
+impl Style {
+    pub fn from_name(s: &str) -> Option<Style> {
+        match s {
+            "raised" => Some(Style::Raised),
+            "underline" => Some(Style::Underline),
+            _ => None,
+        }
+    }
+}
+
 /// One tab's state.
 #[derive(Clone, Copy, Default)]
 pub struct State {
@@ -53,6 +76,24 @@ pub fn paint(p: &Painter, m: &super::Modern, r: Rect, label: &str, font: &FontId
         )
     };
     let t = if s.open { r } else { Rect::from_min_max(pos2(r.min.x, r.min.y + DROP), r.max) };
+    if m.tab_style.get() == Style::Underline {
+        // The label alone, centred in the row, with a rule on the baseline under the open or hovered tab.
+        p.text(r.center(), Align2::CENTER_CENTER, label, font.clone(), text.gamma_multiply(alpha));
+        if s.open || s.hover {
+            let (w, c) = if s.open { (2.0, m.theme.color("gold")) } else { (1.0, m.theme.color("bronze")) };
+            let y = r.max.y - w / 2.0;
+            p.line_segment([pos2(r.min.x, y), pos2(r.max.x, y)], Stroke::new(w, c.gamma_multiply(alpha)));
+        }
+        if s.cursor {
+            p.rect_stroke(
+                r.shrink(2.0),
+                4.0,
+                Stroke::new(1.5, m.theme.color("focus").gamma_multiply(alpha)),
+                StrokeKind::Inside,
+            );
+        }
+        return;
+    }
     p.rect(t, radius, face.gamma_multiply(alpha), Stroke::new(1.0, edge.gamma_multiply(alpha)), StrokeKind::Inside);
     if s.open {
         // Open into the content: the bottom edge and the baseline under it painted over in the face.
