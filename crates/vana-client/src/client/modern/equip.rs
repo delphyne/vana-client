@@ -370,7 +370,7 @@ fn list(
             _ => "controls/list_row_normal",
         };
         super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
-        let dim = if x.reach == Reach::Far { Color32::from_gray(110) } else { Color32::WHITE };
+        let dim = if x.reach == Reach::Far { m.theme.color("dim") } else { Color32::WHITE };
         if let Some(t) = icons.get(k).copied().flatten() {
             ui.painter().image(
                 t,

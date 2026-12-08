@@ -69,7 +69,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 super::rows::face(ui.painter(), m, rect, face, Color32::WHITE);
                 let it = info.item(r.item);
                 if let Some(t) = m.item_icon(ctx, &info, r.item) {
-                    let tint = if r.own_lot == -1 { Color32::from_gray(110) } else { Color32::WHITE };
+                    let tint = if r.own_lot == -1 { m.theme.color("dim") } else { Color32::WHITE };
                     ui.painter().image(
                         t,
                         Rect::from_min_size(pos2(rect.min.x + 10.0, rect.center().y - ICON / 2.0), vec2(ICON, ICON)),

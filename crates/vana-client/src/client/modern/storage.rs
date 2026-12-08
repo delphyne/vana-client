@@ -353,7 +353,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                             let dim = tints[k] == TINT_DIM;
                             let lifted = held.is_some_and(|h| h.bank_side == bank_side && h.k == k);
                             if let Some(t) = icons[k] {
-                                let tint = if dim || lifted { Color32::from_gray(110) } else { Color32::WHITE };
+                                let tint = if dim || lifted { m.theme.color("dim") } else { Color32::WHITE };
                                 ui.painter().image(t, Rect::from_min_size(pos2(r.min.x + 10.0, r.center().y - ICON / 2.0), vec2(ICON, ICON)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
                             }
                             let c = if held_row { m.theme.color("gold") } else if dim { m.theme.color("muted") } else if tints[k] == TINT_WHITE { m.theme.color("text") } else { super::chat::colour(tints[k].to_le_bytes()) };

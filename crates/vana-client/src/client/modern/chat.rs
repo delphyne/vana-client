@@ -209,7 +209,7 @@ fn tabs(ui: &mut Ui, m: &Modern, alpha: f32, unread: &[u32; 11], hidden: &[Strin
                 egui::Align2::CENTER_CENTER,
                 text,
                 f,
-                Color32::from_rgb(0x18, 0x14, 0x0c).gamma_multiply(alpha),
+                m.theme.color("tab_ink").gamma_multiply(alpha),
             );
         }
         if resp.clicked() {
@@ -554,7 +554,7 @@ fn input(ui: &mut Ui, m: &Modern, v: &InputView, t: f32, size: f32, r: Rect) {
     }
     let (mut caret_x, mut chars) = (x, 0);
     for (text, phrase) in &v.pieces {
-        let c = if *phrase { Color32::from_rgb(0x80, 0xb0, 0xff) } else { m.theme.color("text") };
+        let c = if *phrase { m.theme.color("phrase") } else { m.theme.color("text") };
         // A phrase is one unit of four chars in the line (fep.rs): the caret stands before or after it.
         let n = if *phrase { 4 } else { text.chars().count() };
         if v.caret >= chars && v.caret <= chars + n {
@@ -1139,14 +1139,14 @@ fn ink(galley: &egui::Galley, band: (f32, f32)) -> (f32, f32) {
 /// it reads as standing over the log.
 fn pin_frame(m: &Modern, r: Rect) -> Shape {
     let round = CornerRadius::same(4);
-    let shadow = egui::epaint::Shadow { offset: [0, 2], blur: 12, spread: 1, color: Color32::from_black_alpha(210) };
+    let shadow = egui::epaint::Shadow { offset: [0, 2], blur: 12, spread: 1, color: m.theme.color("pin_shadow") };
     Shape::Vec(vec![
         Shape::Rect(shadow.as_shape(r, round)),
         Shape::Rect(RectShape::filled(r, round, m.theme.color("surface"))),
         Shape::Rect(RectShape::stroke(r, round, Stroke::new(1.0, m.theme.color("bronze")), StrokeKind::Inside)),
         Shape::line_segment(
             [pos2(r.min.x + 4.0, r.min.y + 1.5), pos2(r.max.x - 4.0, r.min.y + 1.5)],
-            Stroke::new(1.0, Color32::from_white_alpha(26)),
+            Stroke::new(1.0, m.theme.color("frame_highlight")),
         ),
     ])
 }

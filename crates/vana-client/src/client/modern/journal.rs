@@ -28,7 +28,6 @@ fn cols() -> (f32, f32) {
     COLS.get()
 }
 /// A cursor row in the column without the keys.
-const UNFOCUSED: Color32 = Color32::from_gray(95);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -252,7 +251,7 @@ fn nav_row(ui: &mut Ui, m: &super::Modern, text: &str, count: &str, on: bool, ke
         _ if resp.hovered() => "controls/list_row_hover",
         _ => "controls/list_row_normal",
     };
-    super::rows::face(ui.painter(), m, r, face, if on && !keys { UNFOCUSED } else { Color32::WHITE });
+    super::rows::face(ui.painter(), m, r, face, if on && !keys { m.theme.color("unfocused") } else { Color32::WHITE });
     let c = if off { m.theme.color("muted") } else { m.theme.color("text") };
     let clip = Rect::from_min_max(r.min, pos2(r.max.x - if count.is_empty() { 8.0 } else { 44.0 }, r.max.y));
     ui.painter().with_clip_rect(clip).text(
@@ -302,7 +301,7 @@ fn list(ui: &mut Ui, m: &super::Modern, lines: &[Line], cursor: usize, keys: boo
                     _ if resp.hovered() => "controls/list_row_hover",
                     _ => "controls/list_row_normal",
                 };
-                let tint = if k == cursor && !keys { UNFOCUSED } else { Color32::WHITE };
+                let tint = if k == cursor && !keys { m.theme.color("unfocused") } else { Color32::WHITE };
                 super::rows::face(ui.painter(), m, r.shrink2(vec2(0.0, 1.0)), face, tint);
                 let mut x = r.min.x + 24.0 + l.indent;
                 if l.new {
