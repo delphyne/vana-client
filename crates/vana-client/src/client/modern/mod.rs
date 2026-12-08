@@ -790,6 +790,13 @@ fn squeeze_into(room: f32, first: f32, second: f32, gap: f32, min: (f32, f32)) -
 /// The compact party window is on (`Modern::set_party_compact`): `default_place` gives its arrangement.
 static COMPACT_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
+/// handheld's or a phone's panel). The chat window takes its whole width there (chat.rs) and the main menu opens its
+/// categories in its own panel (command.rs).
+pub(super) fn narrow(ctx: &Context) -> bool {
+    ctx.content_rect().width() < 700.0
+}
+
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
 /// The right edge's column (the main menu, its submenu and the windows it opens): the panels placed from the right
