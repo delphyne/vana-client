@@ -2340,6 +2340,11 @@ impl GameUi {
         Some(name)
     }
 
+    /// Window style `k`'s file (0 to 7; None: the one in use), for a skin's frame made from it.
+    pub fn style_file(&self, k: Option<usize>) -> Option<&UiFile> {
+        self.data.styles.get(k.unwrap_or(self.style_index))
+    }
+
     /// A menu sprite as straight RGBA, for the modern layer's textures.
     pub fn sprite_rgba(&self, lib: &str, index: usize) -> Option<(u32, u32, Vec<u8>)> {
         self.data.lobby.sprite_rgba(lib, index)

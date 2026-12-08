@@ -533,13 +533,22 @@ impl Art {
     /// Mods' sprites and frames (ui.skin) in place of the pack's: a sprite keeps the pack's logical size and insets
     /// (its PNG's pixels spread over them); a frame has the mod's border, interior colours and geometry (or the
     /// pack's where it gives none).
-    pub fn set_skin(&self, ctx: &Context, sprites: &[(String, SkinImage)], frames: &[SkinFrame]) {
+    /// `slices` are the sprites' own nine-slice insets where a mod gives them (the game's pieces are not cut as the
+    /// pack's). A texture made from the game's art (its key starts with `game_key`) is drawn unfiltered.
+    pub fn set_skin(
+        &self,
+        ctx: &Context,
+        sprites: &[(String, SkinImage)],
+        slices: &HashMap<String, [f32; 4]>,
+        frames: &[SkinFrame],
+        game_key: &str,
+    ) {
         let mut textures = Vec::new();
         let mut load = |key: &str, img: &(u32, u32, Vec<u8>)| {
             let t = ctx.load_texture(
                 key,
                 ColorImage::from_rgba_unmultiplied([img.0 as usize, img.1 as usize], &img.2),
-                TextureOptions::LINEAR,
+                if key.starts_with(game_key) { TextureOptions::NEAREST } else { TextureOptions::LINEAR },
             );
             textures.push(t.clone());
             t
@@ -556,6 +565,7 @@ impl Art {
                     uv: full,
                     px: img.0 as f32 / base.size.x.max(1.0),
                     atlas: vec2(img.0 as f32, img.1 as f32),
+                    margins: slices.get(name).copied().or(base.margins),
                     ..*base
                 },
             );

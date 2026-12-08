@@ -26,6 +26,105 @@ pub struct Frame {
     pub inset: Option<f32>,
 }
 
+/// The game's own menu art for a skin's `game` sources where no game UI is lent to the mod (modern-shot --skin): the
+/// in-game menus' file and the eight window styles' files.
+pub struct GameArt {
+    pub menus: crate::dat::ui::UiFile,
+    pub styles: Vec<crate::dat::ui::UiFile>,
+}
+
+/// The key of a texture made from the game's art: Art::set_skin draws these unfiltered, as the game draws its
+/// pixel art.
+pub const GAME_KEY: &str = "game art ";
+
+/// A `w` x `h` cut of a frame piece's first cell from its top left, one texture pixel a pixel: the cell's texture
+/// area, repeated where the cell is larger than its texture (the edge pieces are 80 long over a texture of 32), with
+/// the cell's colour and alpha over it (0x80 = 1.0), as UiBatch::cell_quad draws it at a neutral tint. A piece whose
+/// cell alpha is 0 is not drawn by the game either (style 1's left edge and three of its corners).
+fn piece(file: &crate::dat::ui::UiFile, lib: &str, k: usize, w: usize, h: usize) -> Option<Vec<u8>> {
+    let c = file.lib(lib)?.sprites.get(k)?.cells.first()?;
+    let img = file.images.get(&c.texture)?;
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    if iw == 0 || ih == 0 {
+        return None;
+    }
+    let tint = c.colors[0].map(|v| v as f32 / 128.0);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let (mut u, mut v) = (x % (c.size[0] as usize).max(1), y % (c.size[1] as usize).max(1));
+            if c.flip & 1 != 0 {
+                u = c.size[0] as usize - 1 - u;
+            }
+            if c.flip & 2 != 0 {
+                v = c.size[1] as usize - 1 - v;
+            }
+            let at = (((c.uv[1] as usize + v) % ih) * iw + (c.uv[0] as usize + u) % iw) * 4;
+            for i in 0..4 {
+                out.push((img.rgba[at + i] as f32 * tint[i]).min(255.0) as u8);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// A retail window style (file 14 + style) as a frame for the modern UI: its border as one square of 72 pixels,
+/// corners of 24 (pieces 1, 3, 6, 8) and edges 5 deep between them (2 and 7 along the top and bottom, 4 and 5 down the
+/// sides), clear inside; and the background piece's (0) colours at its top and bottom, for the gradient. The pieces
+/// and their sizes are UiBatch::push_frame's (render/ui.rs), which draws the retail windows from the same library.
+pub fn compose_frame(file: &crate::dat::ui::UiFile) -> Option<(u32, Vec<u8>, [u8; 4], [u8; 4])> {
+    const SIDE: usize = 72;
+    let lib = &file.libs.first()?.name;
+    let mut out = vec![0u8; SIDE * SIDE * 4];
+    let mut put = |k: usize, x: usize, y: usize, w: usize, h: usize| -> Option<()> {
+        let px = piece(file, lib, k, w, h)?;
+        for row in 0..h {
+            let at = ((y + row) * SIDE + x) * 4;
+            out[at..at + w * 4].copy_from_slice(&px[row * w * 4..(row + 1) * w * 4]);
+        }
+        Some(())
+    };
+    put(2, 24, 0, 24, 5)?;
+    put(7, 24, SIDE - 5, 24, 5)?;
+    put(4, 0, 24, 5, 24)?;
+    put(5, SIDE - 5, 24, 5, 24)?;
+    put(1, 0, 0, 24, 24)?;
+    put(3, SIDE - 24, 0, 24, 24)?;
+    put(6, 0, SIDE - 24, 24, 24)?;
+    put(8, SIDE - 24, SIDE - 24, 24, 24)?;
+    // The background's colour at its top and at its bottom: four rows' mean each (it is drawn in scan lines).
+    const BACK: usize = 128;
+    let back = piece(file, lib, 0, 1, BACK)?;
+    let mean = |rows: std::ops::Range<usize>| -> [u8; 4] {
+        let n = rows.len() as u32;
+        let sum = rows.fold([0u32; 4], |acc, y| std::array::from_fn(|i| acc[i] + back[y * 4 + i] as u32));
+        sum.map(|v| (v / n) as u8)
+    };
+    Some((SIDE as u32, out, mean(0..4), mean(BACK - 4..BACK)))
+}
+
+/// A sprite of the game's menus by library and index, from the art given (`GameArt`) or the game UI lent to the mod.
+fn game_sprite(lua: &Lua, lib: &str, index: usize) -> mlua::Result<Image> {
+    let px = match lua.app_data_ref::<std::rc::Rc<GameArt>>() {
+        Some(a) => a.menus.sprite_rgba(lib, index),
+        None => super::api::gu(lua)?.sprite_rgba(lib, index),
+    };
+    let (w, h, rgba) = px.ok_or_else(|| mlua::Error::runtime(format!("no game sprite {index} in {lib:?}")))?;
+    Ok(Image { key: format!("{GAME_KEY}{lib}#{index}"), img: Arc::new((w, h, rgba)) })
+}
+
+/// Window style `style` (1 to 8; None: the one the player has chosen) as a frame: its border and its background's
+/// top and bottom colours.
+fn game_frame(lua: &Lua, style: Option<usize>) -> mlua::Result<(Image, [u8; 4], [u8; 4])> {
+    let made = match lua.app_data_ref::<std::rc::Rc<GameArt>>() {
+        Some(a) => a.styles.get(style.unwrap_or(1) - 1).and_then(compose_frame),
+        None => super::api::gu(lua)?.style_file(style.map(|s| s - 1)).and_then(compose_frame),
+    };
+    let (side, rgba, top, bottom) = made.ok_or_else(|| mlua::Error::runtime("the game's window style is not there"))?;
+    let key = format!("{GAME_KEY}window style {}", style.map_or("chosen".to_string(), |s| s.to_string()));
+    Ok((Image { key, img: Arc::new((side, side, rgba)) }, top, bottom))
+}
+
 /// A font file of a mod's: its key (with the file's hash) and bytes.
 #[derive(Clone)]
 pub struct Font {
@@ -68,6 +167,8 @@ pub struct Skin {
     pub fonts: BTreeMap<String, Vec<(String, Font)>>,
     /// The window borders' and the list rows' style by name (ui.skin.style): "borders" and "rows".
     pub styles: BTreeMap<String, Vec<(String, String)>>,
+    /// A replaced sprite's own nine-slice insets (ui.skin.sprite's `slice`), in the sprite's logical pixels.
+    pub slices: BTreeMap<String, Vec<(String, [f32; 4])>>,
 }
 
 impl Skin {
@@ -79,6 +180,7 @@ impl Skin {
         changed |= forget_map(&mut self.metrics, m);
         changed |= forget_map(&mut self.fonts, m);
         changed |= forget_map(&mut self.styles, m);
+        changed |= forget_map(&mut self.slices, m);
         if changed {
             self.ver += 1;
         }
@@ -141,21 +243,39 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             if !pack::sprites().contains_key(&name) {
                 return Err(unknown("sprite", &name));
             }
-            let img = match path {
-                Value::String(p) => {
-                    let (key, img) = super::hud::load_png(&src, &me, &p.to_string_lossy())?;
-                    Some(Image { key, img })
+            let png = |p: &str| -> mlua::Result<Image> {
+                let (key, img) = super::hud::load_png(&src, &me, p)?;
+                Ok(Image { key, img })
+            };
+            let (img, slice) = match path {
+                Value::String(p) => (Some(png(&p.to_string_lossy())?), None),
+                // A table: the PNG or a sprite of the game's own menus, and its own nine-slice insets.
+                Value::Table(t) => {
+                    let img = match (t.get::<Option<String>>("path")?, t.get::<Option<String>>("game")?) {
+                        (Some(p), None) => png(&p)?,
+                        (None, Some(lib)) => game_sprite(lua, &lib, t.get::<Option<usize>>("index")?.unwrap_or(0))?,
+                        _ => return Err(mlua::Error::runtime("a sprite table has path, or game and index")),
+                    };
+                    let slice = match t.get::<Option<Vec<f32>>>("slice")? {
+                        Some(s) if s.len() == 4 && s.iter().all(|v| v.is_finite() && *v >= 0.0) => {
+                            Some([s[0], s[1], s[2], s[3]])
+                        }
+                        Some(_) => return Err(mlua::Error::runtime("slice is {left, top, right, bottom}, 0 or more")),
+                        None => None,
+                    };
+                    (Some(img), slice)
                 }
-                Value::Nil | Value::Boolean(false) => None,
+                Value::Nil | Value::Boolean(false) => (None, None),
                 _ => {
                     return Err(mlua::Error::runtime(
-                        "a sprite is a PNG path in the mod's folder, or false to give it back",
+                        "a sprite is a PNG path in the mod's folder, a table, or false to give it back",
                     ));
                 }
             };
             let f = info(lua);
             let mut f = f.borrow_mut();
-            if put(&mut f.skin.sprites, name, &me, img) {
+            let moved = put(&mut f.skin.slices, name.clone(), &me, slice);
+            if put(&mut f.skin.sprites, name, &me, img) || moved {
                 f.skin.ver += 1;
             }
             Ok(())
@@ -188,15 +308,37 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             }
             let frame = match spec {
                 Value::Table(s) => {
-                    let border = match s.get::<Option<String>>("path")? {
+                    let mut border = match s.get::<Option<String>>("path")? {
                         Some(p) => {
                             let (key, img) = super::hud::load_png(&src, &me, &p)?;
                             Some(Image { key, img })
                         }
                         None => None,
                     };
-                    let (size, corner, inset): (Option<f32>, Option<f32>, Option<f32>) =
+                    let (mut size, mut corner, mut inset): (Option<f32>, Option<f32>, Option<f32>) =
                         (s.get("size")?, s.get("corner")?, s.get("inset")?);
+                    // One of the game's own window styles: its border with its geometry, and its background's
+                    // colours where the mod gives none.
+                    let mut ground = (None, None);
+                    let style = match s.get::<Value>("game")? {
+                        Value::Boolean(true) => Some(None),
+                        Value::Integer(n) if (1..=8).contains(&n) => Some(Some(n as usize)),
+                        Value::Nil | Value::Boolean(false) => None,
+                        _ => {
+                            return Err(mlua::Error::runtime(
+                                "game is a window style, 1 to 8, or true for the player's",
+                            ));
+                        }
+                    };
+                    if let Some(style) = style {
+                        if border.is_some() {
+                            return Err(mlua::Error::runtime("a frame has path or game, not both"));
+                        }
+                        let (img, top, bottom) = game_frame(lua, style)?;
+                        border = Some(img);
+                        (size, corner, inset) = (size.or(Some(72.0)), corner.or(Some(24.0)), inset.or(Some(0.0)));
+                        ground = (Some(top), Some(bottom));
+                    }
                     // The geometry the frame will have: the mod's where it gives any, else the pack's.
                     let pack = pack::frames().iter().find(|f| f.0 == name).map_or((80.0, 24.0), |f| (f.1, f.2));
                     let (side, c) = (size.unwrap_or(pack.0), corner.unwrap_or(pack.1));
@@ -208,8 +350,8 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                     }
                     Some(Frame {
                         border,
-                        top: super::hud::colour(s.get("top")?)?,
-                        bottom: super::hud::colour(s.get("bottom")?)?,
+                        top: super::hud::colour(s.get("top")?)?.or(ground.0),
+                        bottom: super::hud::colour(s.get("bottom")?)?.or(ground.1),
                         size,
                         corner,
                         inset,
@@ -218,7 +360,7 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                 Value::Nil | Value::Boolean(false) => None,
                 _ => {
                     return Err(mlua::Error::runtime(
-                        "a frame is {path, top, bottom, size, corner, inset}, or false to give it back",
+                        "a frame is {path, game, top, bottom, size, corner, inset}, or false to give it back",
                     ));
                 }
             };
@@ -356,4 +498,58 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
     )?;
     ui.set("skin", t)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dat::ui::{Cell, Sprite, SpriteLib, UiFile, UiImage};
+
+    /// A window style's pieces make one square border: each piece's cell from its top left, its texture repeated
+    /// where the cell is longer, clear inside; the background's colour (the cell's over the texture's) is the gradient.
+    #[test]
+    fn a_window_style_composes_into_a_frame() {
+        let mut file = UiFile::default();
+        // A texture of 4 x 4: opaque white with one red column, so a repeat shows.
+        let mut rgba = vec![255u8; 4 * 4 * 4];
+        for y in 0..4 {
+            rgba[(y * 4) * 4..][..4].copy_from_slice(&[255, 0, 0, 255]);
+        }
+        file.images.insert("t".into(), UiImage { width: 4, height: 4, rgba });
+        let cell = |w: u16, h: u16, a: u8| Cell {
+            corners: [[0, 0], [w as i16, 0], [0, h as i16], [w as i16, h as i16]],
+            size: [w, h],
+            uv: [0, 0],
+            flip: 0,
+            colors: [[128, 128, 64, a]; 4],
+            blend: [1, 0, 1, 1],
+            texture: "t".into(),
+        };
+        // The background at half alpha, the top edge at a quarter, the left edge at none, the rest whole.
+        let sizes = [
+            (128, 128, 64),
+            (24, 24, 128),
+            (80, 5, 32),
+            (24, 24, 128),
+            (5, 80, 0),
+            (5, 80, 128),
+            (24, 24, 128),
+            (80, 5, 128),
+            (24, 24, 128),
+        ];
+        let sprites = sizes.iter().map(|&(w, h, a)| Sprite { cells: vec![cell(w, h, a)] }).collect();
+        file.libs.push(SpriteLib { name: "menu    win00".into(), textures: vec!["t".into()], sprites });
+        let (side, px, top, bottom) = compose_frame(&file).unwrap();
+        assert_eq!((side, px.len()), (72, 72 * 72 * 4));
+        let at = |x: usize, y: usize| -> [u8; 4] { px[(y * 72 + x) * 4..][..4].try_into().unwrap() };
+        // The top edge: the texture every 4 pixels, the cell's colour and alpha over it.
+        assert_eq!((at(24, 0), at(25, 0), at(28, 0)), ([255, 0, 0, 63], [255, 255, 127, 63], [255, 0, 0, 63]));
+        // A piece the game does not draw (its cell's alpha is 0) is clear; so is the inside.
+        assert_eq!((at(2, 36)[3], at(36, 36)[3], at(36, 6)[3]), (0, 0, 0));
+        assert_eq!(at(71, 71), [255, 255, 127, 255]);
+        // The background's first column is the red one at half alpha.
+        assert_eq!((top, bottom), ([255, 0, 0, 127], [255, 0, 0, 127]));
+        file.libs[0].sprites.truncate(5);
+        assert!(compose_frame(&file).is_none());
+    }
 }

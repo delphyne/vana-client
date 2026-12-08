@@ -353,7 +353,8 @@ impl Modern {
                 })
             })
             .collect();
-        self.art.set_skin(ctx, &sprites, &frames);
+        let slices = s.slices.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect();
+        self.art.set_skin(ctx, &sprites, &slices, &frames, super::lua::GAME_KEY);
         // The styles a skin names, else the client's own.
         let style = |what: &str| s.styles.get(what).and_then(|v| v.last()).map(|e| e.1.as_str());
         self.border_style.set(style("borders").and_then(borders::Style::from_name).unwrap_or_default());
@@ -2193,20 +2194,22 @@ mod panel_tests {
         m.art.set_skin(
             &ctx,
             &[("gauges/hp_full".into(), ("test hp".into(), img))],
+            &HashMap::from([("gauges/hp_full".to_string(), [3.0, 1.0, 3.0, 1.0])]),
             &[theme::SkinFrame {
                 name: "window_normal".into(),
                 top: Some(red),
                 corner: Some(12.0),
                 ..Default::default()
             }],
+            "game art ",
         );
         let s = m.art.sprite("gauges/hp_full").unwrap();
         assert_ne!(s.tex, base.tex);
-        assert_eq!((s.size, s.margins), (base.size, base.margins));
+        assert_eq!((s.size, s.margins), (base.size, Some([3.0, 1.0, 3.0, 1.0])));
         assert_eq!(s.px, 64.0 / base.size.x);
         assert_eq!(m.art.frame("window_normal").unwrap().gradient[0], red);
         assert_eq!(m.art.frame("window_normal").unwrap().corner, 12.0);
-        m.art.set_skin(&ctx, &[], &[]);
+        m.art.set_skin(&ctx, &[], &HashMap::new(), &[], "game art ");
         assert_eq!(m.art.sprite("gauges/hp_full").unwrap().tex, base.tex);
         m.theme.set_skin(HashMap::from([("gold".to_string(), red)]));
         assert_eq!(m.theme.color("gold"), red);

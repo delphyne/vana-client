@@ -876,7 +876,16 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     m.set_party_compact(opts.compact);
     m.set_pad(opts.pad);
     if let Some(dir) = &opts.skin {
-        let skin = super::super::lua::skin_alone(dir, &opts.skin_set).map_err(anyhow::Error::msg)?;
+        // The game's menu art for a skin that draws from it, when this machine has the game's files.
+        let art = crate::dat::DatIndex::open(&crate::config::Config::load().ffxi_dir()).ok().and_then(|index| {
+            use crate::dat::ui::{MENU_US, UiFile, WINDOW_STYLE_BASE};
+            let parse = |id: u32| UiFile::parse(&index.read(id).ok()?).ok();
+            Some(super::super::lua::GameArt {
+                menus: parse(MENU_US)?,
+                styles: (0..8).filter_map(|k| parse(WINDOW_STYLE_BASE + k)).collect(),
+            })
+        });
+        let skin = super::super::lua::skin_alone(dir, &opts.skin_set, art).map_err(anyhow::Error::msg)?;
         m.apply_skin(&ctx, &skin);
     }
     if let Some(name) = &opts.rows {
