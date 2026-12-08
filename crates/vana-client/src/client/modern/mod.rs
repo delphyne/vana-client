@@ -84,6 +84,8 @@ pub use gmwin::{events as gm_events, takes_keys as gm_takes_keys};
 pub use journal::key as journal_key;
 pub use lists::key as magic_key;
 pub use macros::key as macro_key;
+#[cfg(target_os = "ios")]
+pub use modmgr::typing as mods_typing;
 pub use modmgr::{ModMgr, events as mods_events, open as open_mods, takes_keys as mods_takes_keys};
 pub use padwin::{events as pad_events, takes_keys as pad_takes_keys};
 pub use status::key as status_key;
@@ -283,19 +285,35 @@ impl Modern {
         }
     }
 
+    /// iOS (not retail): the narrow panels drawn last frame (an edge window's tab and the like, 64 points across at
+    /// most), which the round buttons keep clear of (src/ios/touch.rs `avoid`).
+    #[cfg(target_os = "ios")]
+    pub fn tabs(&self) -> Vec<Rect> {
+        self.rects.borrow().values().filter(|r| r.width() <= 64.0 && r.height() > 0.0).copied().collect()
+    }
+
     /// Whether a controller is connected (client/gamepad.rs).
     pub fn set_pad(&self, on: bool) {
+        // iOS (not retail): the controllers are GameController's (client/gamepad_gc.rs).
+        #[cfg(target_os = "ios")]
+        let on = on || super::gamepad_gc::connected();
         self.pad.set(on);
     }
 
     /// The party window's form from the config (Settings' Compact Party).
     pub fn set_party_compact(&self, on: bool) {
+        // iOS (not retail): a phone's screen has no room for the full window.
+        #[cfg(target_os = "ios")]
+        let on = on || crate::ios::window::small();
         self.party_compact.set(on);
         COMPACT_PLACES.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The macro bar from the config (Settings' Macro Bar).
     pub fn set_macro_bar(&self, on: bool) {
+        // iOS (not retail): with no controller connected nothing else reaches a macro, so the bar is up.
+        #[cfg(target_os = "ios")]
+        let on = on || !super::gamepad_gc::connected();
         self.macro_bar.set(on);
     }
 
@@ -401,6 +419,20 @@ impl Modern {
         // template); a change saves both. A display shown the template for 2 s keeps it as its layout, so a change on
         // another display doesn't move its panels; sizes passed through while resizing store nothing.
         let key = display_key(&w.name, window, cfg.modern_scale);
+        // iOS (not retail): the interface is laid out in points now (src/ios/window.rs `interface_zoom`), and a
+        // layout saved before that, at a third of the size, does not fit it: the chat window came up wider than
+        // the screen (the user, on the device, 2026-12-08). Layouts here have keys of their own, and a new screen's
+        // template is the last of those, so the older ones are neither shown nor written over.
+        #[cfg(target_os = "ios")]
+        let (key, template) = (format!("{key} pt"), format!("{} @pt", w.name));
+        #[cfg(not(target_os = "ios"))]
+        let template = w.name.clone();
+        // The chat window's text was sized for that interface too (up to 32): no larger than the interface's own
+        // text here, 16 points.
+        #[cfg(target_os = "ios")]
+        {
+            cfg.modern_chat_font = cfg.modern_chat_font.min(16.0);
+        }
         let steady = match &self.display {
             Some((k, since)) if *k == key => since.elapsed().as_secs_f32() >= 2.0,
             _ => {
@@ -410,7 +442,7 @@ impl Modern {
         };
         let own = cfg.modern_places.remove(&key);
         let had_own = own.is_some();
-        let mut layout = own.or_else(|| cfg.modern_places.get(&w.name).cloned()).unwrap_or_default();
+        let mut layout = own.or_else(|| cfg.modern_places.get(&template).cloned()).unwrap_or_default();
         let mut changed = false;
         let mut p = Panels {
             m: self,
@@ -513,9 +545,9 @@ impl Modern {
         w.lua.set_native_rooms(rooms.iter().map(|(k, r)| (k.clone(), px(r))).collect());
         *self.rects.borrow_mut() = this;
         if changed {
-            cfg.modern_places.insert(w.name.clone(), layout.clone());
+            cfg.modern_places.insert(template.clone(), layout.clone());
         }
-        let freeze = !had_own && !changed && steady && cfg.modern_places.contains_key(&w.name);
+        let freeze = !had_own && !changed && steady && cfg.modern_places.contains_key(&template);
         if had_own || changed || freeze {
             cfg.modern_places.insert(key, layout);
         }
@@ -803,6 +835,8 @@ fn default_place(id: &str) -> Place {
         "list" => on("cats"),
         // Below zero x is from the right edge.
         "status" => at(0.0637, 0.0313),
+        // iOS (not retail): left of the round buttons' column on the right edge (src/ios/touch.rs), under the top bar.
+        "command" if cfg!(target_os = "ios") => at(-0.105, 0.075),
         "command" => at(-0.0047, 0.034),
         // raid1 / raid2's places (y 48 and 150 of the 448 layout).
         "alliance1" => at(0.87, 0.107),
@@ -1379,6 +1413,17 @@ impl<'a> Panels<'a> {
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };
+        // iOS (not retail): a panel standing in one of the screen's rounded corners is moved out of it
+        // (src/ios/window.rs); the edges between the corners are any panel's to stand on. Only a panel at the
+        // place the client gave it: one the player has put somewhere stays there, a corner included (the user,
+        // 2026-12-08: "if the user does it on purposes, you should probably allow it").
+        #[cfg(target_os = "ios")]
+        let pos = if self.layout.get(id).is_some() {
+            pos
+        } else {
+            let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
+            pos + crate::ios::window::out_of_corners(Rect::from_min_size(pos, vec2(w, h)), ctx.viewport_rect())
+        };
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
             .order(Order::Middle)

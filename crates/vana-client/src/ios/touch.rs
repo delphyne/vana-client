@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use winit::event::{DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
 
 thread_local! {
+    /// What the column's round buttons keep clear of this frame (`avoid`).
+    static AVOID: RefCell<Vec<egui::Rect>> = const { RefCell::new(Vec::new()) };
     /// The finger being followed: the first one down, until it lifts. Others are ignored.
     static FINGER: Cell<Option<u64>> = const { Cell::new(None) };
     /// Where the last touch began, as a fraction of the height it was told, and when.
@@ -73,14 +75,14 @@ pub fn walk(stick: [f32; 4], left_down: bool, scale: f64) -> [f32; 4] {
     [(dx * k) as f32, (dy * k) as f32, stick[2], stick[3]]
 }
 
-/// Once, for egui's first frame: a touch that begins and ends off the screen. egui lets a list be dragged to scroll
-/// it only once it has seen a touch (`DragScroll::OnTouch`), and the touches here reach it as a mouse's pointer:
-/// without this a finger could scroll a list only by its scroll bar (the user, 2026-12-06).
-pub fn announce() -> Vec<egui::Event> {
-    thread_local! {
-        static DONE: Cell<bool> = const { Cell::new(false) };
-    }
-    if DONE.replace(true) {
+/// A touch that begins and ends off the screen, while egui has seen none (`seen`: its `has_touch_screen`). egui
+/// lets a list be dragged to scroll it only once it has seen a touch (`DragScroll::OnTouch`), and the touches here
+/// reach it as a mouse's pointer: without this a finger could scroll a list only by its scroll bar (the user,
+/// 2026-12-06). It was given once, at the first frame's input; a build on the device then moved the window on a
+/// drag over a list and selected the chat log's text, which is egui with no touch seen (the user, 2026-12-08), so
+/// an input that was made and not run must have carried it. Now it is given until egui has it.
+pub fn announce(seen: bool) -> Vec<egui::Event> {
+    if seen {
         return Vec::new();
     }
     let touch = |phase| egui::Event::Touch {
@@ -113,12 +115,52 @@ pub fn round_button(
     let size = 44.0 * k;
     let screen = ctx.content_rect();
     let down = 12.0 * k + f32::from(slot) * 54.0 * k + super::keyboard::lift(ctx);
-    let at = egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down);
+    let mut at = egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down);
+    // Left of any tab it would cover (`avoid`), and of the next one there.
+    AVOID.with_borrow(|tabs| {
+        for _ in 0..3 {
+            let own = egui::Rect::from_min_size(at, egui::vec2(size, size));
+            match tabs.iter().find(|t| t.intersects(own)) {
+                Some(t) => at.x = t.min.x - size - 8.0 * k,
+                None => break,
+            }
+        }
+    });
+    round_button_at(ctx, name, at, icon)
+}
+
+/// The narrow panels on the screen this frame (the modern interface's edge tabs), told before the buttons are
+/// drawn. A column button over one stands left of it instead: the button is drawn over everything and takes the
+/// taps, so a tab under it could not be reached or dragged away (the user, on the device, 2026-12-08: "my XP
+/// panel is trapped under the menu button").
+pub fn avoid(tabs: Vec<egui::Rect>) {
+    AVOID.set(tabs);
+}
+
+/// A modern panel's place as egui last laid it out (`id`: client/modern/mod.rs `Panels::show`'s), for the buttons
+/// that stand by one. None in the classic interface, which has no such panels.
+pub fn panel(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
+    ctx.memory(|m| m.area_rect(egui::Id::unique(("modern panel", id))))
+}
+
+/// `round_button` with its top left at `at`.
+pub fn round_button_at(
+    ctx: &egui::Context,
+    name: &str,
+    at: egui::Pos2,
+    icon: impl FnOnce(&egui::Painter, egui::Pos2, f32, f32),
+) -> bool {
+    let k = points(ctx);
+    let size = 44.0 * k;
+    // It takes a tap a little way off its circle too, 12 points to either side and 5 above and below (the column's
+    // buttons are 10 apart): a tap meant for the close button fell just beside it, on the Mods window's search
+    // field under it (the user, on the device, 2026-12-08).
+    let slop = egui::vec2(12.0 * k, 5.0 * k);
     egui::Area::new(egui::Id::unique(("ios round button", name)))
         .order(egui::Order::Foreground)
-        .fixed_pos(at)
+        .fixed_pos(at - slop)
         .show(ctx, |ui| {
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size) + slop * 2.0, egui::Sense::click());
             let p = ui.painter();
             let fill = if resp.is_pointer_button_down_on() { 150 } else { 110 };
             p.circle_filled(rect.center(), size / 2.0, egui::Color32::from_black_alpha(fill));
@@ -137,7 +179,9 @@ pub fn round_button(
 /// the window that has the keys or the chat line) or, with nothing of that open, the on-screen keyboard's going. The modern UI's windows have no close button and the classic UI's close by a
 /// key, so without a keyboard or a controller nothing could be closed (the user, 2026-12-06).
 pub fn escape_button(ctx: &egui::Context, show: bool) -> bool {
-    show && round_button(ctx, "escape", 3, |p, c, size, k| {
+    // Under the menu's button where the keyboard's has gone to the chat window (the modern interface), else third.
+    let slot = if panel(ctx, "chat").is_some() { 2 } else { 3 };
+    show && round_button(ctx, "escape", slot, |p, c, size, k| {
         let r = size * 0.17;
         let line = egui::Stroke::new(2.5 * k, egui::Color32::WHITE);
         p.line_segment([c + egui::vec2(-r, -r), c + egui::vec2(r, r)], line);
@@ -157,6 +201,38 @@ pub fn menu_button(ctx: &egui::Context, show: bool) -> bool {
             p.line_segment([c + egui::vec2(-r, size * dy * 0.5), c + egui::vec2(r, size * dy * 0.5)], line);
         }
     })
+}
+
+/// The button under the close button's place while `show` (in the world): a tap on it is the next-target key (true
+/// when tapped), so a target can be had without hitting it with a finger (asked for on the design canvas,
+/// 2026-12-07: "the target button is a good idea"). A ring with four ticks.
+pub fn target_button(ctx: &egui::Context, show: bool) -> bool {
+    if !show {
+        return false;
+    }
+    let icon = |p: &egui::Painter, c: egui::Pos2, size: f32, k: f32| {
+        let r = size * 0.2;
+        let line = egui::Stroke::new(2.5 * k, egui::Color32::WHITE);
+        p.circle_stroke(c, r, line);
+        for d in [egui::vec2(1.0, 0.0), egui::vec2(-1.0, 0.0), egui::vec2(0.0, 1.0), egui::vec2(0.0, -1.0)] {
+            p.line_segment([c + d * r * 0.6, c + d * r * 1.6], line);
+        }
+    };
+    // In the modern interface: at the right end of what stands on the chat window (our vitals, the macro bar),
+    // over it, where a thumb is (the user's place for it on the design canvas). Else in the column.
+    let size = 44.0 * points(ctx);
+    match panel(ctx, "chat") {
+        Some(chat) => {
+            let top = ["vitals", "macro bar"]
+                .iter()
+                .filter_map(|id| panel(ctx, id))
+                .filter(|r| r.max.y <= chat.min.y + 1.0 && chat.min.y - r.min.y < 200.0)
+                .map(|r| r.min.y)
+                .fold(chat.min.y, f32::min);
+            round_button_at(ctx, "target", egui::pos2(chat.max.x - size, top - size - 8.0), icon)
+        }
+        None => round_button(ctx, "target", 4, icon),
+    }
 }
 
 /// A finger's tap that is on no actor exactly: the actor `pick` finds at one of eight places a finger's
