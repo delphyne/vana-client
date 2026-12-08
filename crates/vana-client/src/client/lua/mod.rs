@@ -3492,6 +3492,10 @@ mod tests {
             r#"ui.skin.colour("nope", false)"#,
             r#"ui.skin.metric("nope", 1)"#,
             r#"ui.skin.font("nope", false)"#,
+            r#"ui.skin.style("nope", "hairline")"#,
+            r#"ui.skin.style("rows", "pack")"#,
+            r#"ui.skin.frame("window_normal", {size = 40, corner = 20})"#,
+            r#"ui.skin.frame("window_normal", {corner = 8, inset = 9})"#,
             r#"ui.skin.font("body", "no-such-font.ttf")"#,
             r#"ui.skin.font("body", "../outside.ttf")"#,
             r#"ui.skin.font("body", "Cargo.toml")"#,
@@ -3530,8 +3534,20 @@ mod tests {
         run(&a, r#"ui.skin.font("body", "assets/fonts/Inter-SemiBold.ttf")"#).unwrap();
         assert!(host.info.borrow().skin.fonts["body"][0].1.key.starts_with("a/assets/fonts/Inter-SemiBold.ttf#"));
         assert_eq!(a.lua.load(r#"return #ui.skin.list().fonts"#).eval::<usize>().unwrap(), 5);
+        // A style is by name, and a frame may bring its own geometry.
+        run(&a, r#"ui.skin.style("borders", "hairline"); ui.skin.style("rows", ui.skin.list().styles.rows[2])"#)
+            .unwrap();
+        run(&a, r#"ui.skin.frame("window_normal", {size = 32, corner = 8, inset = 2})"#).unwrap();
+        {
+            let f = host.info.borrow();
+            let style = |what: &str| f.skin.styles[what][0].1.clone();
+            assert_eq!((style("borders"), style("rows")), ("hairline".to_string(), "hairline".to_string()));
+            let frame = &f.skin.frames["window_normal"][0].1;
+            assert_eq!((frame.size, frame.corner, frame.inset), (Some(32.0), Some(8.0), Some(2.0)));
+        }
         run(&a, r#"ui.skin.reset()"#).unwrap();
         assert!(host.info.borrow().skin.metrics.is_empty() && host.info.borrow().skin.fonts.is_empty());
+        assert!(host.info.borrow().skin.styles.is_empty() && host.info.borrow().skin.frames.is_empty());
         host.set_native_rects(vec![("party".into(), [1.0, 2.0, 3.0, 4.0])], Vec::new());
         assert_eq!(
             a.lua

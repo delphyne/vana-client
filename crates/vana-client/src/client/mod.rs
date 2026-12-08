@@ -17833,6 +17833,12 @@ impl App {
                         gu.modern_order.borrow_mut().clear();
                     }
                 }
+                // A skin's frame (ui.skin), or a line-drawn border style's, for the retail windows drawn under Modern.
+                if let (Some(m), Some(gu)) = (self.modern.as_ref(), self.game_ui.as_mut())
+                    && let Some(fi) = m.take_retail_frame()
+                {
+                    gu.modern_frame_image(fi);
+                }
                 // What the Config windows and the settings screen hand to the app.
                 let keys = [world.cam_keys[1] as u32, world.cam_keys[0] as u32];
                 if keys != [self.cfg.cam_keys_x, self.cfg.cam_keys_y] {

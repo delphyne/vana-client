@@ -36,6 +36,9 @@ impl Style {
     }
 }
 
+/// The styles' names, for mods (ui.skin.style).
+pub const NAMES: [&str; 5] = ["pack", "hairline", "gilt", "corners", "shadow"];
+
 /// A frame's line colour by its name (the focused window blue, an alert red, an inactive one dimmed).
 fn line(m: &Modern, frame: &str) -> Color32 {
     match frame {
@@ -57,11 +60,29 @@ fn accent(m: &Modern, frame: &str) -> Color32 {
 
 /// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect.
 fn fill(m: &Modern, frame: &str) -> Color32 {
-    m.bg(m
-        .art
+    m.bg(ground(m, frame))
+}
+
+/// `fill` before the panels' opacity.
+fn ground(m: &Modern, frame: &str) -> Color32 {
+    m.art
         .frame(frame)
         .or_else(|| m.art.frame("window_normal"))
-        .map_or(m.theme.color("surface"), |f| f.gradient[f.gradient.len() / 2]))
+        .map_or(m.theme.color("surface"), |f| f.gradient[f.gradient.len() / 2])
+}
+
+/// The current line-drawn style's frame for the retail windows drawn under Modern (the game UI's pass stretches a
+/// border image, so each style is its plain line round its fill there); None in the pack style.
+pub fn retail(m: &Modern) -> Option<super::theme::FrameImage> {
+    let style = m.border_style.get();
+    let edge = match style {
+        Style::Pack => return None,
+        Style::Hairline => line(m, "window_normal").gamma_multiply(0.85),
+        Style::Gilt => line(m, "window_normal").gamma_multiply(0.35),
+        Style::Corners => line(m, "window_normal").gamma_multiply(0.45),
+        Style::Shadow => m.theme.color("frame_edge"),
+    };
+    Some(super::theme::line_frame_image(ground(m, "window_normal"), edge, m.theme.radius, m.theme.line))
 }
 
 /// A horizontal line from `a` to `b` at `y`, clear at both ends and `c` over its middle half.
@@ -108,13 +129,13 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body.shrink(1.0),
                 round,
-                Stroke::new(1.0, m.theme.color("frame_inner")),
+                Stroke::new(m.theme.line, m.theme.color("frame_inner")),
                 StrokeKind::Inside,
             )));
             v.push(Shape::Rect(RectShape::stroke(
                 body,
                 round,
-                Stroke::new(1.0, line(m, frame).gamma_multiply(0.85)),
+                Stroke::new(m.theme.line, line(m, frame).gamma_multiply(0.85)),
                 StrokeKind::Inside,
             )));
         }
@@ -123,7 +144,7 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body,
                 round,
-                Stroke::new(1.0, line(m, frame).gamma_multiply(0.35)),
+                Stroke::new(m.theme.line, line(m, frame).gamma_multiply(0.35)),
                 StrokeKind::Inside,
             )));
             let c = accent(m, frame).gamma_multiply(0.9);
@@ -135,7 +156,7 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body,
                 round,
-                Stroke::new(1.0, line(m, frame).gamma_multiply(0.45)),
+                Stroke::new(m.theme.line, line(m, frame).gamma_multiply(0.45)),
                 StrokeKind::Inside,
             )));
             corner_marks(&mut v, body, accent(m, frame));
@@ -150,10 +171,10 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             } else {
                 line(m, frame)
             };
-            v.push(Shape::Rect(RectShape::stroke(body, round, Stroke::new(1.0, edge), StrokeKind::Inside)));
+            v.push(Shape::Rect(RectShape::stroke(body, round, Stroke::new(m.theme.line, edge), StrokeKind::Inside)));
             v.push(Shape::line_segment(
                 [pos2(body.min.x + 6.0, body.min.y + 1.0), pos2(body.max.x - 6.0, body.min.y + 1.0)],
-                Stroke::new(1.0, m.theme.color("frame_highlight")),
+                Stroke::new(m.theme.line, m.theme.color("frame_highlight")),
             ));
         }
     }
@@ -169,7 +190,7 @@ pub fn window(m: &Modern, frame: &str, r: Rect) -> Shape {
     if style == Style::Pack {
         return paint::window(&f, r, 1.0, m.opacity.get());
     }
-    Shape::Vec(shapes(m, frame, r, CornerRadius::same(6), style))
+    Shape::Vec(shapes(m, frame, r, CornerRadius::same(m.theme.radius.round() as u8), style))
 }
 
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners

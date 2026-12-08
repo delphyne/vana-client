@@ -13,12 +13,17 @@ pub struct Image {
     pub img: Arc<(u32, u32, Vec<u8>)>,
 }
 
-/// A window frame: a new border (transparent inside, laid out as the pack's) and the interior's top and bottom colours.
+/// A window frame: a new border (transparent inside), the interior's top and bottom colours, and the border's own
+/// geometry in logical pixels where it is not laid out as the pack's: the square's side, its corners' side and how far
+/// in the interior starts.
 #[derive(Clone, Default)]
 pub struct Frame {
     pub border: Option<Image>,
     pub top: Option<[u8; 4]>,
     pub bottom: Option<[u8; 4]>,
+    pub size: Option<f32>,
+    pub corner: Option<f32>,
+    pub inset: Option<f32>,
 }
 
 /// A font file of a mod's: its key (with the file's hash) and bytes.
@@ -61,6 +66,8 @@ pub struct Skin {
     pub metrics: BTreeMap<String, Vec<(String, f32)>>,
     /// Faces by slot (ui.skin.font).
     pub fonts: BTreeMap<String, Vec<(String, Font)>>,
+    /// The window borders' and the list rows' style by name (ui.skin.style): "borders" and "rows".
+    pub styles: BTreeMap<String, Vec<(String, String)>>,
 }
 
 impl Skin {
@@ -71,6 +78,7 @@ impl Skin {
         changed |= forget_map(&mut self.frames, m);
         changed |= forget_map(&mut self.metrics, m);
         changed |= forget_map(&mut self.fonts, m);
+        changed |= forget_map(&mut self.styles, m);
         if changed {
             self.ver += 1;
         }
@@ -187,14 +195,32 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                         }
                         None => None,
                     };
+                    let (size, corner, inset): (Option<f32>, Option<f32>, Option<f32>) =
+                        (s.get("size")?, s.get("corner")?, s.get("inset")?);
+                    // The geometry the frame will have: the mod's where it gives any, else the pack's.
+                    let pack = pack::frames().iter().find(|f| f.0 == name).map_or((80.0, 24.0), |f| (f.1, f.2));
+                    let (side, c) = (size.unwrap_or(pack.0), corner.unwrap_or(pack.1));
+                    let fits = side.is_finite() && c.is_finite() && c >= 1.0 && side > 2.0 * c && side <= 1024.0;
+                    if !fits || inset.is_some_and(|i| !(0.0..=c).contains(&i)) {
+                        return Err(mlua::Error::runtime(
+                            "a frame's size is more than twice its corner (1 at least), and its inset 0 to the corner",
+                        ));
+                    }
                     Some(Frame {
                         border,
                         top: super::hud::colour(s.get("top")?)?,
                         bottom: super::hud::colour(s.get("bottom")?)?,
+                        size,
+                        corner,
+                        inset,
                     })
                 }
                 Value::Nil | Value::Boolean(false) => None,
-                _ => return Err(mlua::Error::runtime("a frame is {path, top, bottom}, or false to give it back")),
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "a frame is {path, top, bottom, size, corner, inset}, or false to give it back",
+                    ));
+                }
             };
             let f = info(lua);
             let mut f = f.borrow_mut();
@@ -224,6 +250,33 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             let f = info(lua);
             let mut f = f.borrow_mut();
             if put(&mut f.skin.metrics, name, &me, v) {
+                f.skin.ver += 1;
+            }
+            Ok(())
+        })?,
+    )?;
+    let me = vm.manifest.id.clone();
+    t.set(
+        "style",
+        lua.create_function(move |lua, (what, name): (String, Value)| {
+            need(lua, "ui.native")?;
+            let Some((_, names)) = pack::styles().iter().find(|s| s.0 == what) else {
+                return Err(unknown("style", &what));
+            };
+            let name = match name {
+                Value::String(n) => {
+                    let n = n.to_string_lossy();
+                    if !names.contains(&n.as_str()) {
+                        return Err(mlua::Error::runtime(format!("{what} are {}, not {n:?}", names.join(", "))));
+                    }
+                    Some(n)
+                }
+                Value::Nil | Value::Boolean(false) => None,
+                _ => return Err(mlua::Error::runtime("a style is its name, or false to give it back")),
+            };
+            let f = info(lua);
+            let mut f = f.borrow_mut();
+            if put(&mut f.skin.styles, what, &me, name) {
                 f.skin.ver += 1;
             }
             Ok(())
@@ -293,6 +346,11 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             }
             out.set("metrics", metrics)?;
             out.set("fonts", pack::fonts().collect::<Vec<_>>())?;
+            let styles = lua.create_table()?;
+            for (what, names) in pack::styles() {
+                styles.set(*what, names.to_vec())?;
+            }
+            out.set("styles", styles)?;
             Ok(out)
         })?,
     )?;
