@@ -763,6 +763,7 @@ fn default_place(id: &str) -> Place {
         |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 0.0, dx: 0.0, right: false }), ..Default::default() };
     let compact = COMPACT_PLACES.load(std::sync::atomic::Ordering::Relaxed);
     match id {
+        "chat" if compact => Place { x: 0.0, b: 0.9998, ..Default::default() },
         "chat" => Place { x: 0.0121, b: 0.9998, ..Default::default() },
         // The compact party window (hud.rs): its narrow list on the left edge over the chat window's stack, the
         // target near the top's middle and the location at the top right, which leaves the chat window's stack to
@@ -1094,6 +1095,8 @@ struct Show<'s> {
     cap: f32,
     /// The height it grows back to, when it folds or grows (the chat window): its whole room for ui.native.rect.
     full: Option<f32>,
+    /// The room inside the frame in place of the frame's own (a slim panel that draws its ground itself).
+    margin: Option<egui::Margin>,
 }
 
 impl Default for Show<'_> {
@@ -1109,6 +1112,7 @@ impl Default for Show<'_> {
             fold: 1.0,
             cap: 0.0,
             full: None,
+            margin: None,
         }
     }
 }
@@ -1363,7 +1367,7 @@ impl<'a> Panels<'a> {
             let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
             pos = on_screen(Rect::from_min_size(pos, vec2(w, h)), screen);
         }
-        let margin = if o.resizable { ROOM_MARGIN } else { MARGIN };
+        let margin = o.margin.unwrap_or(if o.resizable { ROOM_MARGIN } else { MARGIN });
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };

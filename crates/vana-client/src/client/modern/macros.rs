@@ -550,6 +550,10 @@ fn editor(ui: &mut Ui, m: &super::Modern, gu: &GameUi, e: &macroedit::EditorView
 
 /// The palette while Ctrl or Alt is held (FUN_101a3b20): its ten keys over the chat window, the cursor's cell lit.
 fn held_palette(p: &mut Panels, w: &World) {
+    // Beside the compact party window the held palette is the macro bar's one row (`macro_bar`).
+    if p.m.party_compact.get() {
+        return;
+    }
     let Some(mac) = w.macros.as_ref().filter(|_| w.palette.0 != 0 && !w.lua.hides("palette")) else { return };
     let (m, ctx) = (p.m, p.ctx);
     let pal = w.palette.0 as usize;
@@ -588,7 +592,11 @@ fn held_palette(p: &mut Panels, w: &World) {
 fn macro_bar(p: &mut Panels, w: &mut World) {
     const LABEL: f32 = 34.0;
     let (m, ctx) = (p.m, p.ctx);
-    if !m.macro_bar.get() || w.palette.0 != 0 || w.lua.hides("macro bar") {
+    // A held palette (Ctrl, Alt, a controller's triggers) takes the bar's place; beside the compact party window it
+    // is drawn here, as the bar's one row with its cursor's key lit, whether the bar is on or not.
+    let held = (w.palette.0 != 0).then(|| (w.palette.0 as usize - 1, w.palette.3[w.palette.0 as usize - 1]));
+    let compact = m.party_compact.get();
+    if w.lua.hides("macro bar") || (held.is_some() && !compact) || (held.is_none() && !m.macro_bar.get()) {
         return;
     }
     let Some(mac) = w.macros.as_ref() else { return };
@@ -600,6 +608,9 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
     let mut run = None;
     p.panel("macro bar", None, width, |ui| {
         for (pal, label) in ["Ctrl", "Alt"].into_iter().enumerate() {
+            if held.is_some_and(|h| h.0 != pal) {
+                continue;
+            }
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(LABEL, key.y), Sense::hover());
                 ui.painter().text(
@@ -611,7 +622,8 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
                 );
                 for k in 0..10 {
                     let (title, off) = &keys[pal * 10 + k];
-                    if keycap_sized(ui, m, key, k, title, None, *off).clicked() && !off {
+                    let cursor = held.filter(|h| h.1 == k).map(|_| true);
+                    if keycap_sized(ui, m, key, k, title, cursor, *off).clicked() && !off {
                         run = Some(pal * 10 + k);
                     }
                 }
