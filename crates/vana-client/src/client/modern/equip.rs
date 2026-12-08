@@ -418,7 +418,8 @@ fn list(
         Rect::from_min_max(pos2(ui.max_rect().max.x + 6.0, top.y), pos2(ui.max_rect().max.x + 14.0, ui.cursor().min.y));
     super::kit::bar(ui.painter(), m, track, v.rows.len(), MODERN_ROWS, v.scroll);
     let area = Rect::from_min_max(top, pos2(ui.max_rect().max.x, ui.cursor().min.y.max(top.y + m.theme.row(ROW))));
-    if ui.rect_contains_pointer(area) {
+    mouse.wheel = super::kit::drag_wheel(ui, m, area, "equip", m.theme.row(ROW));
+    if mouse.wheel == 0.0 && ui.rect_contains_pointer(area) {
         mouse.wheel = ui.input(|i| {
             i.events
                 .iter()

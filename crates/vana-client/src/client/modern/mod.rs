@@ -762,6 +762,7 @@ fn default_place(id: &str) -> Place {
         |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 0.0, dx: 0.0, right: false }), ..Default::default() };
     let compact = COMPACT_PLACES.load(std::sync::atomic::Ordering::Relaxed);
     match id {
+        "chat" if compact => Place { x: 0.0, b: 0.9998, ..Default::default() },
         "chat" => Place { x: 0.0121, b: 0.9998, ..Default::default() },
         // The compact party window (hud.rs): its narrow list on the left edge over the chat window's stack, the
         // target near the top's middle and the location at the top right, which leaves the chat window's stack to

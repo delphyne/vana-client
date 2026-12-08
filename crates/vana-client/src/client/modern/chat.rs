@@ -69,8 +69,12 @@ fn shows(tab: u8, mode: u16, battle_in_all: bool) -> bool {
 const KEEP: usize = 300;
 /// The default room: most of the screen's width (the user's arrangement), eight or nine lines.
 fn default_room(ctx: &egui::Context) -> Vec2 {
-    vec2(ctx.content_rect().width() * 0.8715, 174.0)
+    let w = ctx.content_rect().width();
+    // Most of a wide screen; all of one too narrow for anything to stand beside it (a phone's).
+    vec2(if w < NARROW { w } else { w * 0.8715 }, 174.0)
 }
+/// A screen narrower than this gives the chat window its whole width.
+const NARROW: f32 = 700.0;
 /// The font sizes the settings offer.
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 10.0..=32.0;
 /// The tab row's height and the gap under it.
@@ -1056,6 +1060,10 @@ fn full(p: &mut Panels, w: &mut World) {
                 icons(&painter, m, line, &galley, at);
             }
             chatsel::log_mouse(m, &resp, &drawn);
+            // In the touch sizes a finger's drag scrolls the log, a row a row of travel (the wheel's rows, below).
+            if m.theme.touch() && resp.dragged() {
+                m.wheel.set(m.wheel.get() + resp.drag_delta().y / row);
+            }
             // The oldest line reached below the top: scrolled past it by this many rows.
             if tab != 0 && y >= lines.max.y + fl.scroll as f32 * row - 0.5 {
                 empty_tab(&painter, m, tab, pos2(area.min.x, lines.max.y - row), size);
