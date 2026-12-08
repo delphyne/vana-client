@@ -292,6 +292,36 @@ impl Looks<'_> {
     }
 }
 
+/// What the mod in `dir` makes of the modern UI's look, run on its own with no game (modern-shot --skin): its
+/// entry file and its `load` handlers run in a VM of their own, with every permission it asks given and `set` in
+/// place of its settings' defaults, and what it changed through ui.skin comes back. A mod that waits for a login to
+/// apply its look changes nothing here.
+pub(in crate::client) fn skin_alone(
+    dir: &std::path::Path,
+    set: &[(String, serde_json::Value)],
+) -> Result<Skin, String> {
+    let m = manifest::read(dir).map_err(|e| format!("{e:#}"))?;
+    let host = Host::default();
+    let vm = Vm::new(m, dir.to_path_buf(), vm::Source::Dir(dir.to_path_buf())).map_err(|e| format!("{e:#}"))?;
+    {
+        let mut st = vm.st.borrow_mut();
+        st.granted = vm.manifest.permissions.clone();
+        st.settings = set.iter().cloned().collect();
+    }
+    vm.lua.set_app_data(host.input.clone());
+    vm.lua.set_app_data(host.dir.clone());
+    vm.lua.set_app_data(host.info.clone());
+    vm.lua.set_app_data(host.lobby.clone());
+    api::install(&vm.lua, &vm, (serde_json::Value::Null, serde_json::Value::Null)).map_err(|e| format!("{e}"))?;
+    vm.run_entry();
+    vm.emit("load", ());
+    if let Some(e) = vm.st.borrow().last_error() {
+        return Err(format!("{}: {e}", vm.manifest.id));
+    }
+    let skin = host.info.borrow().skin.clone();
+    Ok(skin)
+}
+
 /// The mods of this session.
 #[derive(Default)]
 pub struct Host {
