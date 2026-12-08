@@ -131,6 +131,11 @@ impl Theme {
         self.metrics.set(if on { Metrics::TOUCH } else { Metrics::STANDARD });
     }
 
+    /// Whether the touch sizes are on: a finger is expected, so a drag scrolls a list as a wheel does.
+    pub fn touch(&self) -> bool {
+        self.metrics.get().target > 0.0
+    }
+
     /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself in the standard set.
     pub fn row(&self, h: f32) -> f32 {
         let m = self.metrics.get();
