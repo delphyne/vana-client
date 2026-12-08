@@ -25,6 +25,8 @@ pub(super) const PIECES: &[(&str, &[&str])] = &[
     ("palette", &[]),
     ("clock", &[]),
     ("experience", &[]),
+    // Ours (not retail): our own row in the modern party window, for a mod that shows our vitals itself.
+    ("party_self", &[]),
 ];
 
 /// A modern panel mods may name: its id, whether a mod may hide it (none that take the keys), whether one may place it

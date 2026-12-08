@@ -550,8 +550,9 @@ Milestone 1:
   `modern-shot` (it needs a macro book), and not seen in a running client yet.
 - Compact Party (2026-12-07, Settings > Interface, config modern_party_compact, default off; hud.rs `party_compact`):
   the party window for a small screen. A member is a narrow row (the job with its level, the name, the HP bar and a
-  thin MP bar, no numbers); a member elsewhere has the zone's name where the bars would be. Our own row is not in the
-  list: our HP, MP and TP are a strip (`own_strip`, panel "vitals") on the chat window, and solo there is no list.
+  thin MP bar, no numbers); a member elsewhere has the zone's name where the bars would be. Our HP, MP and TP are a
+  strip (`own_strip`, panel "vitals") on the chat window; our own row is in the list too unless a mod hides it
+  (`ui.native.hide("party_self")`, 2026-12-08), and then solo there is no list.
   With it on the panels' default places change (`default_place`): the list on the left edge, the target near the
   top's middle, the location at the top right, the cast bar under the target, and the chat window's stack is the
   vitals, the macro bar, then the action menu. Saved places are kept. `modern-shot --compact` draws it. The macro
