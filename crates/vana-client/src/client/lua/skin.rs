@@ -104,13 +104,23 @@ pub fn compose_frame(file: &crate::dat::ui::UiFile) -> Option<(u32, Vec<u8>, [u8
 }
 
 /// A sprite of the game's menus by library and index, from the art given (`GameArt`) or the game UI lent to the mod.
-fn game_sprite(lua: &Lua, lib: &str, index: usize) -> mlua::Result<Image> {
+/// `tint` multiplies its red, green and blue (1 leaves a channel as it is): the game draws one piece of art in
+/// several colours this way (its HP, MP and TP bars are one sprite).
+fn game_sprite(lua: &Lua, lib: &str, index: usize, tint: Option<[f32; 3]>) -> mlua::Result<Image> {
     let px = match lua.app_data_ref::<std::rc::Rc<GameArt>>() {
         Some(a) => a.menus.sprite_rgba(lib, index),
         None => super::api::gu(lua)?.sprite_rgba(lib, index),
     };
-    let (w, h, rgba) = px.ok_or_else(|| mlua::Error::runtime(format!("no game sprite {index} in {lib:?}")))?;
-    Ok(Image { key: format!("{GAME_KEY}{lib}#{index}"), img: Arc::new((w, h, rgba)) })
+    let (w, h, mut rgba) = px.ok_or_else(|| mlua::Error::runtime(format!("no game sprite {index} in {lib:?}")))?;
+    let Some(t) = tint else {
+        return Ok(Image { key: format!("{GAME_KEY}{lib}#{index}"), img: Arc::new((w, h, rgba)) });
+    };
+    for p in rgba.chunks_mut(4) {
+        for c in 0..3 {
+            p[c] = (p[c] as f32 * t[c]).min(255.0) as u8;
+        }
+    }
+    Ok(Image { key: format!("{GAME_KEY}{lib}#{index} x {t:?}"), img: Arc::new((w, h, rgba)) })
 }
 
 /// Window style `style` (1 to 8; None: the one the player has chosen) as a frame: its border and its background's
@@ -253,7 +263,16 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                 Value::Table(t) => {
                     let img = match (t.get::<Option<String>>("path")?, t.get::<Option<String>>("game")?) {
                         (Some(p), None) => png(&p)?,
-                        (None, Some(lib)) => game_sprite(lua, &lib, t.get::<Option<usize>>("index")?.unwrap_or(0))?,
+                        (None, Some(lib)) => {
+                            let tint = match t.get::<Option<Vec<f32>>>("tint")? {
+                                Some(c) if c.len() == 3 && c.iter().all(|v| (0.0..=4.0).contains(v)) => {
+                                    Some([c[0], c[1], c[2]])
+                                }
+                                Some(_) => return Err(mlua::Error::runtime("tint is {red, green, blue}, each 0 to 4")),
+                                None => None,
+                            };
+                            game_sprite(lua, &lib, t.get::<Option<usize>>("index")?.unwrap_or(0), tint)?
+                        }
                         _ => return Err(mlua::Error::runtime("a sprite table has path, or game and index")),
                     };
                     let slice = match t.get::<Option<Vec<f32>>>("slice")? {
