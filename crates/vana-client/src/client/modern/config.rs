@@ -2513,6 +2513,11 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let full_w = NAV_W + 32.0 + page_w + 16.0 + DETAIL_W;
     let room = p.ctx.content_rect().width() - NARROW_ROOM;
     let narrow = room < full_w;
+    // There the Mods and Controller windows it opens stand in its place, not over it: with both drawn a tap or a
+    // drag meant for the one in front went to this one behind it.
+    if narrow && (super::modmgr::shown(w) || super::padwin::shown(w)) {
+        return;
+    }
     let page_w = if narrow { page_w.min(room) } else { page_w };
     let paged = open || find.is_some() || keys.is_some() || ask.is_some() || c.m_sub.is_some();
     p.panel("window", Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }), if narrow { page_w } else { full_w }, |ui| {

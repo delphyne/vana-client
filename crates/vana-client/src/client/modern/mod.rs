@@ -157,6 +157,8 @@ pub struct Modern {
     captions: std::cell::RefCell<HashMap<(String, usize), Option<String>>>,
     /// The full log's wheel, in rows not yet scrolled.
     wheel: std::cell::Cell<f32>,
+    /// A finger dragged the chat window's lines down (the touch sizes): the full log opens, which scrolls.
+    open_log: std::cell::Cell<bool>,
     /// Where charlnk opens (beside the full log at the clicked line).
     charlnk_at: std::cell::Cell<Option<Pos2>>,
     /// The Status page's currencies: only those held.
@@ -246,6 +248,7 @@ impl Modern {
             captions: Default::default(),
             held_only: Default::default(),
             wheel: Default::default(),
+            open_log: Default::default(),
             charlnk_at: Default::default(),
             journal_seen: Default::default(),
             journal_rows: Default::default(),
