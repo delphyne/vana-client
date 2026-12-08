@@ -60,6 +60,7 @@ bar's value).
 | `path` | `string` | A PNG in your mod's folder. |
 | `game` | `string` | In place of `path`: a sprite library of the game's own menus, by its name as the game's files have it (`"menu    windowps"`, eight characters then the library's). |
 | `index` | `integer` | With `game`: the sprite's number in the library, from 0. Default 0. |
+| `tint` | `{red, green, blue}` | With `game`: what to multiply the sprite's colour by, each 0 to 4 and 1 for unchanged. The game draws one piece of art in several colours this way: its HP, MP and TP bars are one sprite. |
 | `slice` | `{left, top, right, bottom}` | The image's own nine-slice insets, in the sprite's logical pixels, in place of the pack's: for art that is not cut as the pack's. |
 
 **The game's own art.** A `game` sprite is read from the player's game files when your mod sets it, so a skin can

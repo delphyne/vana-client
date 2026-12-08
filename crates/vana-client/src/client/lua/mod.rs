@@ -3502,6 +3502,7 @@ mod tests {
             r#"ui.skin.sprite("gauges/hp_full", {})"#,
             r#"ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 1})"#,
             r#"ui.skin.sprite("gauges/hp_full", {path = "assets/modern/badges/badge_a0.png", slice = {1, 2}})"#,
+            r#"ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 1, tint = {1, 2}})"#,
             r#"ui.skin.frame("window_normal", {game = 9})"#,
             r#"ui.skin.frame("window_normal", {game = 1})"#,
             r#"ui.skin.style("rows", "pack")"#,

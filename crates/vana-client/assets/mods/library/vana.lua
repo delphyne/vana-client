@@ -618,9 +618,9 @@ function ui.native.config(id) end
 ---@param value integer 
 function ui.native.set_config(id, value) end
 
---- Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). A table in place of the path gives more: path, or game and index (a sprite of the game's own menus by its library's name and its number, read from the player's game files and drawn unfiltered), and slice ({left, top, right, bottom}, the image's own nine-slice insets in the sprite's logical pixels). false gives it back. Needs ui.native.
+--- Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). A table in place of the path gives more: path, or game and index (a sprite of the game's own menus by its library's name and its number, read from the player's game files and drawn unfiltered; tint = {r, g, b} multiplies its colour, 1 unchanged), and slice ({left, top, right, bottom}, the image's own nine-slice insets in the sprite's logical pixels). false gives it back. Needs ui.native.
 ---@param name string e.g. 'gauges/hp_full'
----@param sprite string|{path: string?, game: string?, index: integer?, slice: number[]?}|false a PNG in the mod's folder, or a table
+---@param sprite string|{path: string?, game: string?, index: integer?, tint: number[]?, slice: number[]?}|false a PNG in the mod's folder, or a table
 function ui.skin.sprite(name, sprite) end
 
 --- Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp, the rows', frames' and timers' ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.
