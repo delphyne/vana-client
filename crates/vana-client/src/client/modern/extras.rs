@@ -932,8 +932,10 @@ pub(super) fn edge_frame_shape(
         (true, Side::Top) => egui::CornerRadius { nw: 0, ne: 0, sw: k, se: k },
         (true, Side::Bottom) => egui::CornerRadius { nw: k, ne: k, sw: 0, se: 0 },
     };
-    // The other border styles draw theirs (borders.rs), without the jewel.
-    if let Some(s) = super::borders::edge(m, ext, round(radius)) {
+    // The other border styles draw theirs (borders.rs), without the jewel, and with the corners every line-drawn
+    // window has (the theme's radius, a skin's to set) where that is tighter than the edge window's own.
+    let lined = radius.min(m.theme.radius.round() as u8);
+    if let Some(s) = super::borders::edge(m, ext, round(lined)) {
         return s;
     }
     let mut v = vec![
