@@ -263,7 +263,8 @@ fn list(p: &mut Panels, w: &mut World) {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(hint).size(m.theme.small).color(m.theme.color("gold")));
         }
-        if ui.rect_contains_pointer(ui.max_rect()) {
+        mouse.wheel = super::kit::drag_wheel(ui, m, ui.min_rect(), "items", m.theme.row(ROW));
+        if mouse.wheel == 0.0 && ui.rect_contains_pointer(ui.max_rect()) {
             // The wheel's events (line notches; pixel deltas as 50 points a notch), not egui's smoothed scroll.
             mouse.wheel = ui.input(|i| {
                 i.events

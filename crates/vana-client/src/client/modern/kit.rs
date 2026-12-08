@@ -224,6 +224,26 @@ pub fn pad_arrows(p: &egui::Painter, m: &Modern, at: egui::Pos2) {
     }
 }
 
+/// Ours (not retail): a finger's drag over `rect` as the wheel's notches, a notch a `row` of travel, for the lists
+/// that scroll by the wheel's events and not in a scroll area (the item, magic and equipment lists keep retail's
+/// own scroll). Only in the touch sizes: with a mouse a drag there moves the window, as before. Dragging down is
+/// the wheel up. The rows over `rect` keep their clicks.
+pub fn drag_wheel(ui: &Ui, m: &Modern, rect: Rect, salt: &str, row: f32) -> f32 {
+    if !m.theme.touch() {
+        return 0.0;
+    }
+    let id = ui.scope_id().with(("drag wheel", salt));
+    let resp = ui.interact(rect, id, Sense::drag());
+    if !resp.dragged() {
+        ui.data_mut(|d| d.remove::<f32>(id));
+        return 0.0;
+    }
+    let far = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0) + resp.drag_delta().y;
+    let notches = (far / row.max(1.0)).trunc();
+    ui.data_mut(|d| d.insert_temp(id, far - notches * row.max(1.0)));
+    notches
+}
+
 /// The confirm and cancel buttons' names on the badges: the default layout's (client/gamepad.rs: A confirms, B
 /// cancels). A pad given another layout in the Controller window still shows these.
 pub const PAD_CONFIRM: &str = "A";
