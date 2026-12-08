@@ -561,6 +561,10 @@ Milestone 1:
   a setting the cursor is on the d-pad's left and right, and the narrow windows' back buttons the cancel button's
   (B). They stand in for the key help, which the narrow windows leave out. The letters are the default layout's;
   another layout set in the Controller window still shows them. `modern-shot --pad` draws them.
+- The compact target (2026-12-08, hud.rs `target_compact`): beside the compact party window the target is a plate
+  as the party's rows are, 330 wide at most: the name in its colour with the distance and the HP percent at the
+  line's right, a thin HP bar, and while it casts or readies something that name over a thinner bar. Locked on, the
+  plate's edge is red and "Locked" stands before the figures. `modern-shot --compact` draws it.
 - The main menu's categories in place (2026-12-08, command.rs `draw`, mod.rs `narrow`): on a screen under 700
   points across a category (Social, Journal, Map, System) opens in the menu's own panel, its rows where the menu's
   were under a row that goes back (the cancel button's badge on it while a controller is connected), with the

@@ -1062,8 +1062,73 @@ fn row_menu(m: &Modern, resp: &egui::Response, slot: usize) {
     }
 }
 
+/// Ours (not retail): the target beside the compact party window (config `modern_party_compact`), a plate as the
+/// party's rows are: one line with the name in its colour and, at its right, how far it is and its HP percent; a
+/// thin HP bar under it; then, while it casts or readies something, that name over a thinner bar. Locked on, the
+/// plate's edge is the lock's red and the word stands after the name, in place of the full panel's arrows.
+fn target_compact(p: &mut Panels, v: &TargetView) {
+    let m = p.m;
+    let (name_h, bar_h, cast_h) = (22.0, 8.0, if v.cast.is_some() { 26.0 } else { 0.0 });
+    let height = 16.0 + name_h + 4.0 + bar_h + cast_h;
+    let width = (p.ctx.content_rect().width() - 16.0).min(330.0);
+    let show = super::Show {
+        size: vec2(width + SLIM.sum().x, 0.0),
+        height: Some(SLIM.sum().y + height),
+        frame: "none",
+        margin: Some(SLIM),
+        ..Default::default()
+    };
+    p.show("target", show, |ui, _| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let painter = ui.painter();
+        let red = m.theme.color("hp");
+        plate(painter, m, r, if v.locked { red } else { m.theme.color("bronze").gamma_multiply(0.8) }, false);
+        let r = r.shrink2(vec2(12.0, 8.0));
+        let small = FontId::proportional(m.theme.small);
+        // The figures at the right: the distance, then the HP percent.
+        let figures = match (v.distance, v.hp) {
+            (Some(d), Some((pct, _))) => format!("{d:.1} \u{b7} {pct}%"),
+            (Some(d), None) => format!("{d:.1}"),
+            (None, Some((pct, _))) => format!("{pct}%"),
+            (None, None) => String::new(),
+        };
+        let line = r.min.y + name_h / 2.0;
+        let f =
+            painter.text(pos2(r.max.x, line), Align2::RIGHT_CENTER, &figures, small.clone(), m.theme.color("muted"));
+        let mut room = f.min.x - 8.0 - r.min.x;
+        if v.locked {
+            let l = painter.text(pos2(f.min.x - 8.0, line), Align2::RIGHT_CENTER, "Locked", small.clone(), red);
+            room = l.min.x - 8.0 - r.min.x;
+        }
+        let name = super::one_line(
+            painter,
+            &v.name,
+            FontId::new(m.theme.title, FontFamily::Name(super::STRONG.into())),
+            v.colour.unwrap_or(m.theme.color("gold")),
+            room,
+        );
+        painter.galley(pos2(r.min.x, line - name.size().y / 2.0), name, Color32::WHITE);
+        let top = r.min.y + name_h + 4.0;
+        if let Some((_, f)) = v.hp {
+            bar(ui, m, "hp", Rect::from_min_max(pos2(r.min.x, top), pos2(r.max.x, top + bar_h)), f);
+        }
+        if let Some((cast, f)) = &v.cast {
+            let at = top + bar_h + 4.0;
+            let text = if f.is_some() { cast.clone() } else { format!("Readying {cast}") };
+            let font = FontId::new(m.theme.small, FontFamily::Name(super::LABEL.into()));
+            painter.text(pos2(r.min.x, at + 8.0), Align2::LEFT_CENTER, text, font, m.theme.color("tp"));
+            if let Some(f) = f {
+                bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, at + 16.0), pos2(r.max.x, at + 22.0)), *f);
+            }
+        }
+    });
+}
+
 pub fn target_panel(p: &mut Panels, v: &TargetView) {
     let m = p.m;
+    if m.party_compact.get() {
+        return target_compact(p, v);
+    }
     let frame = if v.locked { "window_alert" } else { "window_normal" };
     let dist = v.distance.map(|d| format!("{d:.1}"));
     let title = Title { icon: Some(v.ring), text: &v.name, note: dist.as_deref(), name: false };
