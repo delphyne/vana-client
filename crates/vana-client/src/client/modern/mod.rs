@@ -74,6 +74,10 @@ pub(in crate::client) mod pack {
     pub fn frames() -> &'static Vec<(String, f32, f32)> {
         super::theme::pack_frames()
     }
+    /// The sizes a mod may set: name, standard value, least and most.
+    pub fn metrics() -> &'static [(&'static str, f32, f32, f32)] {
+        &super::theme::SIZES
+    }
 }
 mod topbar;
 
@@ -371,6 +375,36 @@ impl Modern {
         }
     }
 
+    /// The mods' look (ui.skin) in place of the last: their colours, sprites, frames and sizes over the theme's.
+    pub(in crate::client) fn apply_skin(&mut self, ctx: &Context, s: &super::lua::Skin) {
+        self.skin_ver.set(s.ver);
+        let c = |c: [u8; 4]| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
+        self.theme.set_skin(s.colours.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), c(e.1)))).collect());
+        let sprites: Vec<_> = s
+            .sprites
+            .iter()
+            .filter_map(|(k, v)| v.last().map(|e| (k.clone(), (e.1.key.clone(), e.1.img.clone()))))
+            .collect();
+        let frames: Vec<_> = s
+            .frames
+            .iter()
+            .filter_map(|(k, v)| {
+                v.last().map(|e| {
+                    (
+                        k.clone(),
+                        e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
+                        e.1.top.map(c),
+                        e.1.bottom.map(c),
+                    )
+                })
+            })
+            .collect();
+        self.art.set_skin(ctx, &sprites, &frames);
+        self.theme.set_metrics(&s.metrics.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect());
+        // egui's widget colours and text sizes come from the theme.
+        self.styled = false;
+    }
+
     /// How many times a theme was read: the game windows' skin is made again when it changes.
     pub fn theme_read(&self) -> u64 {
         self.theme_read
@@ -402,7 +436,10 @@ impl Modern {
                 (self.theme.color("bronze"), self.theme.color("gold"), self.theme.color("charcoal"));
             ctx.all_styles_mut(|s| {
                 use egui::TextStyle as T;
-                for (t, size) in [(T::Body, 14.5), (T::Button, 14.5), (T::Small, 12.5), (T::Monospace, 14.0)] {
+                let small = self.theme.small;
+                for (t, size) in
+                    [(T::Body, small), (T::Button, small), (T::Small, small - 2.0), (T::Monospace, small - 0.5)]
+                {
                     if let Some(f) = s.text_styles.get_mut(&t) {
                         f.size = size;
                     }
@@ -474,31 +511,7 @@ impl Modern {
         }
         // The mods' look (ui.skin), rebuilt when it changes.
         if let Some(s) = w.lua.skin_since(self.skin_ver.get()) {
-            self.skin_ver.set(s.ver);
-            let c = |c: [u8; 4]| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-            self.theme.set_skin(s.colours.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), c(e.1)))).collect());
-            let sprites: Vec<_> = s
-                .sprites
-                .iter()
-                .filter_map(|(k, v)| v.last().map(|e| (k.clone(), (e.1.key.clone(), e.1.img.clone()))))
-                .collect();
-            let frames: Vec<_> = s
-                .frames
-                .iter()
-                .filter_map(|(k, v)| {
-                    v.last().map(|e| {
-                        (
-                            k.clone(),
-                            e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
-                            e.1.top.map(c),
-                            e.1.bottom.map(c),
-                        )
-                    })
-                })
-                .collect();
-            self.art.set_skin(ctx, &sprites, &frames);
-            // egui's widget colours come from the palette.
-            self.styled = false;
+            self.apply_skin(ctx, &s);
         }
         self.style_egui(ctx);
         // The game's keys are not egui's: Tab (targeting) must not walk egui's focus onto a widget for Enter or Space
@@ -913,10 +926,6 @@ fn focus_panel(w: &World) -> Option<&'static str> {
         _ => return None,
     })
 }
-
-/// The panel margins inside the frame; the resizable one keeps a taller strip below for its glyph.
-const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
-const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
@@ -1727,11 +1736,12 @@ impl<'a> Panels<'a> {
         let margin = match held {
             // Room under the contents for the size grip.
             Some((side, _)) if o.resizable => {
-                egui::Margin { top: ROOM_MARGIN.top, bottom: ROOM_MARGIN.bottom, ..extras::held_margin(side) }
+                let room = m.theme.room_margin();
+                egui::Margin { top: room.top, bottom: room.bottom, ..extras::held_margin(side) }
             }
             Some((side, _)) => extras::held_margin(side),
-            None if o.resizable => ROOM_MARGIN,
-            None => MARGIN,
+            None if o.resizable => m.theme.room_margin(),
+            None => m.theme.margin(),
         };
         let mut held_drag = None;
         // The most its contents may take: on screen about the point it is held by (another panel's bottom keeps its

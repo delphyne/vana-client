@@ -103,9 +103,10 @@ impl ThemeFile {
             ok
         });
         self.sizes.retain(|k, v| {
-            let ok = (6.0..=64.0).contains(v);
+            let (min, max) = SIZES.iter().find(|s| s.0 == k).map_or((6.0, 64.0), |s| (s.2, s.3));
+            let ok = (min..=max).contains(v);
             if !ok {
-                warn(k, v, "not 6 .. 64");
+                warn(k, v, &format!("not {min} .. {max}"));
             }
             ok
         });
@@ -181,6 +182,16 @@ pub struct Look {
     pub window: usize,
 }
 
+/// The sizes a theme's `[sizes]` names, and a mod may set over it (ui.skin.metric): name, the standard value, and
+/// the least and most. `ui`, `title` and `small` are the point sizes of body text, titles and small print; `pad` is
+/// the room between a window's frame and its contents, as a share of the standard room (ours, not retail's).
+pub const SIZES: [(&str, f32, f32, f32); 4] =
+    [("ui", 16.0, 6.0, 64.0), ("title", 18.0, 6.0, 64.0), ("small", 14.5, 6.0, 64.0), ("pad", 1.0, 0.0, 3.0)];
+
+/// The standard room between a window's frame and its contents, and a window's with a grip under them.
+const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
+const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
+
 pub struct Theme {
     pub name: String,
     colors: HashMap<String, Color32>,
@@ -190,6 +201,12 @@ pub struct Theme {
     pub ui: f32,
     pub title: f32,
     pub small: f32,
+    /// The room inside a window's frame, as a share of the standard room.
+    pub pad: f32,
+    /// The theme's own sizes (`SIZES` order), under the mods' (ui.skin.metric).
+    own: [f32; 4],
+    /// The sizes mods set, by name.
+    metrics: HashMap<String, f32>,
     pub look: Look,
     /// Faces by role (body, title, label, name, mono): a bundled face's name or a font file's path.
     pub fonts: HashMap<String, String>,
@@ -364,6 +381,9 @@ impl Theme {
             ui: size("ui", 16.0),
             title: size("title", 18.0),
             small: size("small", 14.5),
+            pad: size("pad", 1.0),
+            own: SIZES.map(|(k, d, ..)| size(k, d)),
+            metrics: HashMap::new(),
             look,
             fonts: f.fonts,
             sprites: f.sprites.into_iter().map(|(k, v)| (k, PathBuf::from(v))).collect(),
@@ -378,8 +398,39 @@ impl Theme {
     }
 
     /// The mods' colours from the theme before this one.
-    pub fn carry_skin(&self, from: &Theme) {
+    pub fn carry_skin(&mut self, from: &Theme) {
         *self.skin.borrow_mut() = from.skin.borrow().clone();
+        self.set_metrics(&from.metrics);
+    }
+
+    /// The sizes mods set (ui.skin.metric) over the theme's: every size not named is the theme's again, and one out
+    /// of its range is brought into it.
+    pub fn set_metrics(&mut self, set: &HashMap<String, f32>) {
+        self.metrics = set.clone();
+        for ((name, _, min, max), own) in SIZES.iter().zip(self.own) {
+            let v = set.get(*name).map_or(own, |v| v.clamp(*min, *max));
+            match *name {
+                "ui" => self.ui = v,
+                "title" => self.title = v,
+                "small" => self.small = v,
+                _ => self.pad = v,
+            }
+        }
+    }
+
+    /// The room between a window's frame and its contents (`pad` of the standard room).
+    pub fn margin(&self) -> egui::Margin {
+        self.padded(MARGIN)
+    }
+
+    /// `margin` for a window with a grip under its contents (the chat window).
+    pub fn room_margin(&self) -> egui::Margin {
+        self.padded(ROOM_MARGIN)
+    }
+
+    fn padded(&self, m: egui::Margin) -> egui::Margin {
+        let k = |v: i8| (v as f32 * self.pad).round() as i8;
+        egui::Margin { left: k(m.left), right: k(m.right), top: k(m.top), bottom: k(m.bottom) }
     }
 
     /// The colours mods set, in place of the palette's.
@@ -985,6 +1036,35 @@ mod tests {
                 ui.label(egui::RichText::new("title").family(FontFamily::Name(STRONG.into())));
             });
         }
+    }
+
+    /// A theme's `[sizes]` stand under a mod's (ui.skin.metric), kept in their ranges, and come back with no mod's;
+    /// a theme switch keeps the mod's.
+    #[test]
+    fn sizes_from_the_theme_then_the_mods() {
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let dir = target.join(format!("vana-sizes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Roomy.toml"), "[sizes]\nsmall = 13\npad = 2\n").unwrap();
+        std::fs::write(dir.join("Over.toml"), "[sizes]\npad = 5\n").unwrap();
+        let mut t = Theme::named_in(&dir, "Roomy");
+        let over = Theme::named_in(&dir, "Over");
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!((over.pad, over.problems.len()), (1.0, 1), "{:?}", over.problems);
+        let b = Theme::load();
+        assert_eq!(
+            (b.ui, b.title, b.small, b.pad, b.margin().left, b.room_margin().bottom),
+            (16.0, 18.0, 14.5, 1.0, 22, 26)
+        );
+        assert_eq!((t.small, t.pad, t.margin().left, t.margin().top), (13.0, 2.0, 44, 32));
+        t.set_metrics(&HashMap::from([("ui".into(), 14.0), ("pad".into(), 0.5), ("small".into(), 99.0)]));
+        assert_eq!((t.ui, t.title, t.small), (14.0, 18.0, 64.0));
+        assert_eq!((t.margin().left, t.margin().top, t.room_margin().bottom), (11, 8, 13));
+        let mut b2 = Theme::load();
+        b2.carry_skin(&t);
+        assert_eq!((b2.ui, b2.pad), (14.0, 0.5));
+        t.set_metrics(&HashMap::new());
+        assert_eq!((t.ui, t.small, t.pad), (16.0, 13.0, 2.0));
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.

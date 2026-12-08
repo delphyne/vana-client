@@ -29,6 +29,8 @@ pub struct Skin {
     pub sprites: BTreeMap<String, Vec<(String, Image)>>,
     pub colours: BTreeMap<String, Vec<(String, [u8; 4])>>,
     pub frames: BTreeMap<String, Vec<(String, Frame)>>,
+    /// Sizes (ui.skin.metric), as the mod gave them: the UI keeps each in its range.
+    pub metrics: BTreeMap<String, Vec<(String, f32)>>,
 }
 
 impl Skin {
@@ -37,6 +39,7 @@ impl Skin {
         let mut changed = forget_map(&mut self.sprites, m);
         changed |= forget_map(&mut self.colours, m);
         changed |= forget_map(&mut self.frames, m);
+        changed |= forget_map(&mut self.metrics, m);
         if changed {
             self.ver += 1;
         }
@@ -172,6 +175,31 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
     )?;
     let me = vm.manifest.id.clone();
     t.set(
+        "metric",
+        lua.create_function(move |lua, (name, v): (String, Value)| {
+            need(lua, "ui.native")?;
+            let Some(&(_, _, min, max)) = pack::metrics().iter().find(|m| m.0 == name) else {
+                return Err(unknown("metric", &name));
+            };
+            let v = match v {
+                Value::Integer(n) => Some(n as f32),
+                Value::Number(n) if n.is_finite() => Some(n as f32),
+                Value::Nil | Value::Boolean(false) => None,
+                _ => return Err(mlua::Error::runtime("a metric is a number, or false to give it back")),
+            };
+            if let Some(v) = v.filter(|v| !(min..=max).contains(v)) {
+                return Err(mlua::Error::runtime(format!("metric {name:?} is {min} to {max}, not {v}")));
+            }
+            let f = info(lua);
+            let mut f = f.borrow_mut();
+            if put(&mut f.skin.metrics, name, &me, v) {
+                f.skin.ver += 1;
+            }
+            Ok(())
+        })?,
+    )?;
+    let me = vm.manifest.id.clone();
+    t.set(
         "reset",
         lua.create_function(move |lua, ()| {
             info(lua).borrow_mut().skin.forget(&me);
@@ -199,6 +227,15 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             out.set("sprites", sprites)?;
             out.set("colours", pack::colours().clone())?;
             out.set("frames", frames)?;
+            let metrics = lua.create_table()?;
+            for (name, standard, min, max) in pack::metrics() {
+                let s = lua.create_table()?;
+                s.set("standard", *standard)?;
+                s.set("min", *min)?;
+                s.set("max", *max)?;
+                metrics.set(*name, s)?;
+            }
+            out.set("metrics", metrics)?;
             Ok(out)
         })?,
     )?;
