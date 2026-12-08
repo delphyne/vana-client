@@ -379,6 +379,20 @@ fn keycap(
     keycap_sized(ui, m, vec2(KEY_W, KEY_H), digit, title, cursor, off)
 }
 
+/// The room between a row's keys (egui's item spacing).
+const KEY_GAP: f32 = 8.0;
+
+/// A palette key's width for the screen: KEY_W, or what lets a row of ten fit beside the frame and `extra` (the
+/// macro bar's row label), 30 at least.
+fn palette_key(ctx: &egui::Context, extra: f32) -> f32 {
+    ((ctx.content_rect().width() - 44.0 - extra - 9.0 * KEY_GAP) / 10.0).floor().clamp(30.0, KEY_W)
+}
+
+/// A panel's width for a row of ten keys `key` wide, the frame's margins in.
+fn palette_width(key: f32) -> f32 {
+    10.0 * key + 9.0 * KEY_GAP + 44.0
+}
+
 /// `keycap` at `size` (the macro bar's keys go by the screen's width).
 fn keycap_sized(
     ui: &mut Ui,
@@ -540,7 +554,9 @@ fn held_palette(p: &mut Panels, w: &World) {
     let (m, ctx) = (p.m, p.ctx);
     let pal = w.palette.0 as usize;
     let screen = ctx.content_rect();
-    let width = 10.0 * (KEY_W + 6.0) + 44.0;
+    // The keys at their own width, narrower when ten would not fit the screen.
+    let key = vec2(palette_key(ctx, 0.0), KEY_H);
+    let width = if key.x < KEY_W { palette_width(key.x) } else { 10.0 * (KEY_W + 6.0) + 44.0 };
     let h = m.rects.borrow().get("macro palette").map_or(120.0, |r| r.height());
     // On the chat window, else the screen's bottom (a faded chat window folds into the screen's edge).
     let edge = m.chat_edge.get().filter(|c| !c.1).map_or(screen.max.y, |(r, _)| r.min.y).min(screen.max.y);
@@ -558,7 +574,7 @@ fn held_palette(p: &mut Panels, w: &World) {
         |ui| {
             ui.horizontal(|ui| {
                 for (k, t) in titles.iter().enumerate() {
-                    keycap(ui, m, k, t, (k == cur).then_some(true), off[k]);
+                    keycap_sized(ui, m, key, k, t, (k == cur).then_some(true), off[k]);
                 }
             });
         },
@@ -577,8 +593,8 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
     }
     let Some(mac) = w.macros.as_ref() else { return };
     let screen = ctx.content_rect();
-    let key = vec2(((screen.width() - 44.0 - LABEL) / 10.0 - 6.0).clamp(36.0, KEY_W), m.theme.control(36.0));
-    let width = 10.0 * (key.x + 6.0) + LABEL + 44.0;
+    let key = vec2(palette_key(ctx, LABEL + KEY_GAP), m.theme.control(36.0));
+    let width = palette_width(key.x) + LABEL + KEY_GAP;
     let h = m.rects.borrow().get("macro bar").map_or(2.0 * key.y + 40.0, |r| r.height());
     // On the chat window, else the screen's bottom, as the held palette.
     let edge = m.chat_edge.get().filter(|c| !c.1).map_or(screen.max.y, |(r, _)| r.min.y).min(screen.max.y);
