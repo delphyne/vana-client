@@ -220,6 +220,7 @@ large text can crowd a window.
 | `pad` | 1 | 0 to 3 | The room between a window's frame and its contents, as a share of the standard room. |
 | `radius` | 6 | 0 to 16 | The corner radius of the line-drawn window borders ([`ui.skin.style`](#uiskinstyle)). |
 | `line` | 1 | 0 to 4 | Their line's width. |
+| `rows` | 1 | 0.6 to 2 | The height of list rows, buttons and tabs, as a share of the standard height. The player's Touch Targets setting multiplies it and keeps its least height. |
 
 These are sizes inside the interface: the player's Interface Size setting still scales everything.
 

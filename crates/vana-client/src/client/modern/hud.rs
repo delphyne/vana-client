@@ -830,7 +830,7 @@ const SLIM: egui::Margin = egui::Margin { left: 2, right: 2, top: 2, bottom: 2 }
 /// under the pointer.
 fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bool) {
     let fill = if hovered { m.theme.color("surface") } else { m.theme.color("charcoal") };
-    p.rect(r, 6.0, m.bg(fill), egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    p.rect(r, m.theme.radius, m.bg(fill), egui::Stroke::new(m.theme.line, edge), egui::StrokeKind::Inside);
 }
 
 /// Ours (not retail): the party window's compact form (config `modern_party_compact`), for a small screen. A member

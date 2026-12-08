@@ -75,13 +75,16 @@ impl Metrics {
 /// may give. `text`, `title` and `small` are the point sizes of body text, titles and small print; `pad` is the room
 /// between a window's frame and its contents, as a share of the standard room.
 /// `radius` and `line` are the line-drawn window borders' (borders.rs): their corners' radius and their line's width.
-pub const METRICS: [(&str, f32, f32, f32); 6] = [
+/// `rows` is every list row's, button's and tab's height as a share of the standard one, beside the player's touch
+/// sizes (`Metrics`), which it multiplies.
+pub const METRICS: [(&str, f32, f32, f32); 7] = [
     ("text", 16.0, 8.0, 40.0),
     ("title", 18.0, 8.0, 48.0),
     ("small", 14.5, 6.0, 36.0),
     ("pad", 1.0, 0.0, 3.0),
     ("radius", 6.0, 0.0, 16.0),
     ("line", 1.0, 0.0, 4.0),
+    ("rows", 1.0, 0.6, 2.0),
 ];
 
 pub struct Theme {
@@ -99,6 +102,8 @@ pub struct Theme {
     /// The line-drawn window borders' corner radius and line width.
     pub radius: f32,
     pub line: f32,
+    /// The rows' and controls' heights as a share of the standard ones (a skin's; the touch sizes multiply it).
+    pub rows: f32,
 }
 
 /// "#rrggbb" or "#rrggbbaa".
@@ -129,6 +134,7 @@ impl Theme {
             pad: 1.0,
             radius: 6.0,
             line: 1.0,
+            rows: 1.0,
             metrics: std::cell::Cell::new(Metrics::STANDARD),
         }
     }
@@ -149,7 +155,8 @@ impl Theme {
                 "small" => self.small = v,
                 "pad" => self.pad = v,
                 "radius" => self.radius = v,
-                _ => self.line = v,
+                "line" => self.line = v,
+                _ => self.rows = v,
             }
         }
     }
@@ -187,10 +194,11 @@ impl Theme {
         self.metrics.get().target > 0.0
     }
 
-    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself in the standard set.
+    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself in the standard set with
+    /// no skin's `rows`.
     pub fn row(&self, h: f32) -> f32 {
         let m = self.metrics.get();
-        (h * m.row).max(m.target.min(h * 2.0))
+        (h * m.row * self.rows).max(m.target.min(h * 2.0))
     }
 
     /// A small control's height (a chip, a tab, a stepper's arrow) from its `h`: the least a finger hits, and no
@@ -775,6 +783,12 @@ mod tests {
         assert_eq!(t.control(52.0), 52.0);
         t.set_touch(false);
         assert_eq!(t.row(28.0), 28.0);
+        // A skin's rows multiply either set; the touch set's least height holds.
+        let mut t = t;
+        t.set_metrics(&HashMap::from([("rows".into(), 0.75)]));
+        assert_eq!((t.row(28.0), t.control(20.0)), (21.0, 20.0));
+        t.set_touch(true);
+        assert_eq!((t.row(28.0), t.row(60.0)), (44.0, 67.5));
     }
 
     /// A window wider than tall is zoomed by its height, as before; one turned upright by its width, so both

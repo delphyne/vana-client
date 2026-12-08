@@ -294,14 +294,14 @@ impl Looks<'_> {
 
 /// What the mod in `dir` makes of the modern UI's look, run on its own with no game (modern-shot --skin): its
 /// entry file and its `load` handlers run in a VM of their own, with every permission it asks given and `set` in
-/// place of its settings' defaults, and what it changed through ui.skin comes back. A mod that waits for a login to
+/// place of its settings' defaults, and what it changed through ui.skin comes back, with the HUD pieces it hides. A mod that waits for a login to
 /// apply its look changes nothing here.
 /// `art` is the game's menu art for the mod's `game` sources, when the game's files are there.
 pub(in crate::client) fn skin_alone(
     dir: &std::path::Path,
     set: &[(String, serde_json::Value)],
     art: Option<GameArt>,
-) -> Result<Skin, String> {
+) -> Result<(Skin, Vec<String>), String> {
     let m = manifest::read(dir).map_err(|e| format!("{e:#}"))?;
     let host = Host::default();
     let vm = Vm::new(m, dir.to_path_buf(), vm::Source::Dir(dir.to_path_buf())).map_err(|e| format!("{e:#}"))?;
@@ -324,7 +324,8 @@ pub(in crate::client) fn skin_alone(
         return Err(format!("{}: {e}", vm.manifest.id));
     }
     let skin = host.info.borrow().skin.clone();
-    Ok(skin)
+    let hidden = native::PIECES.iter().map(|p| p.0).filter(|p| host.hides(p)).map(str::to_string).collect();
+    Ok((skin, hidden))
 }
 
 /// The mods of this session.

@@ -885,8 +885,9 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
                 styles: (0..8).filter_map(|k| parse(WINDOW_STYLE_BASE + k)).collect(),
             })
         });
-        let skin = super::super::lua::skin_alone(dir, &opts.skin_set, art).map_err(anyhow::Error::msg)?;
+        let (skin, hidden) = super::super::lua::skin_alone(dir, &opts.skin_set, art).map_err(anyhow::Error::msg)?;
         m.apply_skin(&ctx, &skin);
+        m.party_self.set(!hidden.iter().any(|p| p == "party_self"));
     }
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);

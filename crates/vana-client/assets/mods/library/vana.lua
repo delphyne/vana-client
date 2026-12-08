@@ -633,8 +633,8 @@ function ui.skin.colour(name, colour) end
 ---@param frame {path: string?, game: integer|boolean?, top: table?, bottom: table?, size: number?, corner: number?, inset: number?}|false 
 function ui.skin.frame(name, frame) end
 
---- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), and radius and line (the line-drawn borders' corner radius and line width). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.
----@param name string 'text', 'title', 'small', 'pad', 'radius' or 'line'
+--- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), radius and line (the line-drawn borders' corner radius and line width), and rows (the list rows', buttons' and tabs' height, 1 the standard). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.
+---@param name string 'text', 'title', 'small', 'pad', 'radius', 'line' or 'rows'
 ---@param value number|false 
 function ui.skin.metric(name, value) end
 
