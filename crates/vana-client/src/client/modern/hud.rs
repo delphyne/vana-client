@@ -428,15 +428,35 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
         p.this.insert("status".into(), r);
         return;
     }
+    // In the compact layout they share the top row with the top bar's title and help boxes, which are up while a
+    // menu is: under them they give way, as the location line does.
+    if let (Some(_), Some((span, alpha)), Some(r)) =
+        (p.m.top_row.get(), p.m.top_bar.get(), p.m.rects.borrow().get("status").copied())
+        && alpha > 0.0
+        && span.intersects(r)
+    {
+        p.this.insert("status".into(), r);
+        return;
+    }
     let look = p.look();
-    let per = v.effects.len().min(FX_ROW);
+    // Beside the compact party window the icons share the top row with the location line and the network box: as
+    // many to a row as fit from the panel's left to the location line (the user, 2026-12-07: "move the buffs up
+    // into this space. if the buffs overflow, they occupy a second row"), four at least.
+    let room = p.m.top_row.get().and_then(|net| {
+        let rects = p.m.rects.borrow();
+        let left = rects.get("status").map_or(p.ctx.content_rect().min.x + 16.0, |r| r.min.x);
+        let right = rects.get("where").map_or(net.min.x, |r| r.min.x.min(net.min.x));
+        (right > left).then(|| (((right - left - 8.0 - FX) / FX_STEP).floor() as usize + 1).clamp(4, FX_ROW))
+    });
+    let row = room.unwrap_or(FX_ROW);
+    let per = v.effects.len().min(row);
     // Beside the compact party window the panel is its icons and no more: the frame's margins round them, which
     // show nothing, took the taps and drags meant for what stood under them (the user, on a phone, 2026-12-08).
     let margin = p.m.party_compact.get().then_some(SLIM);
     let width = margin.unwrap_or(super::MARGIN).sum().x + (per - 1) as f32 * FX_STEP + FX;
     // No frame: the icons alone (movable all the same).
     let show = super::Show { size: vec2(width, 0.0), frame: "none", margin, ..Default::default() };
-    p.show("status", show, |ui, _| effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor, true));
+    p.show("status", show, |ui, _| effects_grid(ui, look, &v.effects, FX, FX_STEP, row, small, v.cursor, true));
 }
 
 /// Row heights: party rows carry an MP bar under the HP bar, alliance rows not.
@@ -1350,8 +1370,26 @@ fn where_compact(p: &mut Panels, v: &WhereView) {
         .collect();
     let icon = if weather.is_some() { 20.0 + 8.0 } else { 0.0 };
     let width = widths.iter().sum::<f32>() + 8.0 * (parts.len() - 1) as f32 + icon;
-    p.panel("where", None, width + super::MARGIN.sum().x, |ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    // A plate as high as the network box and just left of it (`default_place` reads where from `TOP_ROW`), in
+    // place of a framed window: the row is the status icons' too.
+    let height = m.top_row.get().map_or(36.0, |r| r.height());
+    if let Some(net) = m.top_row.get() {
+        let s = p.ctx.content_rect();
+        let at = [(s.max.x - net.min.x + 6.0) / s.width().max(1.0), (net.min.y - s.min.y) / s.height().max(1.0)];
+        TOP_ROW
+            .store(u64::from(at[0].to_bits()) << 32 | u64::from(at[1].to_bits()), std::sync::atomic::Ordering::Relaxed);
+    }
+    let show = super::Show {
+        size: vec2(width + 24.0 + SLIM.sum().x, 0.0),
+        height: Some(height + SLIM.sum().y),
+        frame: "none",
+        margin: Some(SLIM),
+        ..Default::default()
+    };
+    p.show("where", show, |ui, _| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        plate(ui.painter(), m, r, m.theme.color("bronze").gamma_multiply(0.8), false);
+        let r = r.shrink2(vec2(12.0, 0.0));
         let painter = ui.painter();
         let mut x = r.min.x;
         for (k, ((text, font, colour), w)) in parts.iter().zip(&widths).enumerate() {
@@ -1372,6 +1410,17 @@ fn where_compact(p: &mut Panels, v: &WhereView) {
             });
         }
     });
+}
+
+/// The compact layout's location line's default place, told by `where_compact` for `default_place`: how far its
+/// right edge is from the screen's right, and its top from the screen's top, both as shares of the screen (two f32
+/// bit patterns). The network box it stands beside is sized in points, so the shares change with the screen.
+pub(super) static TOP_ROW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `TOP_ROW` as (from the right, from the top).
+pub(super) fn top_row_place() -> (f32, f32) {
+    let v = TOP_ROW.load(std::sync::atomic::Ordering::Relaxed);
+    (f32::from_bits((v >> 32) as u32), f32::from_bits(v as u32))
 }
 
 /// The days' elements, Firesday first.
