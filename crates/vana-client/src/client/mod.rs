@@ -363,6 +363,17 @@ fn text_field_open(w: &World) -> bool {
     typing_elsewhere(w) || w.list_search.is_some()
 }
 
+/// iOS (not retail): whether the on-screen keyboard should be up for a text field. `text_field_open` is true
+/// while the Mods or the Controller window is open at all, since they take a desktop's keys; on the phone that
+/// brought the keyboard up over half of the window with no field picked, and the close button then only put the
+/// keyboard away, which came straight back (the user, on the device, 2026-12-08). Those two want it only while a
+/// field of theirs is typed in: the Mods window's (`modern::mods_typing`), and none of the Controller window's.
+#[cfg(target_os = "ios")]
+fn keyboard_wanted(w: &World) -> bool {
+    let window_only = modern::pad_takes_keys(w) || (modern::mods_takes_keys(w) && !modern::mods_typing(w));
+    text_field_open(w) && !window_only
+}
+
 /// A text field other than the list search's takes the typing.
 fn typing_elsewhere(w: &World) -> bool {
     w.typing
@@ -19355,7 +19366,7 @@ impl App {
         // iOS (not retail): the on-screen keyboard for the other text fields, and the view kept above it.
         #[cfg(target_os = "ios")]
         {
-            if matches!(&self.phase, Phase::World(w) if text_field_open(w)) {
+            if matches!(&self.phase, Phase::World(w) if keyboard_wanted(w)) {
                 crate::ios::keyboard::want(None);
             }
             let panels = matches!(&self.phase, Phase::World(w) if w.modern);
