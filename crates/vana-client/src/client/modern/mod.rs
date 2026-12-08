@@ -401,6 +401,19 @@ impl Modern {
         // template); a change saves both. A display shown the template for 2 s keeps it as its layout, so a change on
         // another display doesn't move its panels; sizes passed through while resizing store nothing.
         let key = display_key(&w.name, window, cfg.modern_scale);
+        // iOS (not retail): the interface is laid out in points now (src/ios/window.rs `interface_zoom`), and a
+        // layout saved before that, at a third of the size, does not fit it: the chat window came up wider than
+        // the screen (the user, on the device, 2026-12-08). Layouts here have keys of their own, and a new screen's
+        // template is the last of those, so the older ones are neither shown nor written over.
+        #[cfg(target_os = "ios")]
+        let (key, template) = (format!("{key} pt"), format!("{} @pt", w.name));
+        #[cfg(not(target_os = "ios"))]
+        let template = w.name.clone();
+        // The chat window's text was sized for that interface too (up to 32): no larger than 20 points here.
+        #[cfg(target_os = "ios")]
+        {
+            cfg.modern_chat_font = cfg.modern_chat_font.min(20.0);
+        }
         let steady = match &self.display {
             Some((k, since)) if *k == key => since.elapsed().as_secs_f32() >= 2.0,
             _ => {
@@ -410,7 +423,7 @@ impl Modern {
         };
         let own = cfg.modern_places.remove(&key);
         let had_own = own.is_some();
-        let mut layout = own.or_else(|| cfg.modern_places.get(&w.name).cloned()).unwrap_or_default();
+        let mut layout = own.or_else(|| cfg.modern_places.get(&template).cloned()).unwrap_or_default();
         let mut changed = false;
         let mut p = Panels {
             m: self,
@@ -513,9 +526,9 @@ impl Modern {
         w.lua.set_native_rooms(rooms.iter().map(|(k, r)| (k.clone(), px(r))).collect());
         *self.rects.borrow_mut() = this;
         if changed {
-            cfg.modern_places.insert(w.name.clone(), layout.clone());
+            cfg.modern_places.insert(template.clone(), layout.clone());
         }
-        let freeze = !had_own && !changed && steady && cfg.modern_places.contains_key(&w.name);
+        let freeze = !had_own && !changed && steady && cfg.modern_places.contains_key(&template);
         if had_own || changed || freeze {
             cfg.modern_places.insert(key, layout);
         }

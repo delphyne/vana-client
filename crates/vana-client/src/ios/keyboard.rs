@@ -283,8 +283,13 @@ pub fn button(ctx: &egui::Context, show: bool) {
     let k = super::touch::points(ctx);
     let size = 44.0 * k;
     let screen = ctx.content_rect();
-    // Down by the UI's lift, which leaves it where it was on the screen.
-    let at = egui::pos2(screen.right() - size - 12.0 * k, screen.top() + (12.0 + 2.0 * 54.0) * k + lift(ctx));
+    // In the modern interface: at the right end of the chat line, over the chat window's grip (the user's place for
+    // it on the design canvas, 2026-12-07). Else in the column, down by the UI's lift, which leaves it where it was
+    // on the screen.
+    let at = match super::touch::panel(ctx, "chat") {
+        Some(chat) => egui::pos2(chat.max.x - size - 8.0, chat.max.y - size - 26.0),
+        None => egui::pos2(screen.right() - size - 12.0 * k, screen.top() + (12.0 + 2.0 * 54.0) * k + lift(ctx)),
+    };
     egui::Area::new(egui::Id::unique("ios keyboard button")).order(egui::Order::Foreground).fixed_pos(at).show(
         ctx,
         |ui| {
