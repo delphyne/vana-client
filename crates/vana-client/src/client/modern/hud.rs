@@ -430,11 +430,13 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     }
     let look = p.look();
     let per = v.effects.len().min(FX_ROW);
-    let width = super::MARGIN.sum().x + (per - 1) as f32 * FX_STEP + FX;
+    // Beside the compact party window the panel is its icons and no more: the frame's margins round them, which
+    // show nothing, took the taps and drags meant for what stood under them (the user, on a phone, 2026-12-08).
+    let margin = p.m.party_compact.get().then_some(SLIM);
+    let width = margin.unwrap_or(super::MARGIN).sum().x + (per - 1) as f32 * FX_STEP + FX;
     // No frame: the icons alone (movable all the same).
-    p.framed("status", None, width, "none", |ui| {
-        effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor, true)
-    });
+    let show = super::Show { size: vec2(width, 0.0), frame: "none", margin, ..Default::default() };
+    p.show("status", show, |ui, _| effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor, true));
 }
 
 /// Row heights: party rows carry an MP bar under the HP bar, alliance rows not.
