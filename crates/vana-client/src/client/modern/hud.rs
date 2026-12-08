@@ -836,18 +836,18 @@ fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bool) {
 /// Ours (not retail): the party window's compact form (config `modern_party_compact`), for a small screen. A member
 /// is a narrow row: the job with the level on its corner, the name, the HP bar and a thin MP bar, with no numbers; a
 /// member elsewhere has the zone's name where the bars would be, so the name keeps the row's width. Pets and the
-/// fellow follow as rows of the same kind. Our own row is not in the list: our HP, MP and TP are a strip over the
-/// chat window (`own_strip`), and solo the list is not drawn at all. No title, rest tick or experience bar. What
-/// was clicked, if anything.
+/// fellow follow as rows of the same kind. Our HP, MP and TP are a strip over the chat window (`own_strip`); our own
+/// row is in the list as well unless a mod hides it (`party_self`), and then solo the list is not drawn at all. No
+/// title, rest tick or experience bar. What was clicked, if anything.
 fn party_compact(p: &mut Panels, id: &str, rows: &[PartyRow], pets: &[PetRow]) -> Option<PartyPick> {
     let m = p.m;
-    let (own, rows) = match rows.split_first() {
-        Some((own, rest)) if id == "party" && own.slot == 0 => (Some(own), rest),
-        _ => (None, rows),
-    };
+    // Our own HP, MP and TP are the strip's whether or not our row is in the list; the row is in it unless a mod
+    // hides it (ui.native.hide("party_self")).
+    let own = rows.first().filter(|own| id == "party" && own.slot == 0);
     if let Some(v) = own.and_then(|o| o.here.as_ref()) {
         own_strip(p, v);
     }
+    let rows = if own.is_some() && !m.party_self.get() { &rows[1..] } else { rows };
     let pets = if id == "party" { pets } else { &[] };
     if rows.is_empty() && pets.is_empty() {
         return None;
@@ -1555,8 +1555,15 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             pet: r.pet,
         })
         .collect();
-    let mut picked =
-        party_panel(p, "party", title, &party, &pets, small, super::super::resttick::shown(w), exp.as_ref());
+    // A mod may leave our own row out (ui.native.hide("party_self")): the first, when it is ours.
+    let own_hidden = w.lua.hides("party_self") && party.first().is_some_and(|r| r.slot == 0);
+    p.m.party_self.set(!own_hidden);
+    let listed = if own_hidden && !p.m.party_compact.get() { &party[1..] } else { &party[..] };
+    let mut picked = if listed.is_empty() && pets.is_empty() {
+        None
+    } else {
+        party_panel(p, "party", title, listed, &pets, small, super::super::resttick::shown(w), exp.as_ref())
+    };
     // The frame's top, under the experience bar's strip.
     let frame = p
         .this

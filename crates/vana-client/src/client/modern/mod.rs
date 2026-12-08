@@ -125,6 +125,8 @@ pub struct Modern {
     macro_bar: std::cell::Cell<bool>,
     /// The party window's compact form (config `modern_party_compact`; hud.rs).
     party_compact: std::cell::Cell<bool>,
+    /// Our own row is in the party window (no mod hides `party_self`).
+    party_self: std::cell::Cell<bool>,
     /// A controller is connected: the cursor's control carries the confirm button's badge (kit.rs `pad_badge`).
     pad: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
@@ -243,6 +245,7 @@ impl Modern {
             opacity: std::cell::Cell::new(0.85),
             macro_bar: Default::default(),
             party_compact: Default::default(),
+            party_self: std::cell::Cell::new(true),
             pad: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
