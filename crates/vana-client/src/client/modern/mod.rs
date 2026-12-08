@@ -122,6 +122,10 @@ pub struct Modern {
     log_found: std::cell::RefCell<Option<((usize, usize, u64, String, u8, bool), std::rc::Rc<Vec<usize>>)>>,
     /// Status tooltips' name and description by (status id, small set), read once (hud.rs).
     pub status_tips: std::cell::RefCell<HashMap<(u16, bool), std::rc::Rc<(String, String)>>>,
+    /// The touch sizes' picked status icon (hud.rs `status_card`): its place among our effects.
+    status_pick: std::cell::Cell<Option<usize>>,
+    /// The picked status's Cancel was tapped: its id, for hud.rs `draw` to cancel.
+    status_cancel: std::cell::Cell<Option<u16>>,
     /// Macro lines and the spell or ability each names (textcmd::line_action), for greying the macro keys.
     macro_acts: std::cell::RefCell<HashMap<String, Option<(super::magic::Kind, u16)>>>,
     /// The grid text ("(E-8)") and when it was made: rebuilt every half second, as retail's every 30 ticks.
@@ -221,6 +225,8 @@ impl Modern {
             images_pruned: Default::default(),
             log_found: Default::default(),
             status_tips: Default::default(),
+            status_pick: Default::default(),
+            status_cancel: Default::default(),
             macro_acts: Default::default(),
             grid: Default::default(),
             marquee: Default::default(),

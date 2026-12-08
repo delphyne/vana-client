@@ -306,14 +306,36 @@ fn effects_grid(
     per: usize,
     small: bool,
     cursor: Option<usize>,
+    pick: bool,
 ) {
     let m = p.m;
+    // A picked icon that is gone (the effect wore off) is let go.
+    if pick && m.status_pick.get().is_some_and(|n| n >= effects.len()) {
+        m.status_pick.set(None);
+    }
     for (row, chunk) in effects.chunks(per).enumerate() {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size + 19.0), Sense::hover());
         for (k, e) in chunk.iter().enumerate() {
             let at = Rect::from_min_size(pos2(r.min.x + k as f32 * step, r.min.y), vec2(size, size));
             effect_icon(p, ui.painter(), e, at, small);
             show_effect_tip(ui, m, at, e);
+            // In the touch sizes a tap picks the icon (a finger has no hover for the tooltip): `status_card` shows
+            // what it is; a tap on it again lets it go.
+            if pick && m.theme.touch() {
+                let n = row * per + k;
+                if ui.interact(at, ui.scope_id().with(("status pick", n)), Sense::click()).clicked() {
+                    m.status_pick.set((m.status_pick.get() != Some(n)).then_some(n));
+                }
+                if m.status_pick.get() == Some(n) {
+                    ui.painter().rect_stroke(
+                        at.expand(1.0),
+                        4.0,
+                        egui::Stroke::new(2.0, m.theme.color("focus")),
+                        egui::StrokeKind::Outside,
+                    );
+                    status_card(ui.ctx(), m, at, e);
+                }
+            }
             // Retail's cursor box (anc_equi) in its orange-red, on the icon's cell, clear of the time under it.
             if cursor == Some(row * per + k) {
                 ui.painter().rect_stroke(
@@ -337,6 +359,62 @@ fn effects_grid(
     }
 }
 
+/// Ours (not retail): the card of the status icon a finger picked (the touch sizes), under the icon at `at`: its
+/// name, what it does and the time left (the tooltip's text), and a Cancel button, which asks `draw` to cancel it
+/// through the status cursor's own cancel (client/buffs.rs `cancel`: an effect that can't be cancelled stays). A
+/// tap anywhere else lets the icon go.
+fn status_card(ctx: &egui::Context, m: &Modern, at: Rect, e: &Effect) {
+    let Some((text, rem)) = &e.tip else { return };
+    let screen = ctx.content_rect();
+    let width = 260.0f32.min(screen.width() - 16.0);
+    let x = at.min.x.clamp(screen.min.x + 8.0, (screen.max.x - width - 8.0).max(screen.min.x + 8.0));
+    let area = egui::Area::new(egui::Id::unique("modern status card"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(x, at.max.y + 24.0))
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(m.theme.color("charcoal"))
+                .stroke(egui::Stroke::new(1.0, m.theme.color("bronze")))
+                .corner_radius(6)
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.set_width(width - 24.0);
+                    ui.label(
+                        egui::RichText::new(&text.0)
+                            .size(m.theme.ui)
+                            .family(FontFamily::Name(super::STRONG.into()))
+                            .color(m.theme.color("gold")),
+                    );
+                    if !text.1.is_empty() {
+                        ui.label(egui::RichText::new(&text.1).size(m.theme.small).color(m.theme.color("text")));
+                    }
+                    if let Some(r) = rem.filter(|r| *r > 0) {
+                        let t = if r >= 3600 {
+                            format!("{}:{:02}:{:02} left", r / 3600, r / 60 % 60, r % 60)
+                        } else {
+                            format!("{}:{:02} left", r / 60, r % 60)
+                        };
+                        ui.label(egui::RichText::new(t).size(m.theme.small).color(m.theme.color("muted")));
+                    }
+                    if let Icon::Game(id) = e.icon {
+                        ui.add_space(6.0);
+                        if super::kit::button(ui, m, "Cancel", 0.0, super::kit::Btn::default()).clicked() {
+                            m.status_cancel.set(Some(id));
+                            m.status_pick.set(None);
+                        }
+                    }
+                });
+        });
+    // A press that began off the card and off the icon lets the icon go.
+    if ctx.input(|i| i.pointer.any_pressed())
+        && let Some(p) = ctx.input(|i| i.pointer.interact_pos())
+        && !area.response.rect.contains(p)
+        && !at.contains(p)
+    {
+        m.status_pick.set(None);
+    }
+}
+
 /// Our effects alone (the name, jobs and bars are the party window's): their icons and times, shown while any.
 pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     if v.effects.is_empty() {
@@ -355,7 +433,7 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     let width = super::MARGIN.sum().x + (per - 1) as f32 * FX_STEP + FX;
     // No frame: the icons alone (movable all the same).
     p.framed("status", None, width, "none", |ui| {
-        effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor)
+        effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor, true)
     });
 }
 
@@ -1148,6 +1226,10 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let small = w.game.get(0x99) & 4 != 0;
     if let Some(v) = status_view(p.look(), w) {
         status_panel(p, &v, small);
+        // The picked icon's Cancel (`status_card`), through the status cursor's cancel.
+        if let (Some(id), Some(gu)) = (p.m.status_cancel.take(), p.gu) {
+            super::super::buffs::cancel(gu, w, id);
+        }
     }
     // Hidden while engaged (user, 2026-11-01) by the Combat mode's default (modes.rs); what rides on it drops to the
     // chat window. In an event too, as retail's compass it stands for (hudtop.rs).
