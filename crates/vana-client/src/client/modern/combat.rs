@@ -48,6 +48,11 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     suggest::refresh_root(w);
     let Some(menu) = w.action_menu.clone().filter(|_| w.prompt.is_none()) else { return };
     let m = p.m;
+    // On a narrow screen the categories and the list stand in the menu's place (`super::action_panel`): the menu
+    // is not drawn under them, and is back when they close.
+    if super::narrow(p.ctx) && super::lists::over_menu(w) {
+        return;
+    }
     // Ours: the suggestions above the commands (suggest.rs); the cursor rides them as one ring with the commands.
     let sugg = w.battle_rows.clone();
     let on_sugg = w.suggest_sel.filter(|&k| k < sugg.len());

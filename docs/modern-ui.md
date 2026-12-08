@@ -566,6 +566,12 @@ Milestone 1:
   as the party's rows are, 330 wide at most: the name in its colour with the distance and the HP percent at the
   line's right, a thin HP bar, and while it casts or readies something that name over a thinner bar. Locked on, the
   plate's edge is red and "Locked" stands before the figures. `modern-shot --compact` draws it.
+- The action menu's categories and lists in place (2026-12-08, mod.rs `action_panel`, lists.rs, combat.rs): on a
+  screen under 700 points across the action menu, the category window it opens (Magic's or Abilities' types) and
+  the list that opens are one panel at one place, each standing in for the one before it, in place of a stack of
+  three. With Compact Party on that place is the top right by default (`default_place`), clear of the party list
+  and the chat window; the list is as wide as leaves the party list showing. Escape (a controller's cancel) goes
+  back a step, as it did. Not drawn by `modern-shot`, and not seen in a running client yet.
 - The main menu's categories in place (2026-12-08, command.rs `draw`, mod.rs `narrow`): on a screen under 700
   points across a category (Social, Journal, Map, System) opens in the menu's own panel, its rows where the menu's
   were under a row that goes back (the cancel button's badge on it while a controller is connected), with the
