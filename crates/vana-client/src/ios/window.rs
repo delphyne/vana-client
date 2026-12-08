@@ -282,30 +282,49 @@ fn corner_radius() -> f32 {
     if r.is_finite() { (r as f32).clamp(0.0, 120.0) } else { 0.0 }
 }
 
-/// The system's safe area with the screen's rounded corners added, for the modern interface (egui's
-/// `content_rect`, which every panel is placed in). The system's insets keep clear of the camera and the home
-/// bar; along an edge with neither they are 0, and a panel in that corner is cut by the glass (the user, on the
-/// iPhone Duo's inner screen, 2026-12-07: "this corner radius is very large on the duo").
+/// The screen's corner radius in points as `fit` last read it (`corner_radius`), 0 until then.
+static CORNER: AtomicU32 = AtomicU32::new(0);
+
+/// How far to move a panel at `r` so that none of its corners is under one of the screen's rounded corners
+/// (`screen`: the whole glass, egui's viewport, in the same points): the shorter of the way down or up and the
+/// way in from the side, nothing when it is clear already.
 ///
-/// Only the top and the bottom are drawn in. The sides stay the system's, so that what is pinned to a side's
-/// middle (the edge windows' tabs) stands on the glass's edge and not a finger's width in from it (the user,
-/// 2026-12-08: "pinned interface panels are inset"). The top and bottom are drawn in far enough that a panel
-/// `CORNER_SIDE` points in from a side, where the panels by a side stand, clears the corner's curve.
-pub fn clear_corners(mut insets: egui::SafeAreaInsets) -> egui::SafeAreaInsets {
-    let c = corner_clearance(corner_radius());
-    let m = &mut insets.0;
-    (m.top, m.bottom) = (m.top.max(c), m.bottom.max(c));
-    insets
-}
-
-/// How far in from a side the panels by it stand.
-const CORNER_SIDE: f32 = 8.0;
-
-/// How far down from the top (or up from the bottom) a square corner `CORNER_SIDE` in from a side must stand to
-/// clear a screen corner of `radius`: the curve's height there.
-fn corner_clearance(radius: f32) -> f32 {
-    let dx = (radius - CORNER_SIDE).max(0.0);
-    (radius - (radius * radius - dx * dx).max(0.0).sqrt()).ceil()
+/// Only a panel that really stands in a corner is moved. The screen's edges were drawn in for every panel at
+/// first, the sides and then the top and bottom alone, and either way a strip along an edge took no panel and
+/// showed no map (the user, on the device, 2026-12-08: "the top still has an unusable area panes can't be docked
+/// to and the map doesn't render").
+pub fn out_of_corners(r: egui::Rect, screen: egui::Rect) -> egui::Vec2 {
+    let radius = f32::from_bits(CORNER.load(Ordering::Relaxed));
+    if radius <= 0.0 {
+        return egui::Vec2::ZERO;
+    }
+    // A window frame's own corner (its ornament, 10 points of it) may go under the glass's: what is inside it
+    // may not.
+    let r = r.shrink(10.0);
+    let mut out = egui::Vec2::ZERO;
+    // Each screen corner with the panel's corner nearest it: (the screen's corner, the panel's, the way in).
+    for (corner, own, dir) in [
+        (screen.left_top(), r.left_top(), egui::vec2(1.0, 1.0)),
+        (screen.right_top(), r.right_top(), egui::vec2(-1.0, 1.0)),
+        (screen.left_bottom(), r.left_bottom(), egui::vec2(1.0, -1.0)),
+        (screen.right_bottom(), r.right_bottom(), egui::vec2(-1.0, -1.0)),
+    ] {
+        // The panel's corner measured in from the screen's, both ways positive.
+        let d = (own + out - corner) * dir;
+        let (dx, dy) = (radius - d.x, radius - d.y);
+        if dx <= 0.0 || dy <= 0.0 || dx * dx + dy * dy <= radius * radius {
+            continue;
+        }
+        // Onto the curve by going in along one axis: the shorter way.
+        let along_y = dy - (radius * radius - dx * dx).max(0.0).sqrt();
+        let along_x = dx - (radius * radius - dy * dy).max(0.0).sqrt();
+        if along_y <= along_x {
+            out.y += along_y.ceil() * dir.y;
+        } else {
+            out.x += along_x.ceil() * dir.x;
+        }
+    }
+    out
 }
 
 /// Whether the screen is a phone's: its short side under 700 points (the iPhone Duo's inner screen is 669
@@ -360,6 +379,7 @@ pub fn fit(window: &Window) {
         (ui_window, screen, frame, insets, idiom == 0)
     };
     SMALL.store(screen.w.min(screen.h) < 700.0, Ordering::Relaxed);
+    CORNER.store(corner_radius().to_bits(), Ordering::Relaxed);
     // Landscape everywhere; upright too on a folding phone's inner screen (the user's choice, 2026-12-05).
     // VANA_IOS_PORTRAIT=1 allows it on any screen, to try the tall view without the device (=force also turns the
     // scene upright at once).

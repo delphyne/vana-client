@@ -1400,6 +1400,13 @@ impl<'a> Panels<'a> {
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };
+        // iOS (not retail): a panel standing in one of the screen's rounded corners is moved out of it
+        // (src/ios/window.rs); the edges between the corners are any panel's to stand on.
+        #[cfg(target_os = "ios")]
+        let pos = {
+            let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
+            pos + crate::ios::window::out_of_corners(Rect::from_min_size(pos, vec2(w, h)), ctx.viewport_rect())
+        };
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
             .order(Order::Middle)

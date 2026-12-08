@@ -18943,8 +18943,6 @@ impl App {
         // iOS (not retail): a hardware keyboard's keys (keyboard_gc.rs), entering as a mod's pressed keys do.
         #[cfg(target_os = "ios")]
         {
-            // The modern interface keeps out of the screen's rounded corners (src/ios/window.rs).
-            raw.safe_area_insets = raw.safe_area_insets.map(crate::ios::window::clear_corners);
             raw.events.extend(crate::ios::touch::announce(gfx.egui_ctx.input(|i| i.has_touch_screen())));
             // The bar over the on-screen keyboard (src/ios/keyboard.rs): its keys and its Paste.
             raw.events.extend(crate::ios::keyboard::pasted());
