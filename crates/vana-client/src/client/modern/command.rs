@@ -251,6 +251,11 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         return;
     }
     let m = p.m;
+    // On a screen with no room for the menu beside the window it opened (a phone), the window stands alone: the
+    // menu drew over it, and nothing in the window could be reached. The menu is back when the window closes.
+    if m.rects.borrow().get("window").is_some_and(|r| r.width() + SUB_GAP + 250.0 > p.ctx.content_rect().width()) {
+        return;
+    }
     let list_top = top(w);
     w.cmd.top = w.cmd.top.min(list_top.len() - 1);
     let c = w.cmd;
