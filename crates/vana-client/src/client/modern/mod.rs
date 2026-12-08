@@ -68,6 +68,10 @@ pub(in crate::client) mod pack {
     pub fn frames() -> &'static Vec<(String, f32, f32)> {
         super::theme::pack_frames()
     }
+    /// The font slots a skin may fill.
+    pub fn fonts() -> impl Iterator<Item = &'static str> {
+        super::theme::FONT_SLOTS.iter().map(|s| s.0)
+    }
     /// The sizes a skin may set: name, standard value, least and most.
     pub fn metrics() -> &'static [(&'static str, f32, f32, f32)] {
         &super::theme::METRICS
@@ -179,6 +183,8 @@ pub struct Modern {
     styled: bool,
     /// The mods' look (ui.skin) as last applied, and the panels drawn scaled (their layers' transforms).
     skin_ver: std::cell::Cell<u64>,
+    /// The skin's font files in use, by slot (their keys): the fonts are laid out anew only when these change.
+    skin_fonts: Vec<(String, String)>,
     scaled: std::cell::RefCell<std::collections::HashSet<String>>,
     /// Where the panels a mod hid would stand this frame (their last size), for mods that replace them, and each
     /// panel's size as last drawn.
@@ -264,6 +270,7 @@ impl Modern {
             journal_rows: Default::default(),
             styled: false,
             skin_ver: Default::default(),
+            skin_fonts: Vec::new(),
             scaled: Default::default(),
             ghosts: Default::default(),
             sizes: Default::default(),
@@ -340,6 +347,13 @@ impl Modern {
             .collect();
         self.art.set_skin(ctx, &sprites, &frames);
         self.theme.set_metrics(&s.metrics.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect());
+        let fonts: Vec<(String, String)> =
+            s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.key.clone()))).collect();
+        if fonts != self.skin_fonts {
+            let faces = s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.data.clone()))).collect();
+            theme::install_fonts_with(ctx, &faces);
+            self.skin_fonts = fonts;
+        }
         // egui's widget colours and text sizes come from the theme.
         self.styled = false;
     }

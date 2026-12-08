@@ -638,11 +638,16 @@ function ui.skin.frame(name, frame) end
 ---@param value number|false 
 function ui.skin.metric(name, value) end
 
---- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}) and metrics (name -> {standard, min, max}).
----@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>}
+--- Fills one of the modern UI's font slots with a TrueType or OpenType file from the mod's folder while the mod is loaded: body (most text), strong (titles and names), label (the bars' labels and the party's names), name (names out of the zone) and mono (logs). The bundled face stays behind it for the glyphs the file lacks. false gives the slot back. Needs ui.native.
+---@param slot string 'body', 'strong', 'label', 'name' or 'mono'
+---@param path string|false a .ttf or .otf in the mod's folder
+function ui.skin.font(slot, path) end
+
+--- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}) and fonts (the slots' names).
+---@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[]}
 function ui.skin.list() end
 
---- Gives back every sprite, colour, frame and metric this mod changed.
+--- Gives back every sprite, colour, frame, metric and font this mod changed.
 function ui.skin.reset() end
 
 --- A player-style look's parts drawn in place of the entity's while the mod is loaded: race (1..8), face, and the model ids of head, body, hands, legs, feet, main, sub, range (as game.entity().look gives them); parts left out stay the entity's. nil clears the mod's look for it; the newest mod's wins. game.entity() still gives the real look.

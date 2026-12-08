@@ -27,7 +27,8 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 | [`ui.skin.colour(name, colour)`](#uiskincolour) | Sets a palette colour. |
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
 | [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, or the room inside a window. |
-| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame and metric you can change. |
+| [`ui.skin.font(slot, path)`](#uiskinfont) | Fills a font slot with a font file from your mod's folder. |
+| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame, metric and font slot you can change. |
 | [`ui.skin.reset()`](#uiskinreset) | Gives back everything your mod changed. |
 
 ## `ui.skin.sprite`
@@ -207,6 +208,52 @@ ui.skin.metric("small", 12.5)
 ui.skin.metric("pad", 0.6)
 ```
 
+## `ui.skin.font`
+
+```lua
+ui.skin.font(slot, path)
+```
+
+Fills one of the modern UI's font slots with a TrueType or OpenType file from your mod's folder. Every panel, and
+every mod's window, draws its text in these slots:
+
+| Slot | Bundled face | What is set in it |
+| --- | --- | --- |
+| `body` | Fira Sans | Most text. |
+| `strong` | Fira Sans SemiBold | Titles, names, the text that stands out. |
+| `label` | Inter Bold Italic | The bars' labels and numbers, and the party's names. |
+| `name` | Inter SemiBold | The names of party members out of the zone. |
+| `mono` | JetBrains Mono | Logs and other fixed-width text. |
+
+The bundled face stays behind yours: a glyph your file lacks is drawn in it, and Japanese text in the system's
+Japanese font as before. Ship only fonts whose licence lets you (the bundled ones are under the SIL Open Font
+License). The text sizes are [`ui.skin.metric`](#uiskinmetric)'s.
+
+The retail windows that have no modern counterpart draw their text in the client's own Inter and do not change.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `slot` | `string` | yes | The slot's name. |
+| `path` | `string` or `false` | yes | A `.ttf` or `.otf` file in your mod's folder; `false` gives the slot back. |
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- An unknown slot: `no font "..." (ui.skin.list() names them)`.
+- A file outside your mod's folder or missing: the file's error.
+- A file that is not a font: `...: not a TrueType or OpenType font`.
+
+**Example**
+
+```lua
+ui.skin.font("body", "fonts/Lato-Regular.ttf")
+ui.skin.font("strong", "fonts/Lato-Bold.ttf")
+```
+
 ## `ui.skin.list`
 
 ```lua
@@ -223,6 +270,7 @@ What can be changed.
 | `colours` | `string[]` | The palette's colour names. |
 | `frames` | `table<string, {size, corner}>` | Every window frame by name, with its size and corner in logical pixels. |
 | `metrics` | `table<string, {standard, min, max}>` | Every metric by name, with its standard value and range. |
+| `fonts` | `string[]` | The font slots' names. |
 
 **Example**
 
@@ -238,7 +286,7 @@ end
 ui.skin.reset()
 ```
 
-Gives back every sprite, colour, frame and metric your mod changed (other mods' changes stay). Unloading your mod does the
+Gives back every sprite, colour, frame, metric and font your mod changed (other mods' changes stay). Unloading your mod does the
 same.
 
 **Returns** nothing.
