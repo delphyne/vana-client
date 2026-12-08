@@ -877,7 +877,9 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
         m.border_style.set(super::borders::Style::from_name(name).with_context(|| format!("no border style {name}"))?);
     }
     if let Some((r, s)) = &opts.font {
-        super::theme::install_fonts_with(&ctx, Some((std::fs::read(r)?, std::fs::read(s)?)));
+        let faces = [("body", r), ("strong", s)];
+        let faces = faces.into_iter().map(|(k, p)| Ok((k.to_string(), std::sync::Arc::new(std::fs::read(p)?))));
+        super::theme::install_fonts_with(&ctx, &faces.collect::<Result<_>>()?);
     }
     let zoom = m.theme.zoom(height as f32, scale);
     ctx.set_zoom_factor(zoom);

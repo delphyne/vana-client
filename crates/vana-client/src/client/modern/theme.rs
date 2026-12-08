@@ -513,46 +513,59 @@ fn cjk_font() -> Option<Arc<FontData>> {
     .clone()
 }
 
+/// The faces a skin may replace (ui.skin.font), not retail: the slot's name and the bundled face it stands for.
+/// `body` is egui's Proportional, `strong` titles and names (STRONG), `label` the bars' labels and the party's names
+/// (LABEL), `name` names out of the zone (NAME), `mono` logs (Monospace).
+pub const FONT_SLOTS: [(&str, &str); 5] = [
+    ("body", "FiraSans-Regular"),
+    ("strong", "FiraSans-SemiBold"),
+    ("label", "Inter-BoldItalic"),
+    ("name", "Inter-SemiBold"),
+    ("mono", "JetBrainsMono-Regular"),
+];
+
 /// The bundled fonts: Fira Sans for the interface (egui's Proportional), Fira Sans SemiBold for titles (STRONG), Inter
 /// Bold Italic for the bars' labels and the party's names (LABEL), Inter SemiBold for names out of the zone (NAME),
 /// JetBrains Mono for logs (Monospace); egui's fonts stay behind them for missing glyphs, then a system Japanese
 /// font (`CJK`).
 pub fn install_fonts(ctx: &Context) {
-    install_fonts_with(ctx, None);
+    install_fonts_with(ctx, &HashMap::new());
 }
 
-/// `install_fonts` with another body and title face (`modern-shot --font`, for comparing typefaces).
-pub fn install_fonts_with(ctx: &Context, body: Option<(Vec<u8>, Vec<u8>)>) {
+/// `install_fonts` with other faces in some slots (`FONT_SLOTS`): a skin's (ui.skin.font), or `modern-shot --font`'s
+/// for comparing typefaces. The bundled face of a replaced slot stays behind it for the glyphs the new one lacks.
+pub fn install_fonts_with(ctx: &Context, faces: &HashMap<String, Arc<Vec<u8>>>) {
     let mut defs = FontDefinitions::default();
     for (name, bytes) in FONTS {
         defs.font_data.insert(name.to_string(), Arc::new(FontData::from_static(bytes)));
     }
-    let (regular, strong) = match body {
-        Some((r, s)) => {
-            defs.font_data.insert("body-regular".into(), Arc::new(FontData::from_owned(r)));
-            defs.font_data.insert("body-strong".into(), Arc::new(FontData::from_owned(s)));
-            ("body-regular", "body-strong")
-        }
-        None => ("FiraSans-Regular", "FiraSans-SemiBold"),
-    };
     let mut fallbacks = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let cjk = cjk_font().map(|f| defs.font_data.insert("cjk".into(), f)).is_some();
     if cjk {
         fallbacks.push("cjk".into());
     }
-    let with =
-        |first: &str| -> Vec<String> { std::iter::once(first.to_string()).chain(fallbacks.iter().cloned()).collect() };
-    defs.families.insert(FontFamily::Proportional, with(regular));
+    // A slot's faces: the skin's first when it has one, then the bundled one.
+    let mut slot = |name: &str| -> Vec<String> {
+        let bundled = FONT_SLOTS.iter().find(|s| s.0 == name).map_or("FiraSans-Regular", |s| s.1);
+        let mut v = Vec::new();
+        if let Some(bytes) = faces.get(name) {
+            let key = format!("skin-{name}");
+            defs.font_data.insert(key.clone(), Arc::new(FontData::from_owned(bytes.to_vec())));
+            v.push(key);
+        }
+        v.push(bundled.to_string());
+        v
+    };
+    let (body, strong, label, name, mono) = (slot("body"), slot("strong"), slot("label"), slot("name"), slot("mono"));
+    let with = |first: Vec<String>| -> Vec<String> { first.into_iter().chain(fallbacks.iter().cloned()).collect() };
+    defs.families.insert(FontFamily::Proportional, with(body));
     defs.families.insert(FontFamily::Name(STRONG.into()), with(strong));
-    defs.families.insert(FontFamily::Name(NAME.into()), with("Inter-SemiBold"));
-    defs.families.insert(FontFamily::Name(LABEL.into()), with("Inter-BoldItalic"));
-    let mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    defs.families.insert(FontFamily::Name(NAME.into()), with(name));
+    defs.families.insert(FontFamily::Name(LABEL.into()), with(label));
+    let egui_mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     defs.families.insert(
         FontFamily::Monospace,
-        std::iter::once("JetBrainsMono-Regular".to_string())
-            .chain(mono)
-            .chain(cjk.then(|| "cjk".to_string()))
-            .collect(),
+        mono.into_iter().chain(egui_mono).chain(cjk.then(|| "cjk".to_string())).collect(),
     );
     ctx.set_fonts(defs);
 }

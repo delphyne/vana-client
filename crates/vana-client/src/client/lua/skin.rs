@@ -21,6 +21,34 @@ pub struct Frame {
     pub bottom: Option<[u8; 4]>,
 }
 
+/// A font file of a mod's: its key (with the file's hash) and bytes.
+#[derive(Clone)]
+pub struct Font {
+    pub key: String,
+    pub data: Arc<Vec<u8>>,
+}
+
+/// The largest font file a skin may give (a CJK face is some 20 MB).
+const FONT_MAX: usize = 32 << 20;
+
+/// A font from the mod's folder: a TrueType or OpenType file that parses.
+fn load_font(src: &super::vm::Source, mod_id: &str, path: &str) -> mlua::Result<Font> {
+    if super::vm::outside(path) {
+        return Err(mlua::Error::runtime(format!("{path:?}: outside the mod's folder")));
+    }
+    let bytes = src.read_bytes(path).map_err(|e| mlua::Error::runtime(format!("{path}: {e}")))?;
+    if bytes.len() > FONT_MAX {
+        return Err(mlua::Error::runtime(format!("{path}: larger than {} MB", FONT_MAX >> 20)));
+    }
+    if ab_glyph::FontRef::try_from_slice(&bytes).is_err() {
+        return Err(mlua::Error::runtime(format!("{path}: not a TrueType or OpenType font")));
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    Ok(Font { key: format!("{mod_id}/{path}#{:016x}", h.finish()), data: Arc::new(bytes) })
+}
+
 /// Every mod's changes by name, oldest first: (mod, change); the last is the one in use. `ver` moves on each change,
 /// for the UI to rebuild once.
 #[derive(Clone, Default)]
@@ -31,6 +59,8 @@ pub struct Skin {
     pub frames: BTreeMap<String, Vec<(String, Frame)>>,
     /// Sizes (ui.skin.metric), as the mod gave them: the UI keeps each in its range.
     pub metrics: BTreeMap<String, Vec<(String, f32)>>,
+    /// Faces by slot (ui.skin.font).
+    pub fonts: BTreeMap<String, Vec<(String, Font)>>,
 }
 
 impl Skin {
@@ -40,6 +70,7 @@ impl Skin {
         changed |= forget_map(&mut self.colours, m);
         changed |= forget_map(&mut self.frames, m);
         changed |= forget_map(&mut self.metrics, m);
+        changed |= forget_map(&mut self.fonts, m);
         if changed {
             self.ver += 1;
         }
@@ -198,6 +229,31 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             Ok(())
         })?,
     )?;
+    let (src, me) = (vm.src.clone(), vm.manifest.id.clone());
+    t.set(
+        "font",
+        lua.create_function(move |lua, (slot, path): (String, Value)| {
+            need(lua, "ui.native")?;
+            if !pack::fonts().any(|s| s == slot) {
+                return Err(unknown("font", &slot));
+            }
+            let font = match path {
+                Value::String(p) => Some(load_font(&src, &me, &p.to_string_lossy())?),
+                Value::Nil | Value::Boolean(false) => None,
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "a font is a .ttf or .otf path in the mod's folder, or false to give it back",
+                    ));
+                }
+            };
+            let f = info(lua);
+            let mut f = f.borrow_mut();
+            if put(&mut f.skin.fonts, slot, &me, font) {
+                f.skin.ver += 1;
+            }
+            Ok(())
+        })?,
+    )?;
     let me = vm.manifest.id.clone();
     t.set(
         "reset",
@@ -236,6 +292,7 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                 metrics.set(*name, s)?;
             }
             out.set("metrics", metrics)?;
+            out.set("fonts", pack::fonts().collect::<Vec<_>>())?;
             Ok(out)
         })?,
     )?;

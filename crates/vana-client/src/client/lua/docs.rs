@@ -536,15 +536,25 @@ pub const FUNCS: &[Func] = &[
     },
     Func {
         ns: "ui.skin",
+        name: "font",
+        doc: "Fills one of the modern UI's font slots with a TrueType or OpenType file from the mod's folder while the mod is loaded: body (most text), strong (titles and names), label (the bars' labels and the party's names), name (names out of the zone) and mono (logs). The bundled face stays behind it for the glyphs the file lacks. false gives the slot back. Needs ui.native.",
+        params: &[
+            ("slot", "string", "'body', 'strong', 'label', 'name' or 'mono'"),
+            ("path", "string|false", "a .ttf or .otf in the mod's folder"),
+        ],
+        ret: "",
+    },
+    Func {
+        ns: "ui.skin",
         name: "list",
-        doc: "What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}) and metrics (name -> {standard, min, max}).",
+        doc: "What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}) and fonts (the slots' names).",
         params: &[],
-        ret: "{sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>}",
+        ret: "{sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[]}",
     },
     Func {
         ns: "ui.skin",
         name: "reset",
-        doc: "Gives back every sprite, colour, frame and metric this mod changed.",
+        doc: "Gives back every sprite, colour, frame, metric and font this mod changed.",
         params: &[],
         ret: "",
     },

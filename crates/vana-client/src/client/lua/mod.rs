@@ -3491,6 +3491,10 @@ mod tests {
             r#"ui.skin.sprite("nope", false)"#,
             r#"ui.skin.colour("nope", false)"#,
             r#"ui.skin.metric("nope", 1)"#,
+            r#"ui.skin.font("nope", false)"#,
+            r#"ui.skin.font("body", "no-such-font.ttf")"#,
+            r#"ui.skin.font("body", "../outside.ttf")"#,
+            r#"ui.skin.font("body", "Cargo.toml")"#,
             r#"ui.skin.metric("text", 400)"#,
             r#"ui.skin.metric("text", "big")"#,
             r#"hud.rect("r", {anchor = "nope"})"#,
@@ -3522,8 +3526,12 @@ mod tests {
         run(&b, r#"ui.skin.metric("text", false)"#).unwrap();
         assert_eq!(text(), Some(14.0));
         assert_eq!(a.lua.load(r#"return ui.skin.list().metrics.text.standard"#).eval::<f32>().unwrap(), 16.0);
+        // A face is a font file of the mod's folder (here the crate's): a slot's newest is in use.
+        run(&a, r#"ui.skin.font("body", "assets/fonts/Inter-SemiBold.ttf")"#).unwrap();
+        assert!(host.info.borrow().skin.fonts["body"][0].1.key.starts_with("a/assets/fonts/Inter-SemiBold.ttf#"));
+        assert_eq!(a.lua.load(r#"return #ui.skin.list().fonts"#).eval::<usize>().unwrap(), 5);
         run(&a, r#"ui.skin.reset()"#).unwrap();
-        assert!(host.info.borrow().skin.metrics.is_empty());
+        assert!(host.info.borrow().skin.metrics.is_empty() && host.info.borrow().skin.fonts.is_empty());
         host.set_native_rects(vec![("party".into(), [1.0, 2.0, 3.0, 4.0])], Vec::new());
         assert_eq!(
             a.lua
