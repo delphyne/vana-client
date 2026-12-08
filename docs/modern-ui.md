@@ -561,6 +561,12 @@ Milestone 1:
   a setting the cursor is on the d-pad's left and right, and the narrow windows' back buttons the cancel button's
   (B). They stand in for the key help, which the narrow windows leave out. The letters are the default layout's;
   another layout set in the Controller window still shows them. `modern-shot --pad` draws them.
+- The main menu's categories in place (2026-12-08, command.rs `draw`, mod.rs `narrow`): on a screen under 700
+  points across a category (Social, Journal, Map, System) opens in the menu's own panel, its rows where the menu's
+  were under a row that goes back (the cancel button's badge on it while a controller is connected), with the
+  category for the panel's title. The keys are the same: Left or Escape goes back. On a wider screen the submenu
+  opens beside the menu as before. Not drawn by `modern-shot` (the menu needs a world), and not seen in a running
+  client yet.
 - The creator (2026-10-27, modern/lobby.rs creator_screen over client/creator.rs and client/mod.rs, which keep every
   step's rules and keys): one panel where the select list sits, the step's help line and "n/7"; the step's choices as
   rows (the race by its group 6 name, Face / Hair as the stats line's words, the size, job and nation rows'
