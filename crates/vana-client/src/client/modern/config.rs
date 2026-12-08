@@ -2839,6 +2839,9 @@ fn nav_list(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, width: f32
 }
 
 fn nav_rows(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, width: f32, click: &mut Option<Click>) {
+    // The cursor's row kept in view as it moves (a narrow screen's list scrolls; the keys wrap from its first row
+    // to its last).
+    let follow = m.moved("config nav", entry) && width > NAV_W;
     ui.vertical(|ui| {
         ui.set_width(width);
         let mut group = "";
@@ -2848,6 +2851,9 @@ fn nav_rows(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, width: f32
                 group = g;
             }
             let (r, resp) = ui.allocate_exact_size(vec2(width, m.theme.row(28.0)), Sense::click());
+            if follow && k == entry {
+                ui.scroll_to_rect(r, None);
+            }
             let face = match () {
                 _ if k == entry && !open => "controls/list_row_selected",
                 _ if k == entry || resp.hovered() => "controls/list_row_hover",
