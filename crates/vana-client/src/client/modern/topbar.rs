@@ -80,13 +80,7 @@ pub fn draw(m: &Modern, ctx: &Context, v: &TopView) {
         // In the compact layout the box is a plate of its own while the bar's frames are away (no menu up), as the
         // location line beside it is.
         if compact && v.alpha <= 0.0 {
-            p.rect(
-                r,
-                6.0,
-                m.bg(m.theme.color("charcoal")),
-                egui::Stroke::new(1.0, m.theme.color("bronze").gamma_multiply(0.8)),
-                egui::StrokeKind::Inside,
-            );
+            super::hud::plate(&p, m, r, m.theme.color("bronze").gamma_multiply(0.8), false);
         }
         if v.alpha > 0.0 && !compact {
             legend(&p, m, r, "Network", false);

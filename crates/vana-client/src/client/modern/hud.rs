@@ -846,11 +846,17 @@ const COMPACT_ROW: f32 = 40.0;
 /// The room round a slim panel's plates (the compact party list, the vitals strip).
 const SLIM: egui::Margin = egui::Margin { left: 2, right: 2, top: 2, bottom: 2 };
 
-/// A slim panel's ground: a rounded plate in the window's colour at the panels' opacity, `edge` round it, lighter
+/// A slim panel's ground: a rounded plate filled as the windows are (the frame's interior colour at the panels'
+/// opacity, so a skin's frame colours and their alpha are the plates' too), `edge` round it, a little lighter
 /// under the pointer.
-fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bool) {
-    let fill = if hovered { m.theme.color("surface") } else { m.theme.color("charcoal") };
-    p.rect(r, 6.0, m.bg(fill), egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+pub(super) fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bool) {
+    let ground = super::borders::fill(m, "window_normal");
+    let fill = if hovered {
+        ground.lerp_to_gamma(Color32::WHITE.gamma_multiply(ground.a() as f32 / 255.0), 0.08)
+    } else {
+        ground
+    };
+    p.rect(r, 6.0, fill, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
 }
 
 /// Ours (not retail): the party window's compact form (config `modern_party_compact`), for a small screen. A member
