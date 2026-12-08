@@ -1375,7 +1375,12 @@ fn where_compact(p: &mut Panels, v: &WhereView) {
     let height = m.top_row.get().map_or(36.0, |r| r.height());
     if let Some(net) = m.top_row.get() {
         let s = p.ctx.content_rect();
-        let at = [(s.max.x - net.min.x + 6.0) / s.width().max(1.0), (net.min.y - s.min.y) / s.height().max(1.0)];
+        // The plate stands in from the panel's own edge by the slim margin: the panel starts that much higher
+        // and ends that much further right, so the plate's top is the box's top (it stood two points low).
+        let at = [
+            (s.max.x - net.min.x + 6.0 - f32::from(SLIM.right)) / s.width().max(1.0),
+            (net.min.y - f32::from(SLIM.top) - s.min.y) / s.height().max(1.0),
+        ];
         TOP_ROW
             .store(u64::from(at[0].to_bits()) << 32 | u64::from(at[1].to_bits()), std::sync::atomic::Ordering::Relaxed);
     }
