@@ -641,7 +641,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     m.journal_seen.set((t as u8, cursor));
 
     // A narrow screen: the navigation gives way first, then the list.
-    let (nav_w, list_w) = super::squeeze(p.ctx, NAV_W, LIST_W, 18.0, (150.0, 320.0));
+    let (nav_w, list_w) = super::squeeze(p.m, p.ctx, NAV_W, LIST_W, 18.0, (150.0, 320.0));
     COLS.set((nav_w, list_w));
     p.panel(
         "window",

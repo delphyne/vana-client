@@ -433,7 +433,7 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     // Beside the compact party window the panel is its icons and no more: the frame's margins round them, which
     // show nothing, took the taps and drags meant for what stood under them (the user, on a phone, 2026-12-08).
     let margin = p.m.party_compact.get().then_some(SLIM);
-    let width = margin.unwrap_or(super::MARGIN).sum().x + (per - 1) as f32 * FX_STEP + FX;
+    let width = margin.unwrap_or(p.m.theme.margin()).sum().x + (per - 1) as f32 * FX_STEP + FX;
     // No frame: the icons alone (movable all the same).
     let show = super::Show { size: vec2(width, 0.0), frame: "none", margin, ..Default::default() };
     p.show("status", show, |ui, _| effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor, true));
@@ -635,7 +635,7 @@ pub fn party_panel(
     let strip = if rest.is_some() { REST_H } else { 0.0 };
     let cap = if exp.is_some() { EXP_CAP } else { 0.0 };
     let pets_h = pets.len() as f32 * (PET_ROW + 4.0);
-    let height = cap + super::MARGIN.sum().y + 37.0 + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
+    let height = cap + m.theme.margin().sum().y + 37.0 + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
     let mut clicked = None;
     let show = super::Show {
         title: Some(Title { icon: None, text: title, note: note.as_deref(), name: false }),
@@ -1285,7 +1285,7 @@ fn where_compact(p: &mut Panels, v: &WhereView) {
         .collect();
     let icon = if weather.is_some() { 20.0 + 8.0 } else { 0.0 };
     let width = widths.iter().sum::<f32>() + 8.0 * (parts.len() - 1) as f32 + icon;
-    p.panel("where", None, width + super::MARGIN.sum().x, |ui| {
+    p.panel("where", None, width + m.theme.margin().sum().x, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
         let painter = ui.painter();
         let mut x = r.min.x;

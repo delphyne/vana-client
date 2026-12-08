@@ -270,7 +270,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let mut click = None;
     let mut open = false;
     // A narrow screen: the list gives way first, then the page.
-    let (side_w, page_w) = super::squeeze(p.ctx, SIDE_W, PAGE_W, 18.0, (150.0, 300.0));
+    let (side_w, page_w) = super::squeeze(p.m, p.ctx, SIDE_W, PAGE_W, 18.0, (150.0, 300.0));
     p.panel(
         "window",
         Some(Title { icon: Some("icons/status"), text: "Status", note: None, name: false }),

@@ -633,11 +633,16 @@ function ui.skin.colour(name, colour) end
 ---@param frame {path: string?, top: table?, bottom: table?}|false 
 function ui.skin.frame(name, frame) end
 
---- What can be changed: sprites (name -> {w, h}, logical size), colours (names) and frames (name -> {size, corner}).
----@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>}
+--- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print) and pad (the room inside a window's frame, 1 the standard). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.
+---@param name string 'text', 'title', 'small' or 'pad'
+---@param value number|false 
+function ui.skin.metric(name, value) end
+
+--- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}) and metrics (name -> {standard, min, max}).
+---@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>}
 function ui.skin.list() end
 
---- Gives back every sprite, colour and frame this mod changed.
+--- Gives back every sprite, colour, frame and metric this mod changed.
 function ui.skin.reset() end
 
 --- A player-style look's parts drawn in place of the entity's while the mod is loaded: race (1..8), face, and the model ids of head, body, hands, legs, feet, main, sub, range (as game.entity().look gives them); parts left out stay the entity's. nil clears the mod's look for it; the newest mod's wins. game.entity() still gives the real look.
