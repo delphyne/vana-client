@@ -16091,6 +16091,8 @@ impl App {
         // iOS (not retail): a button to tap for Escape while a window or the chat line has the keys (src/ios/touch.rs).
         #[cfg(target_os = "ios")]
         {
+            // The column's buttons keep clear of the modern interface's edge tabs.
+            crate::ios::touch::avoid(self.modern.as_ref().map_or(Vec::new(), |m| m.tabs()));
             // With nothing of those open and the on-screen keyboard up, the button puts the keyboard away.
             let closes = matches!(&self.phase, Phase::World(w) if self.input.window_active() || text_field_open(w));
             if crate::ios::touch::escape_button(ctx, closes || crate::ios::keyboard::shown()) {

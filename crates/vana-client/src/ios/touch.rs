@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use winit::event::{DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
 
 thread_local! {
+    /// What the column's round buttons keep clear of this frame (`avoid`).
+    static AVOID: RefCell<Vec<egui::Rect>> = const { RefCell::new(Vec::new()) };
     /// The finger being followed: the first one down, until it lifts. Others are ignored.
     static FINGER: Cell<Option<u64>> = const { Cell::new(None) };
     /// Where the last touch began, as a fraction of the height it was told, and when.
@@ -113,7 +115,26 @@ pub fn round_button(
     let size = 44.0 * k;
     let screen = ctx.content_rect();
     let down = 12.0 * k + f32::from(slot) * 54.0 * k + super::keyboard::lift(ctx);
-    round_button_at(ctx, name, egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down), icon)
+    let mut at = egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down);
+    // Left of any tab it would cover (`avoid`), and of the next one there.
+    AVOID.with_borrow(|tabs| {
+        for _ in 0..3 {
+            let own = egui::Rect::from_min_size(at, egui::vec2(size, size));
+            match tabs.iter().find(|t| t.intersects(own)) {
+                Some(t) => at.x = t.min.x - size - 8.0 * k,
+                None => break,
+            }
+        }
+    });
+    round_button_at(ctx, name, at, icon)
+}
+
+/// The narrow panels on the screen this frame (the modern interface's edge tabs), told before the buttons are
+/// drawn. A column button over one stands left of it instead: the button is drawn over everything and takes the
+/// taps, so a tab under it could not be reached or dragged away (the user, on the device, 2026-12-08: "my XP
+/// panel is trapped under the menu button").
+pub fn avoid(tabs: Vec<egui::Rect>) {
+    AVOID.set(tabs);
 }
 
 /// A modern panel's place as egui last laid it out (`id`: client/modern/mod.rs `Panels::show`'s), for the buttons

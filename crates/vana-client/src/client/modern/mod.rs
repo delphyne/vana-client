@@ -285,6 +285,13 @@ impl Modern {
         }
     }
 
+    /// iOS (not retail): the narrow panels drawn last frame (an edge window's tab and the like, 64 points across at
+    /// most), which the round buttons keep clear of (src/ios/touch.rs `avoid`).
+    #[cfg(target_os = "ios")]
+    pub fn tabs(&self) -> Vec<Rect> {
+        self.rects.borrow().values().filter(|r| r.width() <= 64.0 && r.height() > 0.0).copied().collect()
+    }
+
     /// Whether a controller is connected (client/gamepad.rs).
     pub fn set_pad(&self, on: bool) {
         // iOS (not retail): the controllers are GameController's (client/gamepad_gc.rs).
