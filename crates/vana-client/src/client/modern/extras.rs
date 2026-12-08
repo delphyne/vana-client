@@ -634,6 +634,14 @@ fn edge_window_up(
         (false, Side::Top) => egui::Margin { left: 16, right: 16, top: 12, bottom: 18 },
         (false, Side::Bottom) => egui::Margin { left: 16, right: 16, top: 18, bottom: 12 },
     };
+    // A skin's padding (ui.skin.metric "pad") is an edge window's as it is every panel's.
+    let pad = |v: i8| (f32::from(v) * m.theme.pad).round() as i8;
+    let margin = egui::Margin {
+        left: pad(margin.left),
+        right: pad(margin.right),
+        top: pad(margin.top),
+        bottom: pad(margin.bottom),
+    };
     let mut moved: Option<EdgeDrag> = None;
     let mut sized: Option<Vec2> = None;
     let shown = egui::Area::new(id).order(egui::Order::Middle).fixed_pos(pos2(x, y)).constrain(false).show(ctx, |ui| {
