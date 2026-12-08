@@ -409,10 +409,11 @@ impl Modern {
         let (key, template) = (format!("{key} pt"), format!("{} @pt", w.name));
         #[cfg(not(target_os = "ios"))]
         let template = w.name.clone();
-        // The chat window's text was sized for that interface too (up to 32): no larger than 20 points here.
+        // The chat window's text was sized for that interface too (up to 32): no larger than the interface's own
+        // text here, 16 points.
         #[cfg(target_os = "ios")]
         {
-            cfg.modern_chat_font = cfg.modern_chat_font.min(20.0);
+            cfg.modern_chat_font = cfg.modern_chat_font.min(16.0);
         }
         let steady = match &self.display {
             Some((k, since)) if *k == key => since.elapsed().as_secs_f32() >= 2.0,

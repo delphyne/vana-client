@@ -285,19 +285,27 @@ fn corner_radius() -> f32 {
 /// The system's safe area with the screen's rounded corners added, for the modern interface (egui's
 /// `content_rect`, which every panel is placed in). The system's insets keep clear of the camera and the home
 /// bar; along an edge with neither they are 0, and a panel in that corner is cut by the glass (the user, on the
-/// iPhone Duo's inner screen, 2026-12-07: "this corner radius is very large on the duo"). A square-cornered panel
-/// is clear of a corner of radius r when it stands r(1 - 1/sqrt 2), about 0.3 r, in from both edges, so every
-/// edge's inset is that at least.
+/// iPhone Duo's inner screen, 2026-12-07: "this corner radius is very large on the duo").
+///
+/// Only the top and the bottom are drawn in. The sides stay the system's, so that what is pinned to a side's
+/// middle (the edge windows' tabs) stands on the glass's edge and not a finger's width in from it (the user,
+/// 2026-12-08: "pinned interface panels are inset"). The top and bottom are drawn in far enough that a panel
+/// `CORNER_SIDE` points in from a side, where the panels by a side stand, clears the corner's curve.
 pub fn clear_corners(mut insets: egui::SafeAreaInsets) -> egui::SafeAreaInsets {
     let c = corner_clearance(corner_radius());
     let m = &mut insets.0;
-    (m.left, m.right, m.top, m.bottom) = (m.left.max(c), m.right.max(c), m.top.max(c), m.bottom.max(c));
+    (m.top, m.bottom) = (m.top.max(c), m.bottom.max(c));
     insets
 }
 
-/// How far in from two edges a square corner must stand to clear a screen corner of `radius`.
+/// How far in from a side the panels by it stand.
+const CORNER_SIDE: f32 = 8.0;
+
+/// How far down from the top (or up from the bottom) a square corner `CORNER_SIDE` in from a side must stand to
+/// clear a screen corner of `radius`: the curve's height there.
 fn corner_clearance(radius: f32) -> f32 {
-    (radius * (1.0 - std::f32::consts::FRAC_1_SQRT_2)).ceil()
+    let dx = (radius - CORNER_SIDE).max(0.0);
+    (radius - (radius * radius - dx * dx).max(0.0).sqrt()).ceil()
 }
 
 /// Whether the screen is a phone's: its short side under 700 points (the iPhone Duo's inner screen is 669
