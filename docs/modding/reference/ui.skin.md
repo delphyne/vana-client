@@ -28,7 +28,8 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
 | [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, or the room inside a window. |
 | [`ui.skin.font(slot, path)`](#uiskinfont) | Fills a font slot with a font file from your mod's folder. |
-| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame, metric and font slot you can change. |
+| [`ui.skin.style(what, name)`](#uiskinstyle) | Picks how window borders or list rows are drawn. |
+| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame, metric, font slot and style you can change. |
 | [`ui.skin.reset()`](#uiskinreset) | Gives back everything your mod changed. |
 
 ## `ui.skin.sprite`
@@ -128,17 +129,24 @@ keys), `"window_inactive"`, `"window_alert"` (the locked-on target) and `"window
 over a vertical gradient. Give a new border, new colours for the gradient's top and bottom, or both; what you leave
 out stays the pack's.
 
-The border PNG is laid out as the pack's: a square that stands for the frame's `size` (`ui.skin.list().frames`), whose
-corners (`corner` logical pixels square) are drawn as they are, and whose middle strips between them are tiled along
-the edges. Leave its inside transparent: the gradient shows through it. Frames apply in the pack's border style
-(Settings > Interface); the other border styles draw their lines.
+The border PNG is a square that stands for the frame's `size`, whose corners (`corner` logical pixels square) are
+drawn as they are, and whose middle strips between them are tiled along the edges. Leave its inside transparent: the
+gradient shows through it, starting `inset` logical pixels in from the frame's edge. A border laid out as the pack's
+(`ui.skin.list().frames` gives its `size` and `corner`) needs no geometry; one drawn to another layout gives its own
+`size`, `corner` and `inset`, and the PNG may be any resolution (twice the logical size is the pack's).
+
+The border shows in the `pack` border style. In the line-drawn styles ([`ui.skin.style`](#uiskinstyle)) a window is
+a line round a fill, and the fill is the middle of this gradient.
+
+The retail windows that have no modern counterpart are drawn in `window_normal`'s frame: your border with its
+geometry in the `pack` style (stretched along the edges there, not tiled), the line and fill in the others.
 
 **Parameters**
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | yes | The frame's name. |
-| `frame` | `table` or `false` | yes | `{path, top, bottom}`; `false` gives the frame back. |
+| `frame` | `table` or `false` | yes | `{path, top, bottom, size, corner, inset}`; `false` gives the frame back. |
 
 **`frame` fields**
 
@@ -147,6 +155,9 @@ the edges. Leave its inside transparent: the gradient shows through it. Frames a
 | `path` | `string` | the pack's border | A PNG in your mod's folder. |
 | `top` | `{r, g, b, a}` | the pack's | The inside's colour at the top. |
 | `bottom` | `{r, g, b, a}` | the pack's | The inside's colour at the bottom. |
+| `size` | `number` | the pack's | The side of the square the border PNG stands for, in logical pixels. More than twice `corner`, 1024 at most. |
+| `corner` | `number` | the pack's | The side of the border's corners, 1 at least. |
+| `inset` | `number` | the pack's | How far in from the frame's edge the inside starts, 0 to `corner`. |
 
 The window opacity setting still applies over these colours.
 
@@ -154,7 +165,9 @@ The window opacity setting still applies over these colours.
 
 **Needs** the `ui.native` permission.
 
-**Errors** An unknown name: `no frame "..." (ui.skin.list() names them)`.
+**Errors**
+- An unknown name: `no frame "..." (ui.skin.list() names them)`.
+- A geometry that can't be drawn: `a frame's size is more than twice its corner (1 at least), and its inset 0 to the corner`.
 
 **Example**
 
@@ -180,6 +193,8 @@ large text can crowd a window.
 | `title` | 18 | 8 to 48 | Window titles and headings. |
 | `small` | 14.5 | 6 to 36 | Small print: buttons, notes, tooltips. |
 | `pad` | 1 | 0 to 3 | The room between a window's frame and its contents, as a share of the standard room. |
+| `radius` | 6 | 0 to 16 | The corner radius of the line-drawn window borders ([`ui.skin.style`](#uiskinstyle)). |
+| `line` | 1 | 0 to 4 | Their line's width. |
 
 These are sizes inside the interface: the player's Interface Size setting still scales everything.
 
@@ -206,6 +221,50 @@ ui.skin.metric("text", 14)
 ui.skin.metric("title", 15.5)
 ui.skin.metric("small", 12.5)
 ui.skin.metric("pad", 0.6)
+```
+
+## `ui.skin.style`
+
+```lua
+ui.skin.style(what, name)
+```
+
+Picks how the modern UI draws its window borders or its list rows. The first style of each draws the pack's art (or
+yours: `ui.skin.frame`, `ui.skin.sprite`); the others are drawn with lines and fills in the palette's colours, so a
+skin with no art of its own can still change the whole look.
+
+| `what` | Styles |
+| --- | --- |
+| `"borders"` | `pack` (the framed windows, the standard), `hairline` (a thin line, gently rounded), `gilt` (gold rules along the top and bottom), `corners` (a faint line with gold marks at the corners), `shadow` (no line: a soft shadow and a light top edge). |
+| `"rows"` | `framed` (the pack's row art), `hairline` (lines between rows, the cursor a band), `soft` (rounded rows), `gilt` (bare rows, the cursor between two gold rules; the standard), `bevel` (raised rows). |
+
+The line-drawn borders take their line from the `bronze`, `focus` and `hp` colours, their fill from the frame's
+colours ([`ui.skin.frame`](#uiskinframe)'s `top` and `bottom`), and their corner radius and line width from the
+`radius` and `line` [metrics](#uiskinmetric). The rows' grounds are the palette's `row_...` colours.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `what` | `string` | yes | `"borders"` or `"rows"`. |
+| `name` | `string` or `false` | yes | The style's name; `false` gives it back. |
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- Something other than borders or rows: `no style "..." (ui.skin.list() names them)`.
+- An unknown style: `rows are framed, hairline, soft, gilt, bevel, not "..."`.
+
+**Example**
+
+```lua
+-- Flat windows: a thin line round one colour.
+ui.skin.style("borders", "hairline")
+ui.skin.style("rows", "hairline")
+ui.skin.frame("window_normal", {top = {20, 33, 44, 224}, bottom = {20, 33, 44, 224}})
+ui.skin.metric("radius", 4)
 ```
 
 ## `ui.skin.font`
@@ -271,6 +330,7 @@ What can be changed.
 | `frames` | `table<string, {size, corner}>` | Every window frame by name, with its size and corner in logical pixels. |
 | `metrics` | `table<string, {standard, min, max}>` | Every metric by name, with its standard value and range. |
 | `fonts` | `string[]` | The font slots' names. |
+| `styles` | `table<string, string[]>` | The styles of `"borders"` and of `"rows"`. |
 
 **Example**
 
@@ -286,7 +346,7 @@ end
 ui.skin.reset()
 ```
 
-Gives back every sprite, colour, frame, metric and font your mod changed (other mods' changes stay). Unloading your mod does the
+Gives back every sprite, colour, frame, metric, font and style your mod changed (other mods' changes stay). Unloading your mod does the
 same.
 
 **Returns** nothing.

@@ -68,6 +68,10 @@ pub(in crate::client) mod pack {
     pub fn frames() -> &'static Vec<(String, f32, f32)> {
         super::theme::pack_frames()
     }
+    /// What a skin may restyle and each one's styles: the window borders and the list rows.
+    pub fn styles() -> &'static [(&'static str, [&'static str; 5])] {
+        &[("borders", super::borders::NAMES), ("rows", super::rows::NAMES)]
+    }
     /// The font slots a skin may fill.
     pub fn fonts() -> impl Iterator<Item = &'static str> {
         super::theme::FONT_SLOTS.iter().map(|s| s.0)
@@ -97,7 +101,7 @@ pub use padwin::{events as pad_events, takes_keys as pad_takes_keys};
 pub use status::key as status_key;
 pub use storage::key as storage_key;
 use theme::{Art, LABEL, NAME, STRONG};
-pub use theme::{Theme, frame_image, sprite_pixels};
+pub use theme::{FrameImage, Theme, frame_image, sprite_pixels};
 
 pub use crate::config::{ModernDock as Dock, ModernLayout as Layout, ModernPlace as Place};
 use std::collections::HashMap;
@@ -173,6 +177,8 @@ pub struct Modern {
     skin_ver: std::cell::Cell<u64>,
     /// The skin's font files in use, by slot (their keys): the fonts are laid out anew only when these change.
     skin_fonts: Vec<(String, String)>,
+    /// The retail windows' frame after a change of skin, until the game UI takes it (`take_retail_frame`).
+    retail_frame: std::cell::RefCell<Option<theme::FrameImage>>,
     scaled: std::cell::RefCell<std::collections::HashSet<String>>,
     /// Where the panels a mod hid would stand this frame (their last size), for mods that replace them, and each
     /// panel's size as last drawn.
@@ -253,6 +259,7 @@ impl Modern {
             styled: false,
             skin_ver: Default::default(),
             skin_fonts: Vec::new(),
+            retail_frame: Default::default(),
             scaled: Default::default(),
             ghosts: Default::default(),
             sizes: Default::default(),
@@ -301,17 +308,22 @@ impl Modern {
             .frames
             .iter()
             .filter_map(|(k, v)| {
-                v.last().map(|e| {
-                    (
-                        k.clone(),
-                        e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
-                        e.1.top.map(c),
-                        e.1.bottom.map(c),
-                    )
+                v.last().map(|e| theme::SkinFrame {
+                    name: k.clone(),
+                    border: e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
+                    top: e.1.top.map(c),
+                    bottom: e.1.bottom.map(c),
+                    size: e.1.size,
+                    corner: e.1.corner,
+                    inset: e.1.inset,
                 })
             })
             .collect();
         self.art.set_skin(ctx, &sprites, &frames);
+        // The styles a skin names, else the client's own.
+        let style = |what: &str| s.styles.get(what).and_then(|v| v.last()).map(|e| e.1.as_str());
+        self.border_style.set(style("borders").and_then(borders::Style::from_name).unwrap_or_default());
+        self.row_style.set(style("rows").and_then(rows::Style::from_name).unwrap_or_default());
         self.theme.set_metrics(&s.metrics.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect());
         let fonts: Vec<(String, String)> =
             s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.key.clone()))).collect();
@@ -320,8 +332,21 @@ impl Modern {
             theme::install_fonts_with(ctx, &faces);
             self.skin_fonts = fonts;
         }
+        // The retail windows drawn under Modern take the same frame: the line style's, else the skin's own border,
+        // else the pack's.
+        let normal = frames.iter().find(|f| f.name == "window_normal");
+        let pack = pack::frames().iter().find(|f| f.0 == "window_normal").map_or((80.0, 24.0), |f| (f.1, f.2));
+        *self.retail_frame.borrow_mut() = borders::retail(self).or_else(|| match normal {
+            Some(f) => theme::skin_frame_image(theme::frame_image("window_normal"), f, pack.0, pack.1),
+            None => theme::frame_image("window_normal"),
+        });
         // egui's widget colours and text sizes come from the theme.
         self.styled = false;
+    }
+
+    /// The frame the retail windows drawn under Modern are to take, once after each change of skin.
+    pub fn take_retail_frame(&self) -> Option<theme::FrameImage> {
+        self.retail_frame.borrow_mut().take()
     }
 
     /// One frame: egui's zoom for the window height, the panels. True when the config (the layout, the chat font) is
@@ -2054,13 +2079,19 @@ mod panel_tests {
         m.art.set_skin(
             &ctx,
             &[("gauges/hp_full".into(), ("test hp".into(), img))],
-            &[("window_normal".into(), None, Some(red), None)],
+            &[theme::SkinFrame {
+                name: "window_normal".into(),
+                top: Some(red),
+                corner: Some(12.0),
+                ..Default::default()
+            }],
         );
         let s = m.art.sprite("gauges/hp_full").unwrap();
         assert_ne!(s.tex, base.tex);
         assert_eq!((s.size, s.margins), (base.size, base.margins));
         assert_eq!(s.px, 64.0 / base.size.x);
         assert_eq!(m.art.frame("window_normal").unwrap().gradient[0], red);
+        assert_eq!(m.art.frame("window_normal").unwrap().corner, 12.0);
         m.art.set_skin(&ctx, &[], &[]);
         assert_eq!(m.art.sprite("gauges/hp_full").unwrap().tex, base.tex);
         m.theme.set_skin(HashMap::from([("gold".to_string(), red)]));

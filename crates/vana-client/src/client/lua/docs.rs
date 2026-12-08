@@ -523,15 +523,32 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.skin",
         name: "frame",
-        doc: "Changes a modern window frame (window_normal, window_focused, window_inactive, window_alert, window_tooltip): path, a PNG laid out as the pack's frame (a square of the frame's size, corners its corner inset, transparent inside; edges tile from the middle), and top / bottom, the interior's colours (any not given stay the pack's). false gives it back. Applies in the pack border style (Settings). Needs ui.native.",
-        params: &[("name", "string", ""), ("frame", "{path: string?, top: table?, bottom: table?}|false", "")],
+        doc: "Changes a modern window frame (window_normal, window_focused, window_inactive, window_alert, window_tooltip): path, a border PNG (a square, corners drawn as they are, transparent inside; edges tile from the middle); top / bottom, the interior's colours; and size, corner and inset, the border's own geometry in logical pixels when it is not laid out as the pack's (the square's side, its corners' side, how far in the interior starts). Any not given stay the pack's. false gives it back. The border shows in the pack border style; the line-drawn styles (ui.skin.style) fill with the colours. The retail windows drawn under Modern take window_normal's. Needs ui.native.",
+        params: &[
+            ("name", "string", ""),
+            (
+                "frame",
+                "{path: string?, top: table?, bottom: table?, size: number?, corner: number?, inset: number?}|false",
+                "",
+            ),
+        ],
         ret: "",
     },
     Func {
         ns: "ui.skin",
         name: "metric",
-        doc: "Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print) and pad (the room inside a window's frame, 1 the standard). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.",
-        params: &[("name", "string", "'text', 'title', 'small' or 'pad'"), ("value", "number|false", "")],
+        doc: "Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), and radius and line (the line-drawn borders' corner radius and line width). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.",
+        params: &[
+            ("name", "string", "'text', 'title', 'small', 'pad', 'radius' or 'line'"),
+            ("value", "number|false", ""),
+        ],
+        ret: "",
+    },
+    Func {
+        ns: "ui.skin",
+        name: "style",
+        doc: "Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) or its list rows ('rows': framed, hairline, soft, gilt, bevel) while the mod is loaded. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.",
+        params: &[("what", "string", "'borders' or 'rows'"), ("name", "string|false", "a style's name")],
         ret: "",
     },
     Func {
@@ -547,14 +564,14 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.skin",
         name: "list",
-        doc: "What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}) and fonts (the slots' names).",
+        doc: "What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}), fonts (the slots' names) and styles (what -> the styles' names).",
         params: &[],
-        ret: "{sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[]}",
+        ret: "{sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[], styles: table<string, string[]>}",
     },
     Func {
         ns: "ui.skin",
         name: "reset",
-        doc: "Gives back every sprite, colour, frame, metric and font this mod changed.",
+        doc: "Gives back every sprite, colour, frame, metric, font and style this mod changed.",
         params: &[],
         ret: "",
     },

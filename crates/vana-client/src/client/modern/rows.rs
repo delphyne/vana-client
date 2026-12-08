@@ -37,6 +37,9 @@ impl Style {
     }
 }
 
+/// The styles' names, for mods (ui.skin.style).
+pub const NAMES: [&str; 5] = ["framed", "hairline", "soft", "gilt", "bevel"];
+
 /// A row's state: the cursor's (or its open category), hovered, disabled.
 #[derive(Clone, Copy, Default)]
 pub struct State {
