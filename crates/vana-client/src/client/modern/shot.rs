@@ -810,6 +810,9 @@ fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
 /// The shot's options: the chat's font size; another body and title face (regular, strong), which also puts a list
 /// panel in place of the frames.
 pub struct Opts {
+    /// A mod's folder: its look (ui.skin) drawn in place of the pack's, with `skin_set` for its settings.
+    pub skin: Option<std::path::PathBuf>,
+    pub skin_set: Vec<(String, serde_json::Value)>,
     pub chat_font: f32,
     pub font: Option<(std::path::PathBuf, std::path::PathBuf)>,
     pub list: bool,
@@ -861,8 +864,12 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     let mut warm = ctx.run_ui(egui::RawInput { max_texture_side: side, ..Default::default() }, |_| {});
     let mut deltas: Vec<_> = warm.textures_delta.set.drain().collect();
     warm.textures_delta.clear();
-    let m = Modern::new(&ctx);
+    let mut m = Modern::new(&ctx);
     m.set_opacity(opts.opacity);
+    if let Some(dir) = &opts.skin {
+        let skin = super::super::lua::skin_alone(dir, &opts.skin_set).map_err(anyhow::Error::msg)?;
+        m.apply_skin(&ctx, &skin);
+    }
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);
     }
