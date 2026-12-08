@@ -58,8 +58,9 @@ fn accent(m: &Modern, frame: &str) -> Color32 {
     }
 }
 
-/// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect.
-fn fill(m: &Modern, frame: &str) -> Color32 {
+/// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect and for the
+/// compact layout's plates (hud.rs), which are filled as the windows are.
+pub(super) fn fill(m: &Modern, frame: &str) -> Color32 {
     m.bg(ground(m, frame))
 }
 
