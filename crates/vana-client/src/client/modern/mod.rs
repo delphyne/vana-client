@@ -1401,9 +1401,13 @@ impl<'a> Panels<'a> {
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };
         // iOS (not retail): a panel standing in one of the screen's rounded corners is moved out of it
-        // (src/ios/window.rs); the edges between the corners are any panel's to stand on.
+        // (src/ios/window.rs); the edges between the corners are any panel's to stand on. Only a panel at the
+        // place the client gave it: one the player has put somewhere stays there, a corner included (the user,
+        // 2026-12-08: "if the user does it on purposes, you should probably allow it").
         #[cfg(target_os = "ios")]
-        let pos = {
+        let pos = if self.layout.get(id).is_some() {
+            pos
+        } else {
             let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
             pos + crate::ios::window::out_of_corners(Rect::from_min_size(pos, vec2(w, h)), ctx.viewport_rect())
         };
