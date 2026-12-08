@@ -777,6 +777,7 @@ fn as_panel(
     let mut toggle = false;
     let held = Held { side, panel: true, tab: tabbed };
     let show = super::Show { size: vec2(width, 0.0), resizable: resize, ..Default::default() };
+    let room_margin = p.m.theme.room_margin().sum().y;
     p.show(key, show, |ui, room| {
         if !fixed {
             toggle = add(ui, held, false, !folded);
@@ -784,7 +785,7 @@ fn as_panel(
         }
         // The height set, less what stands above (the group's tabs).
         let used = ui.cursor().min.y - ui.max_rect().min.y;
-        let h = (room.y - super::ROOM_MARGIN.sum().y - used).max(MIN_H / 2.0);
+        let h = (room.y - room_margin - used).max(MIN_H / 2.0);
         let layout = egui::Layout::top_down(egui::Align::Min);
         ui.allocate_ui_with_layout(vec2(ui.available_width(), h), layout, |ui| {
             ui.set_min_height(h);

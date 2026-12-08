@@ -95,8 +95,8 @@ pub(super) fn draw(p: &mut Panels, v: &TopView) {
 /// One box `width` wide, H tall: its frame faded by `alpha`, `paint` given the frame's rect.
 fn boxed(p: &mut Panels, id: &str, width: f32, alpha: f32, paint: impl FnOnce(&Ui, Rect)) -> Option<Rect> {
     let show = super::Show { size: vec2(width, 0.0), alpha, inert: true, ..Default::default() };
+    let mg = p.m.theme.margin();
     p.show(id, show, |ui, room| {
-        let mg = super::MARGIN;
         let (r, _) = ui.allocate_exact_size(vec2(room.x - mg.sum().x, H - mg.sum().y), Sense::hover());
         let frame = Rect::from_min_max(
             r.min - vec2(mg.left as f32, mg.top as f32),

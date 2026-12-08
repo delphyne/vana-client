@@ -69,7 +69,9 @@ a bundled face (`FiraSans-Regular`, `FiraSans-SemiBold`, `Inter-SemiBold`, `Inte
 
 ### `[sizes]`
 
-Text sizes in points: `ui` (body), `title`, `small`.
+Text sizes in points: `ui` (body), `title`, `small` (6 .. 64). `pad`: the room between a window's frame and its
+contents, as a share of the standard room (0 .. 3, 1 the standard). A mod's `ui.skin.metric` sets the same four over
+the theme's.
 
 ### `[style]`
 

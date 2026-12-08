@@ -26,7 +26,8 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 | [`ui.skin.sprite(name, path)`](#uiskinsprite) | Replaces a sprite with a PNG from your mod's folder. |
 | [`ui.skin.colour(name, colour)`](#uiskincolour) | Sets a palette colour. |
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
-| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour and frame you can change. |
+| [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, or the room inside a window. |
+| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame and metric you can change. |
 | [`ui.skin.reset()`](#uiskinreset) | Gives back everything your mod changed. |
 
 ## `ui.skin.sprite`
@@ -141,6 +142,54 @@ ui.skin.frame("window_normal", {path = "frames/plain.png", top = {30, 30, 36, 24
 ui.skin.frame("window_focused", {path = "frames/plain_lit.png"})
 ```
 
+## `ui.skin.metric`
+
+```lua
+ui.skin.metric(name, value)
+```
+
+Sets one of the modern UI's sizes over the theme's (its `[sizes]`, see [Modern UI themes](../../modern-ui-themes.md)):
+the theme picked in Settings keeps its look, and your mod sets how large it is drawn. Every panel reads them, so the
+whole interface changes at once: smaller text and less room inside the windows make a compact interface, larger ones
+a roomy one. A panel's contents follow the text
+(a row is as tall as its text needs, a column as wide), but widths written for the standard sizes stay, so very
+large text can crowd a window.
+
+| Name | Standard | Range | What it sizes |
+| --- | --- | --- | --- |
+| `ui` | 16 | 6 to 64 | Body text, in points. |
+| `title` | 18 | 6 to 64 | Window titles and headings. |
+| `small` | 14.5 | 6 to 64 | Small print: buttons, notes, tooltips. |
+| `pad` | 1 | 0 to 3 | The room between a window's frame and its contents, as a share of the standard room. |
+
+The standard value is Bronze's; a theme may set its own. These are sizes inside the interface: the player's Interface
+Size setting still scales everything. The sizes stay when the player picks another theme.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The metric's name. |
+| `value` | `number` or `false` | yes | The size; `false` gives back the theme's. |
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- An unknown name: `no metric "..." (ui.skin.list() names them)`.
+- A value outside the range: `metric "ui" is 6 to 64, not 400`.
+
+**Example**
+
+```lua
+-- A compact interface.
+ui.skin.metric("ui", 14)
+ui.skin.metric("title", 15.5)
+ui.skin.metric("small", 12.5)
+ui.skin.metric("pad", 0.6)
+```
+
 ## `ui.skin.list`
 
 ```lua
@@ -156,6 +205,7 @@ What can be changed.
 | `sprites` | `table<string, {w, h}>` | Every sprite by name, with its size in logical pixels. |
 | `colours` | `string[]` | The palette's colour names. |
 | `frames` | `table<string, {size, corner}>` | Every window frame by name, with its size and corner in logical pixels. |
+| `metrics` | `table<string, {standard, min, max}>` | Every metric by name, with its standard value and range. |
 
 **Example**
 
@@ -171,7 +221,7 @@ end
 ui.skin.reset()
 ```
 
-Gives back every sprite, colour and frame your mod changed (other mods' changes stay). Unloading your mod does the
+Gives back every sprite, colour, frame and metric your mod changed (other mods' changes stay). Unloading your mod does the
 same.
 
 **Returns** nothing.
