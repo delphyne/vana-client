@@ -821,6 +821,9 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     let mut v = view(w);
     v.unread = unread(m, w, *p.battle_in_all);
     draw(p, &v, shown, rule.line_open);
+    if p.m.open_log.take() {
+        w.full_log = Some(super::super::logwin::FullLog::open(w.ui_wh.1));
+    }
     chatsel::apply(m, w);
 }
 
@@ -1053,6 +1056,10 @@ fn full(p: &mut Panels, w: &mut World) {
                 icons(&painter, m, line, &galley, at);
             }
             chatsel::log_mouse(m, &resp, &drawn);
+            // In the touch sizes a finger's drag scrolls the log, a row a row of travel (the wheel's rows, below).
+            if m.theme.touch() && resp.dragged() {
+                m.wheel.set(m.wheel.get() + resp.drag_delta().y / row);
+            }
             // The oldest line reached below the top: scrolled past it by this many rows.
             if tab != 0 && y >= lines.max.y + fl.scroll as f32 * row - 0.5 {
                 empty_tab(&painter, m, tab, pos2(area.min.x, lines.max.y - row), size);
@@ -1292,6 +1299,15 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
                 icons(&painter, m, line, &galley, at);
             }
             chatsel::log_mouse(m, &resp, &drawn);
+            // In the touch sizes a finger dragged down over the lines, two rows' travel, asks for the full log
+            // (`panel` opens it): this window shows the newest lines only, and the full log is what scrolls.
+            if m.theme.touch()
+                && resp.dragged()
+                && let (Some(from), Some(at)) = (ui.input(|i| i.pointer.press_origin()), resp.interact_pointer_pos())
+                && at.y - from.y > 2.0 * row
+            {
+                m.open_log.set(true);
+            }
             if newest.is_none() && tab != 0 {
                 empty_tab(&painter, m, tab, pos2(area.min.x, base - row), size);
             }
