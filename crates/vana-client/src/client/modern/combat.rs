@@ -171,7 +171,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                         &s,
                         pos2(r.min.x + 20.0, r.center().y - 12.0),
                         24.0,
-                        if off { Color32::from_gray(110) } else { Color32::WHITE },
+                        if off { m.theme.color("dim") } else { Color32::WHITE },
                     ));
                 }
                 painter.text(

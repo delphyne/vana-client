@@ -319,7 +319,7 @@ fn effects_grid(
                 ui.painter().rect_stroke(
                     at.expand(1.0),
                     4.0,
-                    egui::Stroke::new(2.0, Color32::from_rgb(0xff, 0x6a, 0x2a)),
+                    egui::Stroke::new(2.0, m.theme.color("status_cursor")),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -493,7 +493,7 @@ fn exp_bar(p: &Panels, id: &str, r: Rect, e: &ExpView) {
     painter.add(paint::faded(paint::nine_slice(&empty, bar, k, Color32::WHITE), a));
     let f = if e.next > 0 { (e.now as f32 / e.next as f32).clamp(0.0, 1.0) } else { 0.0 };
     if f > 0.0 {
-        let tint = if e.capped { Color32::from_rgb(120, 170, 255) } else { Color32::WHITE };
+        let tint = if e.capped { m.theme.color("capped") } else { Color32::WHITE };
         let clip = Rect::from_min_max(bar.min, pos2(bar.min.x + bar.width() * f, bar.max.y));
         painter
             .with_clip_rect(clip.intersect(painter.clip_rect()))
@@ -585,7 +585,7 @@ pub fn party_panel(
             // The hand at the row's left, reaching over the frame (retail's anc2s over the log's edge): the pack's arrow
             // turned to point at the row.
             if let Some(tint) = row.hand {
-                let (name, colour) = super::pointer_look(tint);
+                let (name, colour) = super::pointer_look(m, tint);
                 if let Some(s) = m.art.sprite(name) {
                     let a = Rect::from_min_size(pos2(r.min.x - 40.0, r.center().y - 14.0), vec2(28.0, 28.0));
                     ui.ctx().layer_painter(painter.layer_id()).add(paint::turned(&s, a, 1, colour));
@@ -906,7 +906,7 @@ pub(super) fn other_rows(ui: &mut egui::Ui, m: &Modern, rows: &[OtherRow]) -> Op
 /// "Locked" in red between two red pointers on its bottom border.
 fn locked(p: &Painter, m: &Modern, r: Rect) {
     let red = m.theme.color("hp");
-    let edge = Stroke::new(1.0, Color32::from_black_alpha(200));
+    let edge = Stroke::new(1.0, m.theme.color("outline"));
     let tri = |tip: Pos2, base: f32, half: f32, fill: Color32, stroke: Stroke| {
         p.add(egui::Shape::convex_polygon(vec![tip, pos2(base, tip.y - half), pos2(base, tip.y + half)], fill, stroke));
     };

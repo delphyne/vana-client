@@ -61,7 +61,7 @@ fn list(ui: &mut Ui, m: &super::Modern, gu: &GameUi, info: &ItemCache, v: &Look,
             if r.id != 0
                 && let Some(t) = m.item_icon(&ctx, info, r.id)
             {
-                let dim = if r.tint == crate::inventory::TINT_DIM { Color32::from_gray(110) } else { Color32::WHITE };
+                let dim = if r.tint == crate::inventory::TINT_DIM { m.theme.color("dim") } else { Color32::WHITE };
                 ui.painter().image(
                     t,
                     Rect::from_min_size(pos2(rect.min.x + 10.0, rect.center().y - ICON / 2.0), vec2(ICON, ICON)),

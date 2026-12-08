@@ -72,8 +72,28 @@ ui.skin.colour(name, colour)
 ```
 
 Sets one of the modern UI's palette colours. Text, titles, bars' numbers, cursors and the kit's widgets take their
-colours from the palette: `"text"` (most text), `"muted"` (quiet text), `"gold"` (titles), `"focus"` (the keyboard
-cursor's colour), `"hp"`, `"mp"`, `"tp"` and the rest that `ui.skin.list().colours` names.
+colours from the palette, and so do the tints, highlights and shadows the panels draw themselves;
+`ui.skin.list().colours` names them all.
+
+The palette's names, by what draws with them:
+
+| Names | What they colour |
+| --- | --- |
+| `text`, `muted`, `gold`, `focus`, `bronze`, `surface`, `charcoal` | Text, quiet text, titles and marks, the cursor, the frames' lines, and the two grounds panels and controls are filled with. |
+| `hp`, `mp`, `tp` | The bars' labels and the numbers that take a bar's colour. |
+| `dim`, `unfocused` | The tint of an icon or row that can't be used, and of a cursor's row while the keys are elsewhere. |
+| `outline` | The dark line round knobs, map dots and the lock's bar. |
+| `frame_inner`, `frame_highlight`, `frame_edge`, `frame_shadow`, `pin_shadow` | The line-drawn window borders' highlights and shadows, and a pinned chat line's shadow. |
+| `row_hover`, `row_soft`, `row_soft_hover`, `row_soft_off`, `row_bevel_top`, `row_bevel_bottom`, `row_bevel_hover_top`, `row_bevel_hover_bottom`, `row_bevel_off_top`, `row_bevel_off_bottom`, `row_bevel_light`, `row_bevel_dark` | The grounds of the line-drawn row styles. |
+| `tab_ink`, `phrase` | A chat tab's unread count, and an auto-translate phrase in the chat line. |
+| `status_cursor`, `capped` | The cursor's box on a status icon, and the experience bar when capped. |
+| `pointer_idle`, `pointer_far` | The pointer over a list while the keys are elsewhere, and on a target out of range. |
+| `link_good`, `link_fair` | The network meter's good and fair levels (poor is `hp`). |
+| `map_me`, `list_player`, `list_npc`, `list_monster` | Your arrow on the maps, and the nearby list's kinds. |
+| `timer_long`, `timer_mid`, `timer_short`, `timer_out` | A timer's bar by the time left: 30 seconds or more, 20, 10, less. |
+| `flat_hp`, `flat_mp`, `flat_tp`, `flat_cast`, `flat_experience`, `flat_recast` | A mod's `hud.bar` of a kind the pack has no gauge for. |
+
+A colour may carry an alpha; the highlights and shadows are mostly alpha over white or black.
 
 **Parameters**
 

@@ -14,15 +14,15 @@ fn rgba(c: [u8; 4]) -> Color32 {
 }
 
 /// A bar's colour by kind where the pack has no gauge (as the game UI's HUD bars).
-fn flat(kind: &str) -> Color32 {
-    match kind {
-        "mp" => Color32::from_rgb(200, 120, 70),
-        "tp" => Color32::from_rgb(80, 160, 220),
-        "cast" => Color32::from_rgb(90, 210, 210),
-        "experience" => Color32::from_rgb(200, 110, 210),
-        "recast" => Color32::from_rgb(160, 160, 160),
-        _ => Color32::from_rgb(90, 200, 90),
-    }
+fn flat(m: &Modern, kind: &str) -> Color32 {
+    m.theme.color(match kind {
+        "mp" => "flat_mp",
+        "tp" => "flat_tp",
+        "cast" => "flat_cast",
+        "experience" => "flat_experience",
+        "recast" => "flat_recast",
+        _ => "flat_hp",
+    })
 }
 
 pub(super) fn draw(
@@ -165,7 +165,7 @@ fn element(
                             r.min + vec2(1.0, 1.0) / ppp,
                             vec2((r.width() - 2.0 / ppp).max(0.0) * value, (r.height() - 2.0 / ppp).max(0.0)),
                         );
-                        painter.rect_filled(fill, CornerRadius::same(2), colour.map_or_else(|| flat(kind), rgba));
+                        painter.rect_filled(fill, CornerRadius::same(2), colour.map_or_else(|| flat(m, kind), rgba));
                     }
                 }
             }
@@ -243,7 +243,7 @@ fn element(
             if *me && img.marker {
                 let facing = w.net.me.lock().map_or(0.0, |m| super::super::event::rad_of(m.dir));
                 let p = r.center() + vec2((w.pos.x * s - mx) * z, (-w.pos.z * s - my) * z);
-                super::extras::arrow_in(&clipped, p, facing, 11.0, super::extras::ME);
+                super::extras::arrow_in(&clipped, p, facing, 11.0, super::extras::me(m));
             }
             r
         }

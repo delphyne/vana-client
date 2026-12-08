@@ -78,11 +78,8 @@ impl Theme {
             log::error!("modern UI theme.json: {e}");
             ThemeFile::default()
         });
-        let mut colors: HashMap<String, Color32> =
+        let colors: HashMap<String, Color32> =
             f.palette.iter().filter_map(|(k, v)| Some((k.clone(), hex(v)?))).collect();
-        // The pack's previews: parchment white text, a slate grey for the quiet parts.
-        colors.entry("text".into()).or_insert(Color32::from_rgb(0xe6, 0xe1, 0xd6));
-        colors.entry("muted".into()).or_insert(Color32::from_rgb(0x8f, 0x9d, 0xa6));
         Self { colors, skin: Default::default(), ui: 16.0, title: 18.0, small: 14.5 }
     }
 
@@ -413,10 +410,8 @@ pub fn pack_colours() -> &'static Vec<String> {
     static C: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     C.get_or_init(|| {
         let f: ThemeFile = serde_json::from_str(THEME).unwrap_or_default();
-        let mut names: Vec<String> =
-            f.palette.keys().cloned().chain(["text".to_string(), "muted".to_string()]).collect();
+        let mut names: Vec<String> = f.palette.keys().cloned().collect();
         names.sort();
-        names.dedup();
         names
     })
 }
@@ -540,6 +535,25 @@ mod tests {
         for f in FRAMES.iter().map(|f| format!("frames/{f}")).chain([FRAME_MASK.to_string()]) {
             assert!(m.items.iter().any(|it| it.id == f && it.nine_slice == Some([24.0; 4])), "{f}");
         }
+    }
+
+    /// Every colour the interface asks for by name is in the palette: a name that is not draws magenta, and a mod
+    /// could not set it.
+    #[test]
+    fn every_named_colour_is_in_the_palette() {
+        let t = Theme::load();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/client/modern");
+        let mut seen = 0;
+        for f in std::fs::read_dir(dir).unwrap() {
+            let path = f.unwrap().path();
+            let src = std::fs::read_to_string(&path).unwrap();
+            for part in src.split(".color(\"").skip(1) {
+                let Some(name) = part.split('"').next() else { continue };
+                assert!(t.colors.contains_key(name), "{}: no palette colour {name:?}", path.display());
+                seen += 1;
+            }
+        }
+        assert!(seen > 500, "{seen} named colours found");
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.

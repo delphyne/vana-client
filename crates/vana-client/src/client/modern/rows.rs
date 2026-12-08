@@ -89,7 +89,7 @@ fn back(p: &Painter, m: &Modern, r: Rect, s: State, style: Style) {
                     gold,
                 );
             } else if s.hover {
-                p.rect_filled(r, 0.0, Color32::from_white_alpha(14));
+                p.rect_filled(r, 0.0, m.theme.color("row_hover"));
             }
             p.line_segment(
                 [pos2(r.min.x + 10.0, r.max.y + 1.0), pos2(r.max.x - 10.0, r.max.y + 1.0)],
@@ -99,10 +99,10 @@ fn back(p: &Painter, m: &Modern, r: Rect, s: State, style: Style) {
         Style::Soft => {
             let r = r.shrink2(vec2(2.0, 1.0));
             let (fill, edge) = match () {
-                _ if s.off => (Color32::from_black_alpha(40), bronze.gamma_multiply(0.12)),
+                _ if s.off => (m.theme.color("row_soft_off"), bronze.gamma_multiply(0.12)),
                 _ if s.on => (focus.gamma_multiply(0.5), gold.gamma_multiply(0.75)),
-                _ if s.hover => (Color32::from_white_alpha(18), bronze.gamma_multiply(0.7)),
-                _ => (Color32::from_black_alpha(64), bronze.gamma_multiply(0.25)),
+                _ if s.hover => (m.theme.color("row_soft_hover"), bronze.gamma_multiply(0.7)),
+                _ => (m.theme.color("row_soft"), bronze.gamma_multiply(0.25)),
             };
             p.rect(r, 6.0, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         }
@@ -137,14 +137,14 @@ fn back(p: &Painter, m: &Modern, r: Rect, s: State, style: Style) {
         Style::Bevel => {
             let (top, bottom) = match () {
                 _ if s.on => (focus.gamma_multiply(0.8), focus.gamma_multiply(0.35)),
-                _ if s.hover => (Color32::from_rgb(0x34, 0x3e, 0x4a), Color32::from_rgb(0x1a, 0x20, 0x27)),
-                _ if s.off => (Color32::from_rgb(0x1d, 0x22, 0x28), Color32::from_rgb(0x14, 0x17, 0x1b)),
-                _ => (Color32::from_rgb(0x2a, 0x32, 0x3c), Color32::from_rgb(0x14, 0x18, 0x1e)),
+                _ if s.hover => (m.theme.color("row_bevel_hover_top"), m.theme.color("row_bevel_hover_bottom")),
+                _ if s.off => (m.theme.color("row_bevel_off_top"), m.theme.color("row_bevel_off_bottom")),
+                _ => (m.theme.color("row_bevel_top"), m.theme.color("row_bevel_bottom")),
             };
             let r = r.shrink2(vec2(1.0, 0.0));
             p.add(gradient(r, top, bottom, false));
-            p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, Color32::from_white_alpha(22)));
-            p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, Color32::from_black_alpha(110)));
+            p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, m.theme.color("row_bevel_light")));
+            p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, m.theme.color("row_bevel_dark")));
             if s.on {
                 p.rect_stroke(
                     r.expand(1.0),
@@ -258,7 +258,7 @@ pub fn menu_row(
             &sp,
             pos2(r.min.x + 20.0, r.center().y - 11.0),
             22.0,
-            if off { Color32::from_gray(110) } else { Color32::WHITE },
+            if off { m.theme.color("dim") } else { Color32::WHITE },
         ));
     }
     p.text(

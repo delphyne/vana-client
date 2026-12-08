@@ -540,7 +540,7 @@ fn slider(ui: &mut Ui, m: &Modern, n: usize, at: usize, shown: &str) -> Option<u
         m.theme.color("bronze"),
     );
     let knob = if resp.hovered() || resp.dragged() { m.theme.color("text") } else { m.theme.color("gold") };
-    p.circle(pos2(r.min.x + r.width() * f, r.center().y), 7.5, knob, Stroke::new(1.0, Color32::from_black_alpha(200)));
+    p.circle(pos2(r.min.x + r.width() * f, r.center().y), 7.5, knob, Stroke::new(1.0, m.theme.color("outline")));
     p.galley(pos2(r.max.x + 12.0, r.center().y - value.size().y / 2.0), value, Color32::WHITE);
     if (resp.clicked() || resp.dragged())
         && let Some(x) = resp.interact_pointer_pos()

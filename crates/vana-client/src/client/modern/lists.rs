@@ -48,7 +48,7 @@ fn row(
     };
     let p = ui.painter();
     super::rows::face(p, m, r, sprite, Color32::WHITE);
-    let tint = if off { Color32::from_gray(110) } else { Color32::WHITE };
+    let tint = if off { m.theme.color("dim") } else { Color32::WHITE };
     let at = pos2(r.min.x + 10.0, r.center().y - 11.0);
     if let Some((t, uv)) = icon {
         p.image(t, Rect::from_min_size(at, vec2(22.0, 22.0)), uv, tint);

@@ -516,7 +516,7 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.skin",
         name: "colour",
-        doc: "Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.",
+        doc: "Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp, the rows', frames' and timers' ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.",
         params: &[("name", "string", ""), ("colour", "{r, g, b, a}|false", "")],
         ret: "",
     },

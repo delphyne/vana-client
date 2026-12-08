@@ -108,7 +108,7 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body.shrink(1.0),
                 round,
-                Stroke::new(1.0, Color32::from_white_alpha(12)),
+                Stroke::new(1.0, m.theme.color("frame_inner")),
                 StrokeKind::Inside,
             )));
             v.push(Shape::Rect(RectShape::stroke(
@@ -142,18 +142,18 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
         }
         Style::Shadow => {
             let shadow =
-                egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(150) };
+                egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: m.theme.color("frame_shadow") };
             v.push(Shape::Rect(shadow.as_shape(body, round)));
             v.push(Shape::Rect(RectShape::filled(body, round, fill(m, frame))));
             let edge = if frame == "window_normal" || frame == "window_tooltip" {
-                Color32::from_black_alpha(120)
+                m.theme.color("frame_edge")
             } else {
                 line(m, frame)
             };
             v.push(Shape::Rect(RectShape::stroke(body, round, Stroke::new(1.0, edge), StrokeKind::Inside)));
             v.push(Shape::line_segment(
                 [pos2(body.min.x + 6.0, body.min.y + 1.0), pos2(body.max.x - 6.0, body.min.y + 1.0)],
-                Stroke::new(1.0, Color32::from_white_alpha(26)),
+                Stroke::new(1.0, m.theme.color("frame_highlight")),
             ));
         }
     }

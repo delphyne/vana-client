@@ -176,7 +176,7 @@ pub(super) fn list(
                 super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
                 let t = tints.get(k).copied().unwrap_or(TINT_WHITE);
                 if let Some(tex) = m.item_icon(ctx, info, s.id) {
-                    let dim = if t == TINT_DIM { Color32::from_gray(110) } else { Color32::WHITE };
+                    let dim = if t == TINT_DIM { m.theme.color("dim") } else { Color32::WHITE };
                     ui.painter().image(
                         tex,
                         Rect::from_min_size(pos2(r.min.x + 10.0, r.center().y - ICON / 2.0), vec2(ICON, ICON)),
@@ -479,7 +479,7 @@ fn synthesis(p: &mut Panels, w: &mut World, gu: &GameUi, info: &ItemCache) {
                                 &s,
                                 er.min,
                                 20.0,
-                                if x.history && !x.found { Color32::from_gray(110) } else { Color32::WHITE },
+                                if x.history && !x.found { m.theme.color("dim") } else { Color32::WHITE },
                             ));
                         }
                     });

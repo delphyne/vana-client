@@ -623,7 +623,7 @@ function ui.native.set_config(id, value) end
 ---@param path string|false a PNG in the mod's folder
 function ui.skin.sprite(name, path) end
 
---- Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.
+--- Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp, the rows', frames' and timers' ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.
 ---@param name string 
 ---@param colour {r, g, b, a}|false 
 function ui.skin.colour(name, colour) end
