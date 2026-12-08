@@ -1274,7 +1274,14 @@ impl<'a> Panels<'a> {
         let (m, ctx) = (self.m, self.ctx);
         let screen = ctx.content_rect();
         let mut place = self.place(id);
-        let room = if o.resizable { self.room(id, o.size) } else { o.size };
+        // A resizable panel is never wider than the screen: a width saved on a larger one (or at another size of
+        // the interface) would put its right edge, and its grip, where nothing reaches them.
+        let room = if o.resizable {
+            let r = self.room(id, o.size);
+            vec2(r.x.min(screen.width()), r.y)
+        } else {
+            o.size
+        };
         let h = o.height.or_else(|| m.rects.borrow().get(id).map(|r| r.height())).unwrap_or(0.0);
         // A mod's top left (window pixels, negative from the right or bottom edge) makes it a panel at a fixed point:
         // the player's drag no longer moves it, and its place stays saved.
