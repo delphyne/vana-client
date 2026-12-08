@@ -28,7 +28,7 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
 | [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, or the room inside a window. |
 | [`ui.skin.font(slot, path)`](#uiskinfont) | Fills a font slot with a font file from your mod's folder. |
-| [`ui.skin.style(what, name)`](#uiskinstyle) | Picks how window borders or list rows are drawn. |
+| [`ui.skin.style(what, name)`](#uiskinstyle) | Picks how window borders, list rows or tabs are drawn. |
 | [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame, metric, font slot and style you can change. |
 | [`ui.skin.reset()`](#uiskinreset) | Gives back everything your mod changed. |
 
@@ -255,7 +255,7 @@ ui.skin.metric("pad", 0.6)
 ui.skin.style(what, name)
 ```
 
-Picks how the modern UI draws its window borders or its list rows. The first style of each draws the pack's art (or
+Picks how the modern UI draws its window borders, its list rows or its tabs. The first style of each draws the pack's art (or
 yours: `ui.skin.frame`, `ui.skin.sprite`); the others are drawn with lines and fills in the palette's colours, so a
 skin with no art of its own can still change the whole look.
 
@@ -263,6 +263,7 @@ skin with no art of its own can still change the whole look.
 | --- | --- |
 | `"borders"` | `pack` (the framed windows, the standard), `hairline` (a thin line, gently rounded), `gilt` (gold rules along the top and bottom), `corners` (a faint line with gold marks at the corners), `shadow` (no line: a soft shadow and a light top edge). |
 | `"rows"` | `framed` (the pack's row art), `hairline` (lines between rows, the cursor a band), `soft` (rounded rows), `gilt` (bare rows, the cursor between two gold rules; the standard), `bevel` (raised rows). |
+| `"tabs"` | `raised` (each tab a box with rounded top corners, the open one taller; the standard), `underline` (the labels alone on the baseline, a gold rule under the open one). |
 
 The line-drawn borders take their line from the `bronze`, `focus` and `hp` colours, their fill from the frame's
 colours ([`ui.skin.frame`](#uiskinframe)'s `top` and `bottom`), and their corner radius and line width from the
@@ -272,7 +273,7 @@ colours ([`ui.skin.frame`](#uiskinframe)'s `top` and `bottom`), and their corner
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `what` | `string` | yes | `"borders"` or `"rows"`. |
+| `what` | `string` | yes | `"borders"`, `"rows"` or `"tabs"`. |
 | `name` | `string` or `false` | yes | The style's name; `false` gives it back. |
 
 **Returns** nothing.
@@ -280,7 +281,7 @@ colours ([`ui.skin.frame`](#uiskinframe)'s `top` and `bottom`), and their corner
 **Needs** the `ui.native` permission.
 
 **Errors**
-- Something other than borders or rows: `no style "..." (ui.skin.list() names them)`.
+- Something other than borders, rows or tabs: `no style "..." (ui.skin.list() names them)`.
 - An unknown style: `rows are framed, hairline, soft, gilt, bevel, not "..."`.
 
 **Example**
@@ -356,7 +357,7 @@ What can be changed.
 | `frames` | `table<string, {size, corner}>` | Every window frame by name, with its size and corner in logical pixels. |
 | `metrics` | `table<string, {standard, min, max}>` | Every metric by name, with its standard value and range. |
 | `fonts` | `string[]` | The font slots' names. |
-| `styles` | `table<string, string[]>` | The styles of `"borders"` and of `"rows"`. |
+| `styles` | `table<string, string[]>` | The styles of `"borders"`, of `"rows"` and of `"tabs"`. |
 
 **Example**
 

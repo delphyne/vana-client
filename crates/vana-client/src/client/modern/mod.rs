@@ -68,9 +68,9 @@ pub(in crate::client) mod pack {
     pub fn frames() -> &'static Vec<(String, f32, f32)> {
         super::theme::pack_frames()
     }
-    /// What a skin may restyle and each one's styles: the window borders and the list rows.
-    pub fn styles() -> &'static [(&'static str, [&'static str; 5])] {
-        &[("borders", super::borders::NAMES), ("rows", super::rows::NAMES)]
+    /// What a skin may restyle and each one's styles: the window borders, the list rows and the tabs.
+    pub fn styles() -> &'static [(&'static str, &'static [&'static str])] {
+        &[("borders", &super::borders::NAMES), ("rows", &super::rows::NAMES), ("tabs", &super::tabs::NAMES)]
     }
     /// The font slots a skin may fill.
     pub fn fonts() -> impl Iterator<Item = &'static str> {
@@ -134,6 +134,7 @@ pub struct Modern {
     /// How menu rows look (rows.rs), and window borders (borders.rs).
     row_style: std::cell::Cell<rows::Style>,
     border_style: std::cell::Cell<borders::Style>,
+    tab_style: std::cell::Cell<tabs::Style>,
     /// Textures made from game files and mods (icons, maps, mod images), with when each was last drawn (egui's
     /// time): one unseen for IMAGE_KEEP seconds goes (Modern::texture).
     images: std::cell::RefCell<std::collections::HashMap<String, (Option<egui::TextureHandle>, f64)>>,
@@ -249,6 +250,7 @@ impl Modern {
             pad: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
+            tab_style: Default::default(),
             images: Default::default(),
             images_pruned: Default::default(),
             log_found: Default::default(),
@@ -362,6 +364,7 @@ impl Modern {
         let style = |what: &str| s.styles.get(what).and_then(|v| v.last()).map(|e| e.1.as_str());
         self.border_style.set(style("borders").and_then(borders::Style::from_name).unwrap_or_default());
         self.row_style.set(style("rows").and_then(rows::Style::from_name).unwrap_or_default());
+        self.tab_style.set(style("tabs").and_then(tabs::Style::from_name).unwrap_or_default());
         self.theme.set_metrics(&s.metrics.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect());
         let fonts: Vec<(String, String)> =
             s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.key.clone()))).collect();

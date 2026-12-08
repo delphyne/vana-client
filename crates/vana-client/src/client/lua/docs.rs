@@ -554,8 +554,8 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.skin",
         name: "style",
-        doc: "Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) or its list rows ('rows': framed, hairline, soft, gilt, bevel) while the mod is loaded. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.",
-        params: &[("what", "string", "'borders' or 'rows'"), ("name", "string|false", "a style's name")],
+        doc: "Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) its list rows ('rows': framed, hairline, soft, gilt, bevel) or its tabs ('tabs': raised, underline) while the mod is loaded. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.",
+        params: &[("what", "string", "'borders', 'rows' or 'tabs'"), ("name", "string|false", "a style's name")],
         ret: "",
     },
     Func {
