@@ -131,11 +131,15 @@ pub fn round_button_at(
 ) -> bool {
     let k = points(ctx);
     let size = 44.0 * k;
+    // It takes a tap a little way off its circle too, 12 points to either side and 5 above and below (the column's
+    // buttons are 10 apart): a tap meant for the close button fell just beside it, on the Mods window's search
+    // field under it (the user, on the device, 2026-12-08).
+    let slop = egui::vec2(12.0 * k, 5.0 * k);
     egui::Area::new(egui::Id::unique(("ios round button", name)))
         .order(egui::Order::Foreground)
-        .fixed_pos(at)
+        .fixed_pos(at - slop)
         .show(ctx, |ui| {
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size) + slop * 2.0, egui::Sense::click());
             let p = ui.painter();
             let fill = if resp.is_pointer_button_down_on() { 150 } else { 110 };
             p.circle_filled(rect.center(), size / 2.0, egui::Color32::from_black_alpha(fill));
