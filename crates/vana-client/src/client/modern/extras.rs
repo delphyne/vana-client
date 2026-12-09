@@ -583,7 +583,7 @@ fn edge_window_up(
             ui.painter()
                 .with_clip_rect(Rect::from_min_max(pos2(screen.min.x, rr.min.y), screen.max))
                 .add(edge_frame_shape(rr, side, !float, m, false, 7));
-            feedback(ui, m, rr, &resp, 7);
+            feedback(ui, m, rr, &resp, edge_radius(m, 7));
             let c = if resp.hovered() { m.theme.color("text") } else { m.theme.color("gold") };
             if across {
                 // Across the top or the bottom: the word as it reads, the chevrons toward the screen at its end.
@@ -609,7 +609,7 @@ fn edge_window_up(
         });
         p.this.insert(key.to_string(), rect);
         if let Some(d) = drag {
-            edge_drag(p, key, rect, 7, d);
+            edge_drag(p, key, rect, edge_radius(m, 7), d);
         }
         return toggle;
     }
@@ -676,7 +676,7 @@ fn edge_window_up(
         if moved.is_some_and(|d| !d.stopped) {
             ui.painter().rect_stroke(
                 r.expand(1.0),
-                16,
+                edge_radius(m, 16),
                 Stroke::new(2.5, m.theme.color("gold")),
                 egui::StrokeKind::Outside,
             );
@@ -692,20 +692,24 @@ fn edge_window_up(
         (place.w, place.h) = if s == Vec2::ZERO {
             (0.0, 0.0)
         } else {
-            (s.x.clamp(MIN_W, screen.width() * 0.95), s.y.clamp(MIN_H, (screen.height() - 8.0).max(MIN_H)))
+            // Pulled up to the least height, it is as tall as its contents again: a window shorter than that
+            // when it was first sized (a tracker's two lines) could otherwise never be made its own height again
+            // but by the grip's double click, which a finger has not got.
+            let h = if s.y <= MIN_H { 0.0 } else { s.y.min((screen.height() - 8.0).max(MIN_H)) };
+            (s.x.clamp(MIN_W, screen.width() * 0.95), h)
         };
         p.layout.insert(key.to_string(), place);
         m.arranging.set(true);
         *p.changed = true;
     } else if let Some(d) = moved {
-        edge_drag(p, key, shown.inner, 16, d);
+        edge_drag(p, key, shown.inner, edge_radius(m, 16), d);
     }
     toggle
 }
 
 /// The smallest an edge window is sized to.
 const MIN_W: f32 = 180.0;
-const MIN_H: f32 = 90.0;
+const MIN_H: f32 = 44.0;
 
 /// The size grip on the corner away from the edge (the bottom one, the top one on the bottom edge): three short
 /// diagonals. Dragged, the size it is pulled to; double-clicked, Vec2::ZERO (its size again).
@@ -916,6 +920,12 @@ fn chevron_v(p: &egui::Painter, c: Pos2, up: bool, col: Color32) {
     p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
 }
 
+/// An edge window's corner radius: its own (`radius`) in the pack's border style, and in a line-drawn one the
+/// theme's (a skin's to set) where that is tighter, for its frame and for the outline drawn while it is dragged.
+fn edge_radius(m: &super::Modern, radius: u8) -> u8 {
+    if m.border_style.get() == super::borders::Style::Pack { radius } else { radius.min(m.theme.radius.round() as u8) }
+}
+
 /// The edge window's frame over `r`: no border on the held side (it runs past the screen's edge), the other corners
 /// rounded, a bronze line with a thin gold one inside it, and on the inner side a small diamond when `jewel`.
 pub(super) fn edge_frame_shape(
@@ -941,9 +951,8 @@ pub(super) fn edge_frame_shape(
         (true, Side::Bottom) => egui::CornerRadius { nw: k, ne: k, sw: 0, se: 0 },
     };
     // The other border styles draw theirs (borders.rs), without the jewel, and with the corners every line-drawn
-    // window has (the theme's radius, a skin's to set) where that is tighter than the edge window's own.
-    let lined = radius.min(m.theme.radius.round() as u8);
-    if let Some(s) = super::borders::edge(m, ext, round(lined)) {
+    // window has (`edge_radius`).
+    if let Some(s) = super::borders::edge(m, ext, round(edge_radius(m, radius))) {
         return s;
     }
     let mut v = vec![
