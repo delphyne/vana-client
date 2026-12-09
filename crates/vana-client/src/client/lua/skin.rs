@@ -39,8 +39,10 @@ pub const GAME_KEY: &str = "game art ";
 
 /// A `w` x `h` cut of a frame piece's first cell from its top left, one texture pixel a pixel: the cell's texture
 /// area, repeated where the cell is larger than its texture (the edge pieces are 80 long over a texture of 32), with
-/// the cell's colour and alpha over it (0x80 = 1.0), as UiBatch::cell_quad draws it at a neutral tint. A piece whose
-/// cell alpha is 0 is not drawn by the game either (style 1's left edge and three of its corners).
+/// the cell's colour and alpha over it (0x80 = 1.0), as UiBatch::cell_quad draws it at a neutral tint. A cell has a
+/// colour for each of its corners and the quad blends between them, so the colour here is the four's blend at the
+/// pixel's centre: most styles' lines fade this way (style 1's corner pieces have alpha at one corner only, and its
+/// side edges go from none to a little across their five pixels).
 fn piece(file: &crate::dat::ui::UiFile, lib: &str, k: usize, w: usize, h: usize) -> Option<Vec<u8>> {
     let c = file.lib(lib)?.sprites.get(k)?.cells.first()?;
     let img = file.images.get(&c.texture)?;
@@ -48,10 +50,17 @@ fn piece(file: &crate::dat::ui::UiFile, lib: &str, k: usize, w: usize, h: usize)
     if iw == 0 || ih == 0 {
         return None;
     }
-    let tint = c.colors[0].map(|v| v as f32 / 128.0);
+    // Corners in the cell's order: top left, top right, bottom left, bottom right.
+    let k = c.colors.map(|corner| corner.map(|v| v as f32 / 128.0));
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
+        let fy = (y as f32 + 0.5) / h as f32;
         for x in 0..w {
+            let fx = (x as f32 + 0.5) / w as f32;
+            let tint: [f32; 4] = std::array::from_fn(|i| {
+                let (top, bottom) = (k[0][i] + (k[1][i] - k[0][i]) * fx, k[2][i] + (k[3][i] - k[2][i]) * fx);
+                top + (bottom - top) * fy
+            });
             let (mut u, mut v) = (x % (c.size[0] as usize).max(1), y % (c.size[1] as usize).max(1));
             if c.flip & 1 != 0 {
                 u = c.size[0] as usize - 1 - u;
@@ -557,6 +566,9 @@ mod tests {
             (24, 24, 128),
         ];
         let sprites = sizes.iter().map(|&(w, h, a)| Sprite { cells: vec![cell(w, h, a)] }).collect();
+        let mut sprites: Vec<Sprite> = sprites;
+        // The top right corner as style 1 has it: alpha at its top left corner alone, fading to the others.
+        sprites[3].cells[0].colors = [[128, 128, 64, 128], [128, 128, 64, 0], [128, 128, 64, 0], [128, 128, 64, 0]];
         file.libs.push(SpriteLib { name: "menu    win00".into(), textures: vec!["t".into()], sprites });
         let (side, px, top, bottom) = compose_frame(&file).unwrap();
         assert_eq!((side, px.len()), (72, 72 * 72 * 4));
@@ -566,6 +578,10 @@ mod tests {
         // A piece the game does not draw (its cell's alpha is 0) is clear; so is the inside.
         assert_eq!((at(2, 36)[3], at(36, 36)[3], at(36, 6)[3]), (0, 0, 0));
         assert_eq!(at(71, 71), [255, 255, 127, 255]);
+        // A cell's four corner colours blend across it: the faded corner is there by its top left and gone by the
+        // others.
+        assert!(at(49, 0)[3] > 200 && at(60, 11)[3] > 20 && at(60, 11)[3] < 120, "{:?} {:?}", at(49, 0), at(60, 11));
+        assert!(at(71, 0)[3] < 12 && at(48, 23)[3] < 12 && at(71, 23)[3] < 2);
         // The background's first column is the red one at half alpha.
         assert_eq!((top, bottom), ([255, 0, 0, 127], [255, 0, 0, 127]));
         file.libs[0].sprites.truncate(5);
