@@ -441,12 +441,12 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     let look = p.look();
     // Beside the compact party window the icons share the top row with the location line and the network box: as
     // many to a row as fit from the panel's left to the location line (the user, 2026-12-07: "move the buffs up
-    // into this space. if the buffs overflow, they occupy a second row"), four at least.
+    // into this space. if the buffs overflow, they occupy a second row"), two at least.
     let room = p.m.top_row.get().and_then(|net| {
         let rects = p.m.rects.borrow();
         let left = rects.get("status").map_or(p.ctx.content_rect().min.x + 16.0, |r| r.min.x);
         let right = rects.get("where").map_or(net.min.x, |r| r.min.x.min(net.min.x));
-        (right > left).then(|| (((right - left - 8.0 - FX) / FX_STEP).floor() as usize + 1).clamp(4, FX_ROW))
+        (right > left).then(|| (((right - left - 8.0 - FX) / FX_STEP).floor() as usize + 1).clamp(2, FX_ROW))
     });
     let row = room.unwrap_or(FX_ROW);
     let per = v.effects.len().min(row);
@@ -1368,10 +1368,25 @@ fn where_compact(p: &mut Panels, v: &WhereView) {
         (time.as_str(), body, m.theme.color("text")),
         (v.day.1.as_str(), small, m.theme.color("muted")),
     ];
+    // The time's and the position's room is the widest each gets, so the plate keeps its width as the minute and
+    // the grid square change: the status icons count their row from its left edge, and a plate that grew and
+    // shrank a point with the clock's digits moved one of them in and out of the row (the user, on a phone,
+    // 2026-12-08). The position's is a two-digit square's, the time's four of the widest digit and the colon.
+    // The day's name and the weather's icon change a few times an hour at most and keep their own widths.
+    let measure = |t: &str, f: &FontId| {
+        p.ctx.fonts_mut(|fonts| fonts.layout_no_wrap(t.to_string(), f.clone(), Color32::WHITE).size().x)
+    };
+    let widest = |f: &FontId| ('0'..='9').map(|c| measure(&c.to_string(), f)).fold(0.0, f32::max);
     let widths: Vec<f32> = parts
         .iter()
-        .map(|(t, f, _)| {
-            p.ctx.fonts_mut(|fonts| fonts.layout_no_wrap(t.to_string(), f.clone(), Color32::WHITE).size().x)
+        .enumerate()
+        .map(|(k, (t, f, _))| {
+            let own = measure(t, f);
+            match k {
+                1 if !t.is_empty() => own.max(measure("(W-", f) + 2.0 * widest(f) + measure(")", f)),
+                2 => own.max(4.0 * widest(f) + measure(":", f)),
+                _ => own,
+            }
         })
         .collect();
     let icon = if weather.is_some() { 20.0 + 8.0 } else { 0.0 };
