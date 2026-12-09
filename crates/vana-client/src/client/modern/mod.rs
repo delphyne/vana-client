@@ -121,6 +121,9 @@ pub struct Modern {
     lobby_text: std::cell::Cell<f32>,
     /// The windows' background opacity (config `modern_opacity`).
     opacity: std::cell::Cell<f32>,
+    /// The classic interface's pixel in egui points (its layout is stretched to the window): the size a frame of the
+    /// game's own art is drawn at (borders::frame_scale). 1 until the client says.
+    pub(in crate::client) texel: std::cell::Cell<f32>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
     dragging: std::cell::RefCell<Option<String>>,
     /// How menu rows look (rows.rs), and window borders (borders.rs).
@@ -230,6 +233,7 @@ impl Modern {
             dragging: Default::default(),
             lobby_text: Default::default(),
             opacity: std::cell::Cell::new(0.85),
+            texel: std::cell::Cell::new(1.0),
             row_style: Default::default(),
             border_style: Default::default(),
             tab_style: Default::default(),
@@ -313,6 +317,11 @@ impl Modern {
                 v.last().map(|e| theme::SkinFrame {
                     name: k.clone(),
                     border: e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
+                    ground: e
+                        .1
+                        .ground
+                        .as_ref()
+                        .map(|g| ((g.tile.key.clone(), g.tile.img.clone()), c(g.top), c(g.bottom))),
                     top: e.1.top.map(c),
                     bottom: e.1.bottom.map(c),
                     size: e.1.size,

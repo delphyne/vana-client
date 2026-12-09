@@ -193,6 +193,13 @@ pub struct Sprite {
 /// gradient (top to bottom), its logical size, corner insets and the interior's inset.
 pub struct Frame {
     pub border: TextureHandle,
+    /// The border is the game's own art (a skin's game window style): it and its ground are drawn a texture pixel to
+    /// the classic interface's pixel (Modern::texel), the size the game draws them, where the pack's and a mod's own
+    /// border are drawn to the modern interface's logical pixel.
+    pub game: bool,
+    /// A texture tiled over the interior in place of the gradient (a skin's game window style), a texture pixel a
+    /// logical pixel, under a colour that goes from the first at the top to the second at the bottom.
+    pub ground: Option<(TextureHandle, Vec2, Color32, Color32)>,
     pub gradient: Vec<Color32>,
     pub size: f32,
     pub corner: f32,
@@ -207,6 +214,8 @@ pub type SkinImage = (String, Arc<(u32, u32, Vec<u8>)>);
 pub struct SkinFrame {
     pub name: String,
     pub border: Option<SkinImage>,
+    /// A tile for the interior and the colours over it at the top and bottom (theme::Frame's `ground`).
+    pub ground: Option<(SkinImage, Color32, Color32)>,
     pub top: Option<Color32>,
     pub bottom: Option<Color32>,
     pub size: Option<f32>,
@@ -456,7 +465,15 @@ impl Art {
                 let corner = it.nine_slice.map_or(24.0, |n| n[0]);
                 frames.insert(
                     name.to_string(),
-                    std::rc::Rc::new(Frame { border, gradient, size: it.size[0], corner, inset: top as f32 / px }),
+                    std::rc::Rc::new(Frame {
+                        border,
+                        game: false,
+                        ground: None,
+                        gradient,
+                        size: it.size[0],
+                        corner,
+                        inset: top as f32 / px,
+                    }),
                 );
             }
         }
@@ -518,8 +535,9 @@ impl Art {
             );
         }
         let mut f = HashMap::new();
-        for SkinFrame { name, border, top, bottom, size, corner, inset } in frames {
+        for SkinFrame { name, border, ground, top, bottom, size, corner, inset } in frames {
             let Some(base) = self.frames.get(name) else { continue };
+            let game = border.as_ref().is_some_and(|(key, _)| key.starts_with(game_key));
             let border = match border {
                 Some((key, img)) => load(key, img),
                 None => base.border.clone(),
@@ -535,6 +553,10 @@ impl Art {
                 name.clone(),
                 std::rc::Rc::new(Frame {
                     border,
+                    game,
+                    ground: ground
+                        .as_ref()
+                        .map(|((key, img), a, b)| (load(key, img), vec2(img.0 as f32, img.1 as f32), *a, *b)),
                     gradient,
                     size: size.unwrap_or(base.size),
                     corner: corner.unwrap_or(base.corner),

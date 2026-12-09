@@ -13,12 +13,24 @@ pub struct Image {
     pub img: Arc<(u32, u32, Vec<u8>)>,
 }
 
+/// A game window style's background for a frame's inside: its texture as one tile, repeated over the inside a texture
+/// pixel a logical pixel, under the colours the style draws it with at the top and at the bottom (white leaves the
+/// texture as it is).
+#[derive(Clone)]
+pub struct Ground {
+    pub tile: Image,
+    pub top: [u8; 4],
+    pub bottom: [u8; 4],
+}
+
 /// A window frame: a new border (transparent inside), the interior's top and bottom colours, and the border's own
 /// geometry in logical pixels where it is not laid out as the pack's: the square's side, its corners' side and how far
 /// in the interior starts.
 #[derive(Clone, Default)]
 pub struct Frame {
     pub border: Option<Image>,
+    /// A game window style's own background, drawn in place of the colours where the panels are painted.
+    pub ground: Option<Ground>,
     pub top: Option<[u8; 4]>,
     pub bottom: Option<[u8; 4]>,
     pub size: Option<f32>,
@@ -112,6 +124,39 @@ pub fn compose_frame(file: &crate::dat::ui::UiFile) -> Option<(u32, Vec<u8>, [u8
     Some((SIDE as u32, out, mean(0..4), mean(BACK - 4..BACK)))
 }
 
+/// A retail window style's background (piece 0) for a frame's inside: the cell's texture area as one tile, and the
+/// colours of its top and bottom corners (0x80 = 1.0, here out of 255; the left and right corners' mean). The game
+/// repeats the texture over the whole window under the one blend of the corner colours (UiBatch::push_cell_rect and
+/// cell_quad). The game also draws most styles' backgrounds see-through, by the corner colours' alpha; that is left
+/// out here (the tile and its colours are opaque), so the Panel Opacity setting alone says how see-through a window
+/// is, as it does for every other frame.
+pub fn compose_ground(file: &crate::dat::ui::UiFile) -> Option<(u32, u32, Vec<u8>, [u8; 4], [u8; 4])> {
+    let c = file.libs.first()?.sprites.first()?.cells.first()?;
+    let img = file.images.get(&c.texture)?;
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    let (w, h) = (c.size[0] as usize, c.size[1] as usize);
+    if iw == 0 || ih == 0 || w == 0 || h == 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let u = if c.flip & 1 != 0 { w - 1 - x } else { x };
+            let v = if c.flip & 2 != 0 { h - 1 - y } else { y };
+            let at = (((c.uv[1] as usize + v) % ih) * iw + (c.uv[0] as usize + u) % iw) * 4;
+            out.extend_from_slice(&img.rgba[at..at + 3]);
+            out.push(255);
+        }
+    }
+    let colour = |a: usize, b: usize| -> [u8; 4] {
+        std::array::from_fn(|i| {
+            let mean = (c.colors[a][i] as u32 + c.colors[b][i] as u32) / 2;
+            if i == 3 { 255 } else { (mean * 255 / 128).min(255) as u8 }
+        })
+    };
+    Some((w as u32, h as u32, out, colour(0, 1), colour(2, 3)))
+}
+
 /// A sprite of the game's menus by library and index, from the art given (`GameArt`) or the game UI lent to the mod.
 /// `tint` multiplies its red, green and blue (1 leaves a channel as it is): the game draws one piece of art in
 /// several colours this way (its HP, MP and TP bars are one sprite).
@@ -132,16 +177,28 @@ fn game_sprite(lua: &Lua, lib: &str, index: usize, tint: Option<[f32; 3]>) -> ml
     Ok(Image { key: format!("{GAME_KEY}{lib}#{index} x {t:?}"), img: Arc::new((w, h, rgba)) })
 }
 
-/// Window style `style` (1 to 8; None: the one the player has chosen) as a frame: its border and its background's
-/// top and bottom colours.
-fn game_frame(lua: &Lua, style: Option<usize>) -> mlua::Result<(Image, [u8; 4], [u8; 4])> {
+/// Window style `style` (1 to 8; None: the one the player has chosen) as a frame: its border, its background's top
+/// and bottom colours, and the background itself as a tile.
+fn game_frame(lua: &Lua, style: Option<usize>) -> mlua::Result<(Image, [u8; 4], [u8; 4], Ground)> {
+    let both = |f: &crate::dat::ui::UiFile| Some((compose_frame(f)?, compose_ground(f)?));
     let made = match lua.app_data_ref::<std::rc::Rc<GameArt>>() {
-        Some(a) => a.styles.get(style.unwrap_or(1) - 1).and_then(compose_frame),
-        None => super::api::gu(lua)?.style_file(style.map(|s| s - 1)).and_then(compose_frame),
+        Some(a) => a.styles.get(style.unwrap_or(1) - 1).and_then(both),
+        None => super::api::gu(lua)?.style_file(style.map(|s| s - 1)).and_then(both),
     };
-    let (side, rgba, top, bottom) = made.ok_or_else(|| mlua::Error::runtime("the game's window style is not there"))?;
-    let key = format!("{GAME_KEY}window style {}", style.map_or("chosen".to_string(), |s| s.to_string()));
-    Ok((Image { key, img: Arc::new((side, side, rgba)) }, top, bottom))
+    let ((side, rgba, top, bottom), (w, h, tile, tint_top, tint_bottom)) =
+        made.ok_or_else(|| mlua::Error::runtime("the game's window style is not there"))?;
+    let which = style.map_or("chosen".to_string(), |s| s.to_string());
+    let ground = Ground {
+        tile: Image { key: format!("{GAME_KEY}window ground {which}"), img: Arc::new((w, h, tile)) },
+        top: tint_top,
+        bottom: tint_bottom,
+    };
+    Ok((
+        Image { key: format!("{GAME_KEY}window style {which}"), img: Arc::new((side, side, rgba)) },
+        top,
+        bottom,
+        ground,
+    ))
 }
 
 /// A font file of a mod's: its key (with the file's hash) and bytes.
@@ -348,6 +405,8 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                     // One of the game's own window styles: its border with its geometry, and its background's
                     // colours where the mod gives none.
                     let mut ground = (None, None);
+                    let mut tiled = None;
+                    let want_tile = s.get::<Option<bool>>("ground")?.unwrap_or(false);
                     let style = match s.get::<Value>("game")? {
                         Value::Boolean(true) => Some(None),
                         Value::Integer(n) if (1..=8).contains(&n) => Some(Some(n as usize)),
@@ -362,10 +421,14 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                         if border.is_some() {
                             return Err(mlua::Error::runtime("a frame has path or game, not both"));
                         }
-                        let (img, top, bottom) = game_frame(lua, style)?;
+                        let (img, top, bottom, tile) = game_frame(lua, style)?;
                         border = Some(img);
+                        tiled = want_tile.then_some(tile);
                         (size, corner, inset) = (size.or(Some(72.0)), corner.or(Some(24.0)), inset.or(Some(0.0)));
                         ground = (Some(top), Some(bottom));
+                    }
+                    if want_tile && style.is_none() {
+                        return Err(mlua::Error::runtime("ground is a game window style's: give game too"));
                     }
                     // The geometry the frame will have: the mod's where it gives any, else the pack's.
                     let pack = pack::frames().iter().find(|f| f.0 == name).map_or((80.0, 24.0), |f| (f.1, f.2));
@@ -378,6 +441,7 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                     }
                     Some(Frame {
                         border,
+                        ground: tiled,
                         top: super::hud::colour(s.get("top")?)?.or(ground.0),
                         bottom: super::hud::colour(s.get("bottom")?)?.or(ground.1),
                         size,
@@ -388,7 +452,7 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                 Value::Nil | Value::Boolean(false) => None,
                 _ => {
                     return Err(mlua::Error::runtime(
-                        "a frame is {path, game, top, bottom, size, corner, inset}, or false to give it back",
+                        "a frame is {path, game, ground, top, bottom, size, corner, inset}, or false to give it back",
                     ));
                 }
             };
@@ -584,6 +648,13 @@ mod tests {
         assert!(at(71, 0)[3] < 12 && at(48, 23)[3] < 12 && at(71, 23)[3] < 2);
         // The background's first column is the red one at half alpha.
         assert_eq!((top, bottom), ([255, 0, 0, 127], [255, 0, 0, 127]));
+        // The background as a tile: the texture as it is, the cell's colours beside it out of 255.
+        let (w, h, tile, tint_top, tint_bottom) = compose_ground(&file).unwrap();
+        assert_eq!((w, h, tile.len()), (128, 128, 128 * 128 * 4));
+        assert_eq!(
+            (&tile[..8], tint_top, tint_bottom),
+            (&[255, 0, 0, 255, 255, 255, 255, 255][..], [255, 255, 127, 255], [255, 255, 127, 255])
+        );
         file.libs[0].sprites.truncate(5);
         assert!(compose_frame(&file).is_none());
     }

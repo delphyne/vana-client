@@ -950,6 +950,12 @@ pub(super) fn edge_frame_shape(
         (true, Side::Top) => egui::CornerRadius { nw: 0, ne: 0, sw: k, se: k },
         (true, Side::Bottom) => egui::CornerRadius { nw: k, ne: k, sw: 0, se: 0 },
     };
+    // Under a skin's game window style an edge window is in that frame too, the held side's border past the edge.
+    if m.border_style.get() == super::borders::Style::Pack
+        && let Some(f) = m.art.frame("window_normal").filter(|f| f.game)
+    {
+        return super::paint::window(&f, ext, super::borders::frame_scale(m, &f), m.opacity.get());
+    }
     // The other border styles draw theirs (borders.rs), without the jewel, and with the corners every line-drawn
     // window has (`edge_radius`).
     if let Some(s) = super::borders::edge(m, ext, round(edge_radius(m, radius))) {
