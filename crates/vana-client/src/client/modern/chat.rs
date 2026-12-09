@@ -727,7 +727,8 @@ pub struct Shown {
 
 /// The window's height without lines: its margins, the tab row and the gap under it.
 fn chrome(m: &Modern) -> f32 {
-    m.theme.room_margin().sum().y + TAB_H + GAP
+    // The tab row as `tabs` lays it out: a finger's height in the touch sizes.
+    m.theme.room_margin().sum().y + m.theme.control(TAB_H) + GAP
 }
 
 /// The lines' wrap width for a room: its inside, less a little air at the right.
