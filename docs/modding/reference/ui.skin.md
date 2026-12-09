@@ -166,14 +166,15 @@ geometry in the `pack` style (stretched along the edges there, not tiled), the l
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | yes | The frame's name. |
-| `frame` | `table` or `false` | yes | `{path, top, bottom, size, corner, inset}`; `false` gives the frame back. |
+| `frame` | `table` or `false` | yes | `{path, game, ground, top, bottom, size, corner, inset}`; `false` gives the frame back. |
 
 **`frame` fields**
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | the pack's border | A PNG in your mod's folder. |
-| `game` | `integer` or `true` | none | In place of `path`: one of the game's own eight window styles, 1 to 8 in the order of the game's files, or `true` for the one the player has chosen. The client makes the border from the style's corner and edge pieces as the game draws them (a style may leave some edges out), with their geometry (`size` 72, `corner` 24, `inset` 0), and takes `top` and `bottom` from the style's background where you give none. Read from the player's game files, as a `game` sprite is. |
+| `game` | `integer` or `true` | none | In place of `path`: one of the game's own eight window styles, 1 to 8 in the order of the game's files, or `true` for the one the player has chosen. The client makes the border from the style's corner and edge pieces as the game draws them (a style may leave some edges out), with their geometry (`size` 72, `corner` 24, `inset` 0), drawn at the size the classic interface draws them (a texture pixel to one of its pixels, whatever the modern interface's size setting), and takes `top` and `bottom` from the style's background where you give none. Read from the player's game files, as a `game` sprite is. |
+| `ground` | `boolean` | `false` | With `game`: fill the inside with the style's own background, its texture repeated under the colours the game shades it with from top to bottom, in place of the gradient. It is opaque (the game draws most styles see-through; here the Panel Opacity setting alone says how see-through a window is). Where a window is drawn without it (the line-drawn border styles, the retail windows under Modern), `top` and `bottom` fill it as before. |
 | `top` | `{r, g, b, a}` | the pack's | The inside's colour at the top. |
 | `bottom` | `{r, g, b, a}` | the pack's | The inside's colour at the bottom. |
 | `size` | `number` | the pack's | The side of the square the border PNG stands for, in logical pixels. More than twice `corner`, 1024 at most. |
@@ -188,6 +189,7 @@ The window opacity setting still applies over these colours.
 
 **Errors**
 - An unknown name: `no frame "..." (ui.skin.list() names them)`.
+- `ground` without `game`: `ground is a game window style's: give game too`.
 - A geometry that can't be drawn: `a frame's size is more than twice its corner (1 at least), and its inset 0 to the corner`.
 
 **Example**

@@ -182,6 +182,12 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
     v
 }
 
+/// The points a frame's logical pixel is drawn at: 1, and for a frame of the game's own art the classic interface's
+/// pixel (Modern::texel), so the game's lines and its background's pattern are the size the game draws them.
+pub fn frame_scale(m: &Modern, f: &super::theme::Frame) -> f32 {
+    if f.game { m.texel.get() } else { 1.0 }
+}
+
 /// A window's frame over `r` in the current style (Modern::border_style); `frame` is the pack's name for it
 /// ("window_normal", "window_focused" ...).
 pub fn window(m: &Modern, frame: &str, r: Rect) -> Shape {
@@ -189,7 +195,7 @@ pub fn window(m: &Modern, frame: &str, r: Rect) -> Shape {
     let Some(f) = m.art.frame(frame) else { return Shape::Noop };
     let style = m.border_style.get();
     if style == Style::Pack {
-        return paint::window(&f, r, 1.0, m.opacity.get());
+        return paint::window(&f, r, frame_scale(m, &f), m.opacity.get());
     }
     Shape::Vec(shapes(m, frame, r, CornerRadius::same(m.theme.radius.round() as u8), style))
 }

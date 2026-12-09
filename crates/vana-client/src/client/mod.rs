@@ -15987,6 +15987,10 @@ impl App {
         let size = self.cfg.ui_size(window);
         self.ui_k = (size[0] as f32 / window[0].max(1) as f32, size[1] as f32 / window[1].max(1) as f32);
         let k = self.ui_k;
+        if let Some(mo) = &self.modern {
+            // A skin's game art (not retail: the modern interface) is drawn at the classic interface's pixel.
+            mo.texel.set((1.0 / k.1.max(0.01) / ctx.pixels_per_point().max(0.01)).clamp(0.25, 8.0));
+        }
         if let Phase::World(w) = &self.phase {
             w.lua.set_view(window, k);
         }
