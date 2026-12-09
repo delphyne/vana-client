@@ -726,8 +726,9 @@ pub struct Shown {
 }
 
 /// The window's height without lines: its margins, the tab row and the gap under it.
-fn chrome() -> f32 {
-    super::ROOM_MARGIN.sum().y + TAB_H + GAP
+fn chrome(m: &Modern) -> f32 {
+    // The tab row as `tabs` lays it out: a finger's height in the touch sizes.
+    super::ROOM_MARGIN.sum().y + m.theme.control(TAB_H) + GAP
 }
 
 /// The lines' wrap width for a room: its inside, less a little air at the right.
@@ -805,7 +806,7 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     }
     let frames = ml.ticker.frames();
     ml.anim.run(&rule, frames);
-    let floor = -chrome() / row;
+    let floor = -chrome(m) / row;
     let target = if ml.anim.lines() > 0 { ml.anim.lines() as f32 } else { floor };
     let mut h = ml.shown.unwrap_or(floor);
     for _ in 0..frames {
@@ -932,8 +933,8 @@ fn full(p: &mut Panels, w: &mut World) {
                 .fold(0.0, f32::max)
         })
     };
-    let height = (bottom - sh * 0.107 - riders).max(chrome() + 4.0 * row);
-    let lines_h = height - chrome();
+    let height = (bottom - sh * 0.107 - riders).max(chrome(m) + 4.0 * row);
+    let lines_h = height - chrome(m);
     let tab = m.chat_tab.get();
     let battle_in_all = *p.battle_in_all;
     // The find (client/mod.rs log_find_events): the tab's lines holding the text, any case.
@@ -1173,8 +1174,8 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     let space = if v.input.is_some() { row.max(LINE_PAD + TAB_RISE) } else { row };
     let over = if lift { space - row } else { 0.0 };
     let lift = if lift { row + space } else { 0.0 };
-    let total = chrome() + s.rows * row + over;
-    let full = chrome() + s.full * row + over;
+    let total = chrome(m) + s.rows * row + over;
+    let full = chrome(m) + s.full * row + over;
     if total < 0.5 {
         // Gone: what sits on it sits on its bottom.
         let at = p.resolve("chat", &p.place("chat"), 0.0);
@@ -1186,9 +1187,9 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     }
     // Whole pixels: an eased height in fractions moved the bottom edge a pixel back and forth as it changed.
     let ppp = p.ctx.pixels_per_point();
-    let height = ((chrome() + (s.rows * row).max(0.0) + over) * ppp).round() / ppp;
+    let height = ((chrome(m) + (s.rows * row).max(0.0) + over) * ppp).round() / ppp;
     // Rounded down, a height with almost no rows can fall a fraction under the chrome.
-    let lines_h = (height - chrome()).max(0.0);
+    let lines_h = (height - chrome(m)).max(0.0);
     // The lines stand on the window's bottom edge, which stays put while it resizes, on a whole pixel: the layout
     // above them is rounded to pixels from the moving top, which made the text hop a pixel as the height changed.
     let floor = {
