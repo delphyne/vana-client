@@ -36,6 +36,9 @@ impl Style {
     }
 }
 
+/// The styles' names, for mods (ui.skin.style).
+pub const NAMES: [&str; 5] = ["pack", "hairline", "gilt", "corners", "shadow"];
+
 /// A frame's line colour by its name (the focused window blue, an alert red, an inactive one dimmed).
 fn line(m: &Modern, frame: &str) -> Color32 {
     match frame {
@@ -55,13 +58,32 @@ fn accent(m: &Modern, frame: &str) -> Color32 {
     }
 }
 
-/// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect.
-fn fill(m: &Modern, frame: &str) -> Color32 {
-    m.bg(m
-        .art
+/// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect and for the
+/// compact layout's plates (hud.rs), which are filled as the windows are.
+pub(super) fn fill(m: &Modern, frame: &str) -> Color32 {
+    m.bg(ground(m, frame))
+}
+
+/// `fill` before the panels' opacity.
+fn ground(m: &Modern, frame: &str) -> Color32 {
+    m.art
         .frame(frame)
         .or_else(|| m.art.frame("window_normal"))
-        .map_or(m.theme.color("surface"), |f| f.gradient[f.gradient.len() / 2]))
+        .map_or(m.theme.color("surface"), |f| f.gradient[f.gradient.len() / 2])
+}
+
+/// The current line-drawn style's frame for the retail windows drawn under Modern (the game UI's pass stretches a
+/// border image, so each style is its plain line round its fill there); None in the pack style.
+pub fn retail(m: &Modern) -> Option<super::theme::FrameImage> {
+    let style = m.border_style.get();
+    let edge = match style {
+        Style::Pack => return None,
+        Style::Hairline => line(m, "window_normal").gamma_multiply(0.85),
+        Style::Gilt => line(m, "window_normal").gamma_multiply(0.35),
+        Style::Corners => line(m, "window_normal").gamma_multiply(0.45),
+        Style::Shadow => m.theme.color("frame_edge"),
+    };
+    Some(super::theme::line_frame_image(ground(m, "window_normal"), edge, m.theme.radius, m.theme.line))
 }
 
 /// A horizontal line from `a` to `b` at `y`, clear at both ends and `c` over its middle half.
@@ -108,13 +130,13 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body.shrink(1.0),
                 round,
-                Stroke::new(1.0, Color32::from_white_alpha(12)),
+                Stroke::new(m.theme.line, m.theme.color("frame_inner")),
                 StrokeKind::Inside,
             )));
             v.push(Shape::Rect(RectShape::stroke(
                 body,
                 round,
-                Stroke::new(1.0, line(m, frame).gamma_multiply(0.85)),
+                Stroke::new(m.theme.line, line(m, frame).gamma_multiply(0.85)),
                 StrokeKind::Inside,
             )));
         }
@@ -123,7 +145,7 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body,
                 round,
-                Stroke::new(1.0, line(m, frame).gamma_multiply(0.35)),
+                Stroke::new(m.theme.line, line(m, frame).gamma_multiply(0.35)),
                 StrokeKind::Inside,
             )));
             let c = accent(m, frame).gamma_multiply(0.9);
@@ -135,29 +157,35 @@ fn shapes(m: &Modern, frame: &str, body: Rect, round: CornerRadius, style: Style
             v.push(Shape::Rect(RectShape::stroke(
                 body,
                 round,
-                Stroke::new(1.0, line(m, frame).gamma_multiply(0.45)),
+                Stroke::new(m.theme.line, line(m, frame).gamma_multiply(0.45)),
                 StrokeKind::Inside,
             )));
             corner_marks(&mut v, body, accent(m, frame));
         }
         Style::Shadow => {
             let shadow =
-                egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(150) };
+                egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: m.theme.color("frame_shadow") };
             v.push(Shape::Rect(shadow.as_shape(body, round)));
             v.push(Shape::Rect(RectShape::filled(body, round, fill(m, frame))));
             let edge = if frame == "window_normal" || frame == "window_tooltip" {
-                Color32::from_black_alpha(120)
+                m.theme.color("frame_edge")
             } else {
                 line(m, frame)
             };
-            v.push(Shape::Rect(RectShape::stroke(body, round, Stroke::new(1.0, edge), StrokeKind::Inside)));
+            v.push(Shape::Rect(RectShape::stroke(body, round, Stroke::new(m.theme.line, edge), StrokeKind::Inside)));
             v.push(Shape::line_segment(
                 [pos2(body.min.x + 6.0, body.min.y + 1.0), pos2(body.max.x - 6.0, body.min.y + 1.0)],
-                Stroke::new(1.0, Color32::from_white_alpha(26)),
+                Stroke::new(m.theme.line, m.theme.color("frame_highlight")),
             ));
         }
     }
     v
+}
+
+/// The points a frame's logical pixel is drawn at: 1, and for a frame of the game's own art the classic interface's
+/// pixel (Modern::texel), so the game's lines and its background's pattern are the size the game draws them.
+pub fn frame_scale(m: &Modern, f: &super::theme::Frame) -> f32 {
+    if f.game { m.texel.get() } else { 1.0 }
 }
 
 /// A window's frame over `r` in the current style (Modern::border_style); `frame` is the pack's name for it
@@ -167,9 +195,20 @@ pub fn window(m: &Modern, frame: &str, r: Rect) -> Shape {
     let Some(f) = m.art.frame(frame) else { return Shape::Noop };
     let style = m.border_style.get();
     if style == Style::Pack {
-        return paint::window(&f, r, 1.0, m.opacity.get());
+        return paint::window(&f, r, frame_scale(m, &f), m.opacity.get());
     }
-    Shape::Vec(shapes(m, frame, r, CornerRadius::same(6), style))
+    Shape::Vec(shapes(m, frame, r, CornerRadius::same(m.theme.radius.round() as u8), style))
+}
+
+/// Ours (not retail): `window` for a panel lying along a round glass's bottom edge (corners.rs `on_glass`), for a skin
+/// that keeps the panels out of the screen's corners: in a line-drawn style its lower corners are the glass's, so
+/// its line follows the screen's shape. None for any other panel and in the pack style, whose border is art with
+/// corners of its own.
+pub fn on_glass(m: &Modern, frame: &str, r: Rect, screen: Rect) -> Option<Shape> {
+    let style = m.border_style.get();
+    let (body, low) = super::corners::on_glass(r, screen, m.theme.corner()).filter(|_| style != Style::Pack)?;
+    let top = m.theme.radius.round() as u8;
+    Some(Shape::Vec(shapes(m, frame, body, CornerRadius { nw: top, ne: top, sw: low, se: low }, style)))
 }
 
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners

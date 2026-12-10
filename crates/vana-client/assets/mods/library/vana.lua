@@ -619,26 +619,51 @@ function ui.native.config(id) end
 ---@param value integer 
 function ui.native.set_config(id, value) end
 
---- Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). false gives it back. Needs ui.native.
+--- Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). A table in place of the path gives more: path, or game and index (a sprite of the game's own menus by its library's name and its number, read from the player's game files and drawn unfiltered; tint = {r, g, b} multiplies its colour, 1 unchanged), and slice ({left, top, right, bottom}, the image's own nine-slice insets in the sprite's logical pixels). false gives it back. Needs ui.native.
 ---@param name string e.g. 'gauges/hp_full'
----@param path string|false a PNG in the mod's folder
-function ui.skin.sprite(name, path) end
+---@param sprite string|{path: string?, game: string?, index: integer?, tint: number[]?, slice: number[]?}|false a PNG in the mod's folder, or a table
+function ui.skin.sprite(name, sprite) end
 
---- Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.
+--- Sets one of the modern UI's palette colours (text, muted, gold, focus, hp, mp, tp, the rows', frames' and timers' ...; ui.skin.list names them) while the mod is loaded. false gives it back. Needs ui.native.
 ---@param name string 
 ---@param colour {r, g, b, a}|false 
 function ui.skin.colour(name, colour) end
 
---- Changes a modern window frame (window_normal, window_focused, window_inactive, window_alert, window_tooltip): path, a PNG laid out as the pack's frame (a square of the frame's size, corners its corner inset, transparent inside; edges tile from the middle), and top / bottom, the interior's colours (any not given stay the pack's). false gives it back. Applies in the pack border style (Settings). Needs ui.native.
+--- Changes a modern window frame (window_normal, window_focused, window_inactive, window_alert, window_tooltip): path, a border PNG (a square, corners drawn as they are, transparent inside; edges tile from the middle), or game, one of the game's own window styles (1 to 8, or true for the one the player has chosen) made into a border with its geometry and its background's colours; top / bottom, the interior's colours; and size, corner and inset, the border's own geometry in logical pixels when it is not laid out as the pack's (the square's side, its corners' side, how far in the interior starts). Any not given stay the pack's. false gives it back. The border shows in the pack border style; the line-drawn styles (ui.skin.style) fill with the colours. The retail windows drawn under Modern take window_normal's. Needs ui.native.
 ---@param name string 
----@param frame {path: string?, top: table?, bottom: table?}|false 
+---@param frame {path: string?, game: integer|boolean?, top: table?, bottom: table?, size: number?, corner: number?, inset: number?}|false 
 function ui.skin.frame(name, frame) end
 
---- What can be changed: sprites (name -> {w, h}, logical size), colours (names) and frames (name -> {size, corner}).
----@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>}
+--- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), radius and line (the line-drawn borders' corner radius and line width), rows (the list rows', buttons' and tabs' height, 1 the standard) and target (the least height of anything pressed, in points, 0 none; a touch screen's skin gives rows 1.5 and target 44). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.
+---@param name string 'text', 'title', 'small', 'pad', 'radius', 'line', 'rows' or 'target'
+---@param value number|false 
+function ui.skin.metric(name, value) end
+
+--- Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) its list rows ('rows': framed, hairline, soft, gilt, bevel) or its tabs ('tabs': raised, underline) while the mod is loaded; 'corners' (ignore, avoid) keeps the panels out of a screen's rounded corners. The first of each is the client's own. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.
+---@param what string 'borders', 'rows', 'tabs' or 'corners'
+---@param name string|false a style's name
+function ui.skin.style(what, name) end
+
+--- Fills one of the modern UI's font slots with a TrueType or OpenType file from the mod's folder while the mod is loaded: body (most text), strong (titles and names), label (the bars' labels and the party's names), name (names out of the zone) and mono (logs). The bundled face stays behind it for the glyphs the file lacks. false gives the slot back. Needs ui.native.
+---@param slot string 'body', 'strong', 'label', 'name' or 'mono'
+---@param path string|false a .ttf or .otf in the mod's folder
+function ui.skin.font(slot, path) end
+
+--- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}), fonts (the slots' names), styles (what -> the styles' names) and panels (panel -> property -> {type, min, max, forms, what}).
+---@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[], styles: table<string, string[]>}
 function ui.skin.list() end
 
---- Gives back every sprite, colour and frame this mod changed.
+--- Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window) and macro bar (shown: both macro palettes kept up to click or tap; held: a held palette as the bar's one row). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.
+---@param panel string 'party', 'target', 'where', 'network', 'status', 'vitals' or 'macro bar'
+---@param properties table|false the properties to set
+function ui.skin.panel(panel, properties) end
+
+--- Says where a modern panel stands until the player moves it, in place of the client's own place for it, while the mod is loaded: x and y as shares of the screen (x below zero counts its right edge from the right), bottom in place of y for the panels that grow upward (chat, party), or on, the panel it stands on, with gap and dx in points. A place the player has saved comes first. false gives it back. Needs ui.native.
+---@param panel string a panel that moves (ui.native.panels)
+---@param place table|false {x, y, bottom, on, gap, dx}
+function ui.skin.place(panel, place) end
+
+--- Gives back every sprite, colour, frame, metric, font, style, panel property and place this mod changed.
 function ui.skin.reset() end
 
 --- A player-style look's parts drawn in place of the entity's while the mod is loaded: race (1..8), face, and the model ids of head, body, hands, legs, feet, main, sub, range (as game.entity().look gives them); parts left out stay the entity's. nil clears the mod's look for it; the newest mod's wins. game.entity() still gives the real look.

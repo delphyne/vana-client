@@ -472,8 +472,10 @@ A mod can change the built-in interface as well as add to it. In the modern UI, 
   where any panel is (`ui.native.rect`).
 - **Fill its slots** (both UIs): your text in a built-in panel, drawn as the panel's (`ui.native.slot("clock", game.clock())`
   beside the game's clock; `target_distance` and `target_hpp` in the target window).
-- **Reskin** it: replace its sprites with your PNGs, set its palette colours, or give its windows a new frame
-  (`ui.skin.sprite`, `ui.skin.colour`, `ui.skin.frame`). Every panel, and every mod's window, draws with them.
+- **Reskin** it: replace its sprites with your PNGs, set its palette colours, give its windows a new frame or a
+  line-drawn border, and set its text sizes, padding and typefaces (`ui.skin.sprite`, `ui.skin.colour`,
+  `ui.skin.frame`, `ui.skin.style`, `ui.skin.metric`, `ui.skin.font`). Every panel, and every mod's window, draws
+  with them.
 
 All of it is undone when your mod unloads. In the classic UI the HUD pieces hide; its art is the game's and is
 replaced with a DAT overlay mod. See [reference/ui.native.md](reference/ui.native.md#modern-panels) and

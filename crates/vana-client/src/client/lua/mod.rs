@@ -26,6 +26,7 @@ mod vm;
 pub(super) mod window;
 
 pub(in crate::client) use input::combo_label;
+pub(in crate::client) use skin::{GAME_KEY, GameArt, Skin};
 pub(in crate::client) use state::Placed;
 
 use super::World;
@@ -291,6 +292,42 @@ impl Looks<'_> {
     pub fn iter(&self) -> impl Iterator<Item = (&u32, &render::Look)> {
         self.0.iter().map(|(id, l)| (id, &l.1))
     }
+}
+
+/// What the mod in `dir` makes of the modern UI's look, run on its own with no game (modern-shot --skin): its
+/// entry file and its `load` handlers run in a VM of their own, with every permission it asks given and `set` in
+/// place of its settings' defaults, and what it changed through ui.skin comes back, with the HUD pieces it hides. A mod that waits for a login to
+/// apply its look changes nothing here.
+/// `art` is the game's menu art for the mod's `game` sources, when the game's files are there.
+pub(in crate::client) fn skin_alone(
+    dir: &std::path::Path,
+    set: &[(String, serde_json::Value)],
+    art: Option<GameArt>,
+) -> Result<(Skin, Vec<String>), String> {
+    let m = manifest::read(dir).map_err(|e| format!("{e:#}"))?;
+    let host = Host::default();
+    let vm = Vm::new(m, dir.to_path_buf(), vm::Source::Dir(dir.to_path_buf())).map_err(|e| format!("{e:#}"))?;
+    {
+        let mut st = vm.st.borrow_mut();
+        st.granted = vm.manifest.permissions.clone();
+        st.settings = set.iter().cloned().collect();
+    }
+    vm.lua.set_app_data(host.input.clone());
+    vm.lua.set_app_data(host.dir.clone());
+    vm.lua.set_app_data(host.info.clone());
+    vm.lua.set_app_data(host.lobby.clone());
+    if let Some(art) = art {
+        vm.lua.set_app_data(std::rc::Rc::new(art));
+    }
+    api::install(&vm.lua, &vm, (serde_json::Value::Null, serde_json::Value::Null)).map_err(|e| format!("{e}"))?;
+    vm.run_entry();
+    vm.emit("load", ());
+    if let Some(e) = vm.st.borrow().last_error() {
+        return Err(format!("{}: {e}", vm.manifest.id));
+    }
+    let skin = host.info.borrow().skin.clone();
+    let hidden = native::PIECES.iter().map(|p| p.0).filter(|p| host.hides(p)).map(str::to_string).collect();
+    Ok((skin, hidden))
 }
 
 /// The mods of this session.
@@ -3497,6 +3534,24 @@ mod tests {
             r#"ui.native.hide("command")"#,
             r#"ui.skin.sprite("nope", false)"#,
             r#"ui.skin.colour("nope", false)"#,
+            r#"ui.skin.metric("nope", 1)"#,
+            r#"ui.skin.font("nope", false)"#,
+            r#"ui.skin.style("nope", "hairline")"#,
+            r#"ui.skin.sprite("gauges/hp_full", {})"#,
+            r#"ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 1})"#,
+            r#"ui.skin.sprite("gauges/hp_full", {path = "assets/modern/badges/badge_a0.png", slice = {1, 2}})"#,
+            r#"ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 1, tint = {1, 2}})"#,
+            r#"ui.skin.frame("window_normal", {game = 9})"#,
+            r#"ui.skin.frame("window_normal", {game = 1})"#,
+            r#"ui.skin.style("rows", "pack")"#,
+            r#"ui.skin.style("tabs", "framed")"#,
+            r#"ui.skin.frame("window_normal", {size = 40, corner = 20})"#,
+            r#"ui.skin.frame("window_normal", {corner = 8, inset = 9})"#,
+            r#"ui.skin.font("body", "no-such-font.ttf")"#,
+            r#"ui.skin.font("body", "../outside.ttf")"#,
+            r#"ui.skin.font("body", "Cargo.toml")"#,
+            r#"ui.skin.metric("text", 400)"#,
+            r#"ui.skin.metric("text", "big")"#,
             r#"hud.rect("r", {anchor = "nope"})"#,
         ] {
             assert!(run(&a, bad).is_err(), "{bad}");
@@ -3518,6 +3573,44 @@ mod tests {
         }
         host.info.borrow_mut().skin.forget("a");
         assert_eq!((host.info.borrow().skin.ver, host.info.borrow().skin.colours.len()), (2, 0));
+        // A size is its mod's as a colour is: the newest in use, a release giving the one before it back.
+        run(&a, r#"ui.skin.metric("text", 14); ui.skin.metric("pad", 0.5)"#).unwrap();
+        run(&b, r#"ui.skin.metric("text", 20)"#).unwrap();
+        let text = || host.info.borrow().skin.metrics.get("text").and_then(|v| v.last()).map(|e| e.1);
+        assert_eq!(text(), Some(20.0));
+        run(&b, r#"ui.skin.metric("text", false)"#).unwrap();
+        assert_eq!(text(), Some(14.0));
+        assert_eq!(a.lua.load(r#"return ui.skin.list().metrics.text.standard"#).eval::<f32>().unwrap(), 16.0);
+        // A face is a font file of the mod's folder (here the crate's): a slot's newest is in use.
+        run(&a, r#"ui.skin.font("body", "assets/fonts/Inter-SemiBold.ttf")"#).unwrap();
+        assert!(host.info.borrow().skin.fonts["body"][0].1.key.starts_with("a/assets/fonts/Inter-SemiBold.ttf#"));
+        assert_eq!(a.lua.load(r#"return #ui.skin.list().fonts"#).eval::<usize>().unwrap(), 5);
+        // A sprite may bring its own nine-slice insets.
+        run(
+            &a,
+            r#"ui.skin.sprite("gauges/hp_full", {path = "assets/modern/badges/badge_a0.png", slice = {4, 2, 4, 2}})"#,
+        )
+        .unwrap();
+        assert_eq!(host.info.borrow().skin.slices["gauges/hp_full"][0].1, [4.0, 2.0, 4.0, 2.0]);
+        // A style is by name (a tab style given and given back), and a frame may bring its own geometry.
+        run(&a, r#"ui.skin.style("tabs", "underline")"#).unwrap();
+        assert_eq!(host.info.borrow().skin.styles["tabs"][0].1, "underline");
+        run(&a, r#"ui.skin.style("tabs", false)"#).unwrap();
+        run(&a, r#"ui.skin.style("borders", "hairline"); ui.skin.style("rows", ui.skin.list().styles.rows[2])"#)
+            .unwrap();
+        run(&a, r#"ui.skin.frame("window_normal", {size = 32, corner = 8, inset = 2})"#).unwrap();
+        {
+            let f = host.info.borrow();
+            assert!(!f.skin.styles.contains_key("tabs"));
+            let style = |what: &str| f.skin.styles[what][0].1.clone();
+            assert_eq!((style("borders"), style("rows")), ("hairline".to_string(), "hairline".to_string()));
+            let frame = &f.skin.frames["window_normal"][0].1;
+            assert_eq!((frame.size, frame.corner, frame.inset), (Some(32.0), Some(8.0), Some(2.0)));
+        }
+        run(&a, r#"ui.skin.reset()"#).unwrap();
+        assert!(host.info.borrow().skin.metrics.is_empty() && host.info.borrow().skin.fonts.is_empty());
+        assert!(host.info.borrow().skin.styles.is_empty() && host.info.borrow().skin.frames.is_empty());
+        assert!(host.info.borrow().skin.slices.is_empty() && host.info.borrow().skin.sprites.is_empty());
         host.set_native_rects(vec![("party".into(), [1.0, 2.0, 3.0, 4.0])], Vec::new());
         assert_eq!(
             a.lua

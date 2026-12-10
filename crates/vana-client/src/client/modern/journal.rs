@@ -16,8 +16,18 @@ const LIST_W: f32 = 430.0;
 const ROW: f32 = 28.0;
 const ROWS: usize = 11;
 const DESC_H: f32 = 120.0;
+
+thread_local! {
+    /// The two columns' widths this frame (`squeeze`: narrower than NAV_W and LIST_W on a narrow screen), set
+    /// where the window is drawn.
+    static COLS: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((NAV_W, LIST_W)) };
+}
+
+/// The navigation column's and the list's widths this frame.
+fn cols() -> (f32, f32) {
+    COLS.get()
+}
 /// A cursor row in the column without the keys.
-const UNFOCUSED: Color32 = Color32::from_gray(95);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -234,14 +244,14 @@ struct Mouse {
 
 /// A navigation row (a log, an area, a category) with its count; the chosen one lit while this column has the keys.
 fn nav_row(ui: &mut Ui, m: &super::Modern, text: &str, count: &str, on: bool, keys: bool, off: bool) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, ROW), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(cols().0, m.theme.row(ROW)), Sense::click());
     let face = match () {
         _ if on => "controls/list_row_selected",
         _ if off => "controls/list_row_disabled",
         _ if resp.hovered() => "controls/list_row_hover",
         _ => "controls/list_row_normal",
     };
-    super::rows::face(ui.painter(), m, r, face, if on && !keys { UNFOCUSED } else { Color32::WHITE });
+    super::rows::face(ui.painter(), m, r, face, if on && !keys { m.theme.color("unfocused") } else { Color32::WHITE });
     let c = if off { m.theme.color("muted") } else { m.theme.color("text") };
     let clip = Rect::from_min_max(r.min, pos2(r.max.x - if count.is_empty() { 8.0 } else { 44.0 }, r.max.y));
     ui.painter().with_clip_rect(clip).text(
@@ -266,14 +276,16 @@ fn nav_row(ui: &mut Ui, m: &super::Modern, text: &str, count: &str, on: bool, ke
 fn list(ui: &mut Ui, m: &super::Modern, lines: &[Line], cursor: usize, keys: bool, follow: bool, mouse: &mut Mouse) {
     egui::ScrollArea::vertical()
         .id_salt("journal list")
-        .max_height(ROWS as f32 * ROW)
-        .min_scrolled_height(ROWS as f32 * ROW)
+        .max_height(ROWS as f32 * m.theme.row(ROW))
+        .min_scrolled_height(ROWS as f32 * m.theme.row(ROW))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_width(LIST_W);
+            ui.set_width(cols().1);
             for (k, l) in lines.iter().enumerate() {
-                let (r, resp) =
-                    ui.allocate_exact_size(vec2(LIST_W, ROW), if l.head { Sense::hover() } else { Sense::click() });
+                let (r, resp) = ui.allocate_exact_size(
+                    vec2(cols().1, m.theme.row(ROW)),
+                    if l.head { Sense::hover() } else { Sense::click() },
+                );
                 if l.head {
                     ui.painter().text(
                         pos2(r.min.x + 4.0, r.center().y + 2.0),
@@ -289,7 +301,7 @@ fn list(ui: &mut Ui, m: &super::Modern, lines: &[Line], cursor: usize, keys: boo
                     _ if resp.hovered() => "controls/list_row_hover",
                     _ => "controls/list_row_normal",
                 };
-                let tint = if k == cursor && !keys { UNFOCUSED } else { Color32::WHITE };
+                let tint = if k == cursor && !keys { m.theme.color("unfocused") } else { Color32::WHITE };
                 super::rows::face(ui.painter(), m, r.shrink2(vec2(0.0, 1.0)), face, tint);
                 let mut x = r.min.x + 24.0 + l.indent;
                 if l.new {
@@ -348,7 +360,7 @@ fn desc_box(ui: &mut Ui, m: &super::Modern, name: &str, colour: Color32, add: im
     egui::Frame::NONE.fill(m.theme.color("charcoal").gamma_multiply(0.7)).corner_radius(6).inner_margin(10).show(
         ui,
         |ui| {
-            ui.set_width(LIST_W - 20.0);
+            ui.set_width(cols().1 - 20.0);
             ui.set_min_height(DESC_H - 20.0);
             ui.label(
                 egui::RichText::new(name)
@@ -628,19 +640,22 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let follow = m.journal_seen.get() != (t as u8, cursor);
     m.journal_seen.set((t as u8, cursor));
 
+    // A narrow screen: the navigation gives way first, then the list.
+    let (nav_w, list_w) = super::squeeze(p.m, p.ctx, NAV_W, LIST_W, 18.0, (150.0, 320.0));
+    COLS.set((nav_w, list_w));
     p.panel(
         "window",
         Some(Title { icon: Some("icons/quest_log"), text: "Journal", note: None, name: false }),
-        NAV_W + 18.0 + LIST_W,
+        nav_w + 18.0 + list_w,
         |ui| {
             tabs(ui, m, t, &mut mouse);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(NAV_W);
+                    ui.set_width(nav_w);
                     egui::ScrollArea::vertical()
                         .id_salt("journal nav")
-                        .max_height(ROWS as f32 * ROW + DESC_H + 40.0)
-                        .min_scrolled_height(ROWS as f32 * ROW + DESC_H + 40.0)
+                        .max_height(ROWS as f32 * m.theme.row(ROW) + DESC_H + 40.0)
+                        .min_scrolled_height(ROWS as f32 * m.theme.row(ROW) + DESC_H + 40.0)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             let follow = m.moved("journal nav", chosen);
@@ -657,7 +672,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 });
                 ui.add_space(18.0);
                 ui.vertical(|ui| {
-                    ui.set_width(LIST_W);
+                    ui.set_width(list_w);
                     if let Some((text, sel, hits, icons)) = &search {
                         found = Some(lists::search_rows(ui, m, w, icons, text, *sel, hits));
                         return;

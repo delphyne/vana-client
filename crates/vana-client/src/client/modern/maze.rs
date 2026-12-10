@@ -11,7 +11,10 @@ use egui::{Align2, Color32, FontFamily, FontId, Rect, Sense, Ui, pos2, vec2};
 const COL_W: f32 = 300.0;
 const ROW: f32 = 28.0;
 const ICON: f32 = 20.0;
-const TALL: f32 = 12.0 * (ROW + 2.0);
+/// The list's height: 12 rows in the theme's sizes.
+fn tall(m: &super::Modern) -> f32 {
+    12.0 * (m.theme.row(ROW) + 2.0)
+}
 const CELL: f32 = 44.0;
 const ELEMENTS: [&str; 9] = ["Fire", "Ice", "Wind", "Earth", "Lightning", "Water", "Light", "Dark", ""];
 const SHAPES: [&str; 11] = ["Domino", "Corner", "Line of 3", "T", "Square", "L", "J", "S", "Z", "Line of 4", "Cross"];
@@ -56,10 +59,12 @@ fn rows(
     let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
     ctx.data_mut(|d| d.insert_temp(seen, cursor));
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt("maze list").max_height(TALL).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("maze list").max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
         for (k, (row, text, t)) in rows.iter().enumerate() {
-            let (rect, resp) =
-                ui.allocate_exact_size(vec2(COL_W - 14.0, ROW), if focused { Sense::click() } else { Sense::hover() });
+            let (rect, resp) = ui.allocate_exact_size(
+                vec2(COL_W - 14.0, m.theme.row(ROW)),
+                if focused { Sense::click() } else { Sense::hover() },
+            );
             let face = match () {
                 _ if k == cursor && focused => "controls/list_row_selected",
                 _ if k == cursor || focused && resp.hovered() => "controls/list_row_hover",
@@ -115,7 +120,7 @@ fn filter_rows(ui: &mut Ui, m: &super::Modern, cursor: u16) -> Option<u16> {
     let mut click = None;
     for (k, name) in SHAPES.iter().enumerate() {
         let child = k as u16 + 1;
-        let (rect, resp) = ui.allocate_exact_size(vec2(COL_W - 14.0, ROW), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(COL_W - 14.0, m.theme.row(ROW)), Sense::click());
         let face = if child == cursor {
             "controls/list_row_selected"
         } else if resp.hovered() {

@@ -972,6 +972,8 @@ enum Click {
     Back,
     /// The Settings window's Retail only toggled.
     Retail,
+    /// A narrow screen's page: back to the list of pages.
+    Pages,
 }
 
 /// A list page's categories: the menu's rows' captions.
@@ -1485,7 +1487,7 @@ fn entry_list(ui: &mut Ui, m: &super::Modern, labels: &[&str], entry: usize, ope
     ui.vertical(|ui| {
         ui.set_width(150.0);
         for (k, label) in labels.iter().enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(150.0, 30.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(150.0, m.theme.row(30.0)), Sense::click());
             let face = match () {
                 _ if k == entry && !open => "controls/list_row_selected",
                 _ if k == entry || resp.hovered() => "controls/list_row_hover",
@@ -1697,7 +1699,8 @@ fn colour_rows(
             name_room,
         );
         let line = ui.painter().layout(gu.group_b(sample as usize).unwrap_or_default(), font, col, sample_room);
-        let (r, resp) = ui.allocate_exact_size(vec2(full, name.size().y.max(line.size().y) + 14.0), Sense::click());
+        let (r, resp) = ui
+            .allocate_exact_size(vec2(full, m.theme.control(name.size().y.max(line.size().y) + 14.0)), Sense::click());
         let face = if open {
             "controls/list_row_selected"
         } else if resp.hovered() {
@@ -2502,13 +2505,40 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             .clamp(PAGE_W, (p.ctx.content_rect().width() - 260.0).max(PAGE_W)),
         _ => PAGE_W,
     };
-    p.panel("window", Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }), NAV_W + 32.0 + page_w + 16.0 + DETAIL_W, |ui| {
+    // A screen too narrow for the list, the page and the details side by side (a phone, a small window) shows one
+    // at a time: the list of pages, then the page it opens with a way back, and no details or key help.
+    let full_w = NAV_W + 32.0 + page_w + 16.0 + DETAIL_W;
+    let room = p.ctx.content_rect().width() - NARROW_ROOM;
+    let narrow = room < full_w;
+    // There the Mods and Controller windows it opens stand in its place, not over it: with both drawn a tap or a
+    // drag meant for the one in front went to this one behind it.
+    if narrow && (super::modmgr::shown(w) || super::padwin::shown(w)) {
+        return;
+    }
+    let page_w = if narrow { page_w.min(room) } else { page_w };
+    let paged = open || find.is_some() || keys.is_some() || ask.is_some() || c.m_sub.is_some();
+    p.panel("window", Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }), if narrow { page_w } else { full_w }, |ui| {
         ui.horizontal_top(|ui| {
-            // No page is lit while the hits of every page show.
-            nav_list(ui, m, if find.is_some() { usize::MAX } else { entry }, open && c.m_sub.is_none(), &mut click);
-            ui.add_space(16.0);
+            if !narrow || !paged {
+                // No page is lit while the hits of every page show.
+                nav_list(ui, m, if find.is_some() { usize::MAX } else { entry }, open && c.m_sub.is_none(), if narrow { page_w } else { NAV_W }, &mut click);
+            }
+            if narrow && !paged {
+                return;
+            }
+            if !narrow {
+                ui.add_space(16.0);
+            }
             ui.vertical(|ui| {
             ui.set_width(page_w);
+            if narrow && c.m_sub.is_none() && keys.is_none() && ask.is_none() {
+                let back = kit::button(ui, m, "\u{2039} Settings", 0.0, Btn::default());
+                kit::pad_badge(ui.painter(), m, back.rect.right_top() + vec2(-2.0, 2.0), kit::PAD_CANCEL);
+                if back.clicked() {
+                    click = Some(Click::Pages);
+                }
+                ui.add_space(6.0);
+            }
             if matches!(page, Entry::Topic) && keys.is_none() && ask.is_none() && find_bar(ui, m, find.as_deref(), c.m_retail, page_w) {
                 click = Some(Click::Retail);
             }
@@ -2616,10 +2646,14 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             if let Some(k) = c.m_sub.filter(|_| keys.is_none()) {
                 detail = Detail { name: SUBS[k].0.into(), text: SUBS[k].2.into(), facts: vec![("Retail", "Yes".into())] };
             }
-            ui.add_space(16.0);
-            details(ui, m, &detail);
+            if !narrow {
+                ui.add_space(16.0);
+                details(ui, m, &detail);
+            }
         });
-        help_line(ui, m, &help);
+        if !narrow {
+            help_line(ui, m, &help);
+        }
     });
     if let (Some(k), Some(s)) = (nr_click, w.settings.as_mut()) {
         s.nr_pick(k);
@@ -2631,7 +2665,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     }
     let Some(click) = click else { return };
     if let Some(c) = w.config.as_mut()
-        && !matches!(click, Click::Entry(_))
+        && !matches!(click, Click::Entry(_) | Click::Pages)
     {
         c.m_open = true;
     }
@@ -2639,6 +2673,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     match click {
         Click::Entry(k) => return choose(w, k),
         Click::Back => return close_sub(w),
+        Click::Pages => {
+            if let Some(c) = w.config.as_mut() {
+                (c.m_open, c.m_find) = (false, None);
+            }
+            out.sounds.push(Se::Cancel);
+        }
         Click::Retail => {
             if let Some(c) = w.config.as_mut() {
                 (c.m_retail, c.m_row) = (!c.m_retail, 0);
@@ -2711,23 +2751,45 @@ pub fn sample(p: &mut Panels, s: &SettingsUi) {
     }
     refresh_hits(None, &mut c, &v, Some(s));
     let all: Vec<Line> = view(&c, Some(s)).into_iter().filter(|l| l.shape.is_none()).collect();
+    // The narrow form as `draw` has it: FFXI_SHOT_PAGES its list of pages, else the page.
+    let full_w = NAV_W + 32.0 + PAGE_W + 16.0 + DETAIL_W;
+    let room = p.ctx.content_rect().width() - NARROW_ROOM;
+    let narrow = room < full_w;
+    let page_w = if narrow { PAGE_W.min(room) } else { PAGE_W };
+    let pages = narrow && std::env::var_os("FFXI_SHOT_PAGES").is_some();
     p.panel(
         "window",
         Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }),
-        NAV_W + 32.0 + PAGE_W + 16.0 + DETAIL_W,
+        if narrow { page_w } else { full_w },
         |ui| {
             ui.horizontal_top(|ui| {
-                nav_list(ui, m, usize::MAX, true, &mut None);
-                ui.add_space(16.0);
+                if !narrow || pages {
+                    nav_list(ui, m, usize::MAX, true, if narrow { page_w } else { NAV_W }, &mut None);
+                }
+                if pages {
+                    return;
+                }
+                if !narrow {
+                    ui.add_space(16.0);
+                }
                 ui.vertical(|ui| {
-                    ui.set_width(PAGE_W);
-                    find_bar(ui, m, c.m_find.as_deref(), false, PAGE_W);
+                    ui.set_width(page_w);
+                    if narrow {
+                        let back = kit::button(ui, m, "\u{2039} Settings", 0.0, Btn::default());
+                        kit::pad_badge(ui.painter(), m, back.rect.right_top() + vec2(-2.0, 2.0), kit::PAD_CANCEL);
+                        ui.add_space(6.0);
+                    }
+                    find_bar(ui, m, c.m_find.as_deref(), false, page_w);
                     topic_page(ui, m, None, &c, &v, &all, Some(1), false, 1920.0, &mut None);
                 });
-                ui.add_space(16.0);
-                details(ui, m, &topic_detail(None, &c, &v, &all, 1, true));
+                if !narrow {
+                    ui.add_space(16.0);
+                    details(ui, m, &topic_detail(None, &c, &v, &all, 1, true));
+                }
             });
-            help_line(ui, m, topic_keys(true));
+            if !narrow {
+                help_line(ui, m, topic_keys(true));
+            }
         },
     );
 }
@@ -2755,18 +2817,40 @@ fn mods_summary(s: Option<&SettingsUi>) -> Vec<(&'static str, String)> {
 
 /// The nav's width.
 const NAV_W: f32 = 170.0;
+/// What the window's frame and a little air take of the screen's width beside its columns.
+const NARROW_ROOM: f32 = 44.0;
 
-/// The pages down the left by group: the chosen one lit, a click choosing one.
-fn nav_list(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, click: &mut Option<Click>) {
+/// The pages down the left by group, `width` wide: the chosen one lit, a click choosing one. Wider than the
+/// column (a narrow screen's list, the window's only column) it scrolls within the screen's height.
+fn nav_list(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, width: f32, click: &mut Option<Click>) {
+    if width > NAV_W {
+        let tall = ui.ctx().content_rect().height() * TALL;
+        egui::ScrollArea::vertical()
+            .id_salt("config pages")
+            .max_height(tall)
+            .auto_shrink([false, true])
+            .show(ui, |ui| nav_rows(ui, m, entry, open, width, click));
+    } else {
+        nav_rows(ui, m, entry, open, width, click);
+    }
+}
+
+fn nav_rows(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, width: f32, click: &mut Option<Click>) {
+    // The cursor's row kept in view as it moves (a narrow screen's list scrolls; the keys wrap from its first row
+    // to its last).
+    let follow = m.moved("config nav", entry) && width > NAV_W;
     ui.vertical(|ui| {
-        ui.set_width(NAV_W);
+        ui.set_width(width);
         let mut group = "";
         for (k, (g, label, _)) in PAGES.iter().enumerate() {
             if *g != group {
                 group_head(ui, m, g, k == 0);
                 group = g;
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, 28.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(width, m.theme.row(28.0)), Sense::click());
+            if follow && k == entry {
+                ui.scroll_to_rect(r, None);
+            }
             let face = match () {
                 _ if k == entry && !open => "controls/list_row_selected",
                 _ if k == entry || resp.hovered() => "controls/list_row_hover",

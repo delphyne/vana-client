@@ -32,13 +32,13 @@ fn clock(left: f32) -> String {
 }
 
 /// The Ashita Timers colours by time left: green from 30 s, yellow from 20, orange from 10, else red.
-fn bar_colour(left: f32) -> Color32 {
-    match left {
-        l if l >= 30.0 => Color32::from_rgb(70, 190, 90),
-        l if l >= 20.0 => Color32::from_rgb(220, 200, 60),
-        l if l >= 10.0 => Color32::from_rgb(230, 140, 60),
-        _ => Color32::from_rgb(220, 60, 60),
-    }
+fn bar_colour(m: &super::Modern, left: f32) -> Color32 {
+    m.theme.color(match left {
+        l if l >= 30.0 => "timer_long",
+        l if l >= 20.0 => "timer_mid",
+        l if l >= 10.0 => "timer_short",
+        _ => "timer_out",
+    })
 }
 
 /// Paints a row's icon: (section, group, row), its rect, the tint.
@@ -583,7 +583,7 @@ fn edge_window_up(
             ui.painter()
                 .with_clip_rect(Rect::from_min_max(pos2(screen.min.x, rr.min.y), screen.max))
                 .add(edge_frame_shape(rr, side, !float, m, false, 7));
-            feedback(ui, m, rr, &resp, 7);
+            feedback(ui, m, rr, &resp, edge_radius(m, 7));
             let c = if resp.hovered() { m.theme.color("text") } else { m.theme.color("gold") };
             if across {
                 // Across the top or the bottom: the word as it reads, the chevrons toward the screen at its end.
@@ -609,7 +609,7 @@ fn edge_window_up(
         });
         p.this.insert(key.to_string(), rect);
         if let Some(d) = drag {
-            edge_drag(p, key, rect, 7, d);
+            edge_drag(p, key, rect, edge_radius(m, 7), d);
         }
         return toggle;
     }
@@ -633,6 +633,14 @@ fn edge_window_up(
         (false, Side::Right) => egui::Margin { left: 18, right: 12, top: 12, bottom: 14 },
         (false, Side::Top) => egui::Margin { left: 16, right: 16, top: 12, bottom: 18 },
         (false, Side::Bottom) => egui::Margin { left: 16, right: 16, top: 18, bottom: 12 },
+    };
+    // A skin's padding (ui.skin.metric "pad") is an edge window's as it is every panel's.
+    let pad = |v: i8| (f32::from(v) * m.theme.pad).round() as i8;
+    let margin = egui::Margin {
+        left: pad(margin.left),
+        right: pad(margin.right),
+        top: pad(margin.top),
+        bottom: pad(margin.bottom),
     };
     let mut moved: Option<EdgeDrag> = None;
     let mut sized: Option<Vec2> = None;
@@ -668,7 +676,7 @@ fn edge_window_up(
         if moved.is_some_and(|d| !d.stopped) {
             ui.painter().rect_stroke(
                 r.expand(1.0),
-                16,
+                edge_radius(m, 16),
                 Stroke::new(2.5, m.theme.color("gold")),
                 egui::StrokeKind::Outside,
             );
@@ -684,20 +692,24 @@ fn edge_window_up(
         (place.w, place.h) = if s == Vec2::ZERO {
             (0.0, 0.0)
         } else {
-            (s.x.clamp(MIN_W, screen.width() * 0.95), s.y.clamp(MIN_H, (screen.height() - 8.0).max(MIN_H)))
+            // Pulled up to the least height, it is as tall as its contents again: a window shorter than that
+            // when it was first sized (a tracker's two lines) could otherwise never be made its own height again
+            // but by the grip's double click, which a finger has not got.
+            let h = if s.y <= MIN_H { 0.0 } else { s.y.min((screen.height() - 8.0).max(MIN_H)) };
+            (s.x.clamp(MIN_W, screen.width() * 0.95), h)
         };
         p.layout.insert(key.to_string(), place);
         m.arranging.set(true);
         *p.changed = true;
     } else if let Some(d) = moved {
-        edge_drag(p, key, shown.inner, 16, d);
+        edge_drag(p, key, shown.inner, edge_radius(m, 16), d);
     }
     toggle
 }
 
 /// The smallest an edge window is sized to.
 const MIN_W: f32 = 180.0;
-const MIN_H: f32 = 90.0;
+const MIN_H: f32 = 44.0;
 
 /// The size grip on the corner away from the edge (the bottom one, the top one on the bottom edge): three short
 /// diagonals. Dragged, the size it is pulled to; double-clicked, Vec2::ZERO (its size again).
@@ -908,6 +920,12 @@ fn chevron_v(p: &egui::Painter, c: Pos2, up: bool, col: Color32) {
     p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
 }
 
+/// An edge window's corner radius: its own (`radius`) in the pack's border style, and in a line-drawn one the
+/// theme's (a skin's to set) where that is tighter, for its frame and for the outline drawn while it is dragged.
+fn edge_radius(m: &super::Modern, radius: u8) -> u8 {
+    if m.border_style.get() == super::borders::Style::Pack { radius } else { radius.min(m.theme.radius.round() as u8) }
+}
+
 /// The edge window's frame over `r`: no border on the held side (it runs past the screen's edge), the other corners
 /// rounded, a bronze line with a thin gold one inside it, and on the inner side a small diamond when `jewel`.
 pub(super) fn edge_frame_shape(
@@ -932,8 +950,15 @@ pub(super) fn edge_frame_shape(
         (true, Side::Top) => egui::CornerRadius { nw: 0, ne: 0, sw: k, se: k },
         (true, Side::Bottom) => egui::CornerRadius { nw: k, ne: k, sw: 0, se: 0 },
     };
-    // The other border styles draw theirs (borders.rs), without the jewel.
-    if let Some(s) = super::borders::edge(m, ext, round(radius)) {
+    // Under a skin's game window style an edge window is in that frame too, the held side's border past the edge.
+    if m.border_style.get() == super::borders::Style::Pack
+        && let Some(f) = m.art.frame("window_normal").filter(|f| f.game)
+    {
+        return super::paint::window(&f, ext, super::borders::frame_scale(m, &f), m.opacity.get());
+    }
+    // The other border styles draw theirs (borders.rs), without the jewel, and with the corners every line-drawn
+    // window has (`edge_radius`).
+    if let Some(s) = super::borders::edge(m, ext, round(edge_radius(m, radius))) {
         return s;
     }
     let mut v = vec![
@@ -1127,7 +1152,7 @@ fn icon_group(
             icon(ui.painter(), ri, at, tint);
             let colour = match row.left {
                 _ if waiting || row.total <= 0.0 => m.theme.color("muted"),
-                l if l < 30.0 => bar_colour(l),
+                l if l < 30.0 => bar_colour(m, l),
                 _ => m.theme.color("text"),
             };
             super::paint::outlined(
@@ -1182,7 +1207,7 @@ fn group(ui: &mut Ui, m: &super::Modern, g: &Group, icon: &dyn Fn(&egui::Painter
             ui.painter().rect_filled(bar, 2.0, m.theme.color("charcoal"));
             if f > 0.0 {
                 let fill = Rect::from_min_max(bar.min, pos2(bar.min.x + bar.width() * f, bar.max.y));
-                ui.painter().rect_filled(fill, 2.0, bar_colour(r.left).gamma_multiply(k));
+                ui.painter().rect_filled(fill, 2.0, bar_colour(m, r.left).gamma_multiply(k));
             }
         }
     }
@@ -1199,8 +1224,11 @@ fn arrow(painter: &egui::Painter, c: Pos2, facing: f32, size: f32, m: &super::Mo
     arrow_in(painter, c, facing, size, m.theme.color("gold"));
 }
 
-/// Our arrow on the minimap and the map overlay: reddish orange, to stand out on the parchment (user, 2026-10-26).
-pub(super) const ME: Color32 = Color32::from_rgb(0xf2, 0x55, 0x22);
+/// Our arrow on the minimap and the map overlay: reddish orange by default, to stand out on the parchment (user,
+/// 2026-10-26).
+pub(super) fn me(m: &super::Modern) -> Color32 {
+    m.theme.color("map_me")
+}
 
 pub(super) fn arrow_in(painter: &egui::Painter, c: Pos2, facing: f32, size: f32, colour: Color32) {
     let d = vec2(facing.cos(), facing.sin());
@@ -1290,7 +1318,7 @@ fn minimap_panel(p: &mut Panels, w: &mut World) {
                 painter.circle(q, 3.0, col, Stroke::new(1.0, Color32::from_black_alpha(200)));
             }
         }
-        arrow_in(&painter, c, facing, 9.0, ME);
+        arrow_in(&painter, c, facing, 9.0, me(m));
         if let (Some((_, k)), Some(h)) = (near.filter(|_| !picking), hover)
             && let Some(name) = tips.get(k).filter(|n| !n.is_empty())
         {
@@ -1559,7 +1587,8 @@ fn widescan_panel(p: &mut Panels, w: &mut World) {
             // No players chip: LSB's Wide Scan lists only NPCs and monsters (CZoneEntities::WideScan).
             for (bit, label) in [(2u8, "NPCs"), (4, "Monsters")] {
                 let on = kinds & bit != 0;
-                if kit::chip(ui, m, label, kit::Btn { lit: on, ..Default::default() }, Some(kind_colour(bit))).clicked()
+                if kit::chip(ui, m, label, kit::Btn { lit: on, ..Default::default() }, Some(kind_colour(m, bit)))
+                    .clicked()
                 {
                     flip ^= bit;
                 }
@@ -1642,7 +1671,7 @@ fn widescan_panel(p: &mut Panels, w: &mut World) {
                             m.theme.color("focus").gamma_multiply(if on { 0.35 } else { 0.15 }),
                         );
                     }
-                    let col = kind_colour(kind_bit(e.kind));
+                    let col = kind_colour(m, kind_bit(e.kind));
                     let d = (e.dx as f32).hypot(e.dz as f32);
                     let info = if e.level > 0 { format!("Lv{} {d:.0}", e.level) } else { format!("{d:.0}") };
                     let info_r = ui.painter().text(
@@ -1761,10 +1790,10 @@ fn kind_bit(kind: u8) -> u8 {
 }
 
 /// The list's colours: players blue, NPCs green, monsters red.
-fn kind_colour(bit: u8) -> Color32 {
-    match bit {
-        1 => Color32::from_rgb(110, 170, 255),
-        2 => Color32::from_rgb(110, 210, 120),
-        _ => Color32::from_rgb(235, 95, 95),
-    }
+fn kind_colour(m: &super::Modern, bit: u8) -> Color32 {
+    m.theme.color(match bit {
+        1 => "list_player",
+        2 => "list_npc",
+        _ => "list_monster",
+    })
 }

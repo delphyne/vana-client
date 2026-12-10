@@ -17,9 +17,9 @@ use egui::{Align2, Color32, Context, FontFamily, FontId, Sense, Ui, pos2, vec2};
 const W: f32 = 380.0;
 
 impl Modern {
-    /// egui's zoom for the window height and the Interface Size, as the game's layer sets it.
+    /// egui's zoom for the window's size and the Interface Size, as the game's layer sets it.
     fn zoom_to(&mut self, ctx: &Context, window: [u32; 2], scale: u32) {
-        let zoom = self.theme.zoom(window[1] as f32, scale);
+        let zoom = self.theme.zoom(window, scale);
         if (zoom - self.zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
             self.zoom = zoom;
@@ -998,8 +998,10 @@ const SELECT_ROW: f32 = 54.0;
 
 /// One character: the name in its colour and the job and level at the right, the race and area under them.
 fn row(ui: &mut Ui, m: &Modern, r: &super::super::select::RowView, on: bool, focused: bool) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(vec2(W - 14.0, SELECT_ROW), if focused { Sense::click() } else { Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(W - 14.0, m.theme.row(SELECT_ROW)),
+        if focused { Sense::click() } else { Sense::hover() },
+    );
     let face = match () {
         _ if on && focused => "controls/list_row_selected",
         _ if on || focused && resp.hovered() => "controls/list_row_hover",

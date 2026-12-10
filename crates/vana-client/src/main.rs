@@ -651,6 +651,13 @@ enum Cmd {
         backdrop: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
+        /// A mod's folder: the panels in its look (what its entry file and load handler change through ui.skin).
+        /// Repeat for skins switched on together, in the order they load (a layout skin and a look skin).
+        #[arg(long)]
+        skin: Vec<PathBuf>,
+        /// With --skin, one of the mod's settings as key=value (a JSON value, else text); repeat for more.
+        #[arg(long, requires = "skin")]
+        skin_set: Vec<String>,
         /// The chat's font size (config modern_chat_font).
         #[arg(long, default_value_t = 15.0)]
         chat_font: f32,
@@ -668,6 +675,12 @@ enum Cmd {
         /// The windows' background opacity (config modern_opacity).
         #[arg(long, default_value_t = 0.85)]
         opacity: f32,
+        /// A touch screen's sizes, as a skin that gives rows of 1.5 and a target of 44, and a finger pointing.
+        #[arg(long)]
+        touch: bool,
+        /// As with a controller connected: the confirm and cancel buttons' badges on the cursor's controls.
+        #[arg(long)]
+        pad: bool,
         /// A panel of the widget kit's controls (long and short values, a long label) in place of the frames.
         #[arg(long)]
         kit: bool,
@@ -1543,12 +1556,16 @@ fn main() -> Result<()> {
             scale,
             backdrop,
             out,
+            skin,
+            skin_set,
             chat_font,
             font,
             font_strong,
             rows,
             borders,
             opacity,
+            touch,
+            pad,
             kit,
             alliance,
             menus,
@@ -1568,12 +1585,25 @@ fn main() -> Result<()> {
                 backdrop.as_deref(),
                 &out,
                 &client::ModernShotOpts {
+                    skin,
+                    skin_set: skin_set
+                        .iter()
+                        .map(|s| {
+                            let (k, v) = s.split_once('=').unwrap_or((s, "true"));
+                            (
+                                k.to_string(),
+                                serde_json::from_str(v).unwrap_or_else(|_| serde_json::Value::String(v.into())),
+                            )
+                        })
+                        .collect(),
                     chat_font,
                     font: font.zip(font_strong),
                     list,
                     rows,
                     borders,
                     opacity,
+                    touch,
+                    pad,
                     kit,
                     alliance,
                     menus,

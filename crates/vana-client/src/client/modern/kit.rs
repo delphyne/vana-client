@@ -201,9 +201,69 @@ pub struct Btn {
     pub off: bool,
 }
 
-/// The keyboard cursor's ring round `r`.
+/// The keyboard cursor's ring round `r`, with the confirm button's badge on its corner while a controller is
+/// connected.
 pub fn ring(p: &egui::Painter, m: &Modern, r: Rect, radius: f32) {
     p.rect_stroke(r, radius, Stroke::new(2.0, m.theme.color("focus")), StrokeKind::Outside);
+    pad_badge(p, m, pos2(r.max.x - 2.0, r.min.y + 2.0), PAD_CONFIRM);
+}
+
+/// Ours (not retail): the d-pad's left and right as a badge centred on `at` (a setting the cursor is on: left and
+/// right change it), drawn only while a controller is connected.
+pub fn pad_arrows(p: &egui::Painter, m: &Modern, at: egui::Pos2) {
+    if !m.pad.get() {
+        return;
+    }
+    let r = Rect::from_center_size(at, vec2(30.0, 18.0));
+    p.rect(r, 9.0, m.theme.color("charcoal"), Stroke::new(1.5, m.theme.color("focus")), StrokeKind::Inside);
+    let c = m.theme.color("text");
+    for dir in [-1.0f32, 1.0] {
+        let tip = pos2(at.x + dir * 9.0, at.y);
+        let base = at.x + dir * 3.0;
+        p.add(egui::Shape::convex_polygon(vec![tip, pos2(base, at.y - 4.0), pos2(base, at.y + 4.0)], c, Stroke::NONE));
+    }
+}
+
+/// Ours (not retail): a finger's drag over `rect` as the wheel's notches, a notch a `row` of travel, for the lists
+/// that scroll by the wheel's events and not in a scroll area (the item, magic and equipment lists keep retail's
+/// own scroll). Only in the touch sizes: with a mouse a drag there moves the window, as before. Dragging down is
+/// the wheel up. The rows over `rect` keep their clicks.
+pub fn drag_wheel(ui: &Ui, m: &Modern, rect: Rect, salt: &str, row: f32) -> f32 {
+    if !m.theme.touch() {
+        return 0.0;
+    }
+    let id = ui.scope_id().with(("drag wheel", salt));
+    let resp = ui.interact(rect, id, Sense::drag());
+    if !resp.dragged() {
+        ui.data_mut(|d| d.remove::<f32>(id));
+        return 0.0;
+    }
+    let far = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0) + resp.drag_delta().y;
+    let notches = (far / row.max(1.0)).trunc();
+    ui.data_mut(|d| d.insert_temp(id, far - notches * row.max(1.0)));
+    notches
+}
+
+/// The confirm and cancel buttons' names on the badges: the default layout's (client/gamepad.rs: A confirms, B
+/// cancels). A pad given another layout in the Controller window still shows these.
+pub const PAD_CONFIRM: &str = "A";
+pub const PAD_CANCEL: &str = "B";
+
+/// Ours (not retail): a controller button's badge centred on `at`, a small disc with the button's letter, drawn
+/// only while a controller is connected. It stands on the control the button acts on (the cursor's: confirm; a
+/// way back: cancel) in place of a line of help about the keys.
+pub fn pad_badge(p: &egui::Painter, m: &Modern, at: egui::Pos2, button: &str) {
+    if !m.pad.get() {
+        return;
+    }
+    p.circle(at, 9.0, m.theme.color("charcoal"), Stroke::new(1.5, m.theme.color("focus")));
+    p.text(
+        at,
+        Align2::CENTER_CENTER,
+        button,
+        FontId::new(11.0, FontFamily::Name(super::STRONG.into())),
+        m.theme.color("text"),
+    );
 }
 
 /// A button in the pack's frame, `width` wide (0: as its label); its response (a click on one that is off does
@@ -215,7 +275,7 @@ pub fn button(ui: &mut Ui, m: &Modern, label: &str, width: f32, s: Btn) -> Respo
     } else {
         (ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 24.0).max(64.0)
     };
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, m.theme.row(26.0)), Sense::click());
     paint_button(ui.painter(), m, r, label, &font, s, resp.hovered());
     resp
 }
@@ -225,7 +285,7 @@ pub fn button(ui: &mut Ui, m: &Modern, label: &str, width: f32, s: Btn) -> Respo
 pub fn chip(ui: &mut Ui, m: &Modern, label: &str, s: Btn, colour: Option<Color32>) -> Response {
     let font = FontId::proportional(m.theme.small);
     let w = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 14.0;
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, m.theme.control(20.0)), Sense::click());
     paint_button(ui.painter(), m, r, "", &font, s, resp.hovered());
     let c = match () {
         _ if s.off => m.theme.color("muted"),
@@ -326,6 +386,7 @@ fn setting_noted<R>(
             Stroke::new(1.5, m.theme.color("focus").gamma_multiply(0.85)),
             StrokeKind::Outside,
         );
+        pad_arrows(ui.painter(), m, pos2(r.max.x - 20.0, r.min.y));
     }
     if focus && follow {
         ui.scroll_to_rect(r, None);
@@ -529,9 +590,11 @@ fn slider(ui: &mut Ui, m: &Modern, n: usize, at: usize, shown: &str) -> Option<u
     let avail = ui.available_width();
     let value =
         ui.painter().layout_no_wrap(shown.to_string(), FontId::proportional(m.theme.small), m.theme.color("text"));
-    let (r, resp) = ui.allocate_exact_size(vec2((avail - SLIDER_ROOM).max(0.0), 20.0), Sense::click_and_drag());
+    let (r, resp) =
+        ui.allocate_exact_size(vec2((avail - SLIDER_ROOM).max(0.0), m.theme.control(20.0)), Sense::click_and_drag());
     let f = if n > 1 { at as f32 / (n - 1) as f32 } else { 1.0 };
-    let track = r.shrink2(vec2(0.0, 6.0));
+    // The track keeps its 8 points whatever the row's height is.
+    let track = r.shrink2(vec2(0.0, (r.height() - 8.0) / 2.0));
     let p = ui.painter();
     p.rect_filled(track, 4.0, m.theme.color("charcoal"));
     p.rect_filled(
@@ -540,7 +603,7 @@ fn slider(ui: &mut Ui, m: &Modern, n: usize, at: usize, shown: &str) -> Option<u
         m.theme.color("bronze"),
     );
     let knob = if resp.hovered() || resp.dragged() { m.theme.color("text") } else { m.theme.color("gold") };
-    p.circle(pos2(r.min.x + r.width() * f, r.center().y), 7.5, knob, Stroke::new(1.0, Color32::from_black_alpha(200)));
+    p.circle(pos2(r.min.x + r.width() * f, r.center().y), 7.5, knob, Stroke::new(1.0, m.theme.color("outline")));
     p.galley(pos2(r.max.x + 12.0, r.center().y - value.size().y / 2.0), value, Color32::WHITE);
     if (resp.clicked() || resp.dragged())
         && let Some(x) = resp.interact_pointer_pos()
@@ -602,6 +665,7 @@ pub fn list(
     mut paint: impl FnMut(&mut Ui, Row),
 ) -> ListOut {
     let mut out = ListOut::default();
+    let h = m.theme.row(h);
     scroll(ui, id, max, |ui| {
         for k in 0..n {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
@@ -615,6 +679,9 @@ pub fn list(
             };
             rows::face(ui.painter(), m, r, face, Color32::WHITE);
             paint(ui, Row { index: k, rect: r, cursor: on && focus, off: dim });
+            if on && focus && !dim {
+                pad_badge(ui.painter(), m, pos2(r.max.x - 12.0, r.min.y + 2.0), PAD_CONFIRM);
+            }
             if on && follow {
                 ui.scroll_to_rect(r, None);
             }
@@ -631,8 +698,8 @@ pub fn list(
 }
 
 /// The height `list` takes for `rows` rows `h` tall (each row's spacing in).
-pub fn list_height(ui: &Ui, h: f32, rows: usize) -> f32 {
-    (h + 2.0 + ui.spacing().item_spacing.y) * rows as f32
+pub fn list_height(ui: &Ui, m: &Modern, h: f32, rows: usize) -> f32 {
+    (m.theme.row(h) + 2.0 + ui.spacing().item_spacing.y) * rows as f32
 }
 
 /// A row's label colour (gold on the cursor in the row styles that do it, grey when off).
@@ -662,7 +729,7 @@ pub fn field(
     font: FontId,
     icon: Option<&str>,
 ) -> Rect {
-    let (r, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(width, m.theme.row(30.0)), Sense::hover());
     let sprite = if caret.is_some() { "controls/input_focused" } else { "controls/input_normal" };
     if let Some(s) = m.art.sprite(sprite).or_else(|| m.art.sprite("controls/input_focused")) {
         ui.painter().add(paint::nine_slice(&s, r, (r.height() / s.size.y).min(1.0), Color32::WHITE));
@@ -689,7 +756,8 @@ pub fn field_lines(
     rows: usize,
 ) -> Rect {
     let line_h = (font.size * 1.45).round();
-    let (r, _) = ui.allocate_exact_size(vec2(width, 30.0 + line_h * rows.saturating_sub(1) as f32), Sense::hover());
+    let (r, _) =
+        ui.allocate_exact_size(vec2(width, m.theme.row(30.0) + line_h * rows.saturating_sub(1) as f32), Sense::hover());
     let sprite = if caret.is_some() { "controls/input_focused" } else { "controls/input_normal" };
     if let Some(s) = m.art.sprite(sprite).or_else(|| m.art.sprite("controls/input_focused")) {
         ui.painter().add(paint::nine_slice(&s, r, (30.0 / s.size.y).min(1.0), Color32::WHITE));
@@ -746,7 +814,9 @@ pub fn combo_list(
     follow: bool,
     font: FontId,
 ) -> ComboOut {
-    const H: f32 = 26.0;
+    // `H`: a row's height in the theme's sizes.
+    #[allow(non_snake_case)]
+    let H = m.theme.row(26.0);
     let (full, screen) = (H * items.len() as f32, ctx.content_rect());
     let below = (screen.max.y - field.max.y - 12.0).max(H);
     let above = (field.min.y - screen.min.y - 12.0).max(H);
@@ -868,12 +938,25 @@ pub fn chevrons(
     up_off: bool,
     down_off: bool,
 ) -> Option<bool> {
-    let (r, _) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::hover());
+    // Stacked, 14 tall each; in the touch sizes side by side, a finger's size each (stacked they would double the
+    // row's height).
+    let side = m.theme.control(14.0);
+    let wide = side > 14.0;
+    let (r, _) =
+        ui.allocate_exact_size(if wide { vec2(side * 2.0 + 4.0, side) } else { vec2(30.0, 28.0) }, Sense::hover());
+    let halves = if wide {
+        [
+            Rect::from_min_size(r.min, vec2(side, side)),
+            Rect::from_min_size(pos2(r.max.x - side, r.min.y), vec2(side, side)),
+        ]
+    } else {
+        [
+            Rect::from_min_max(r.min, pos2(r.max.x, r.center().y - 0.5)),
+            Rect::from_min_max(pos2(r.min.x, r.center().y + 0.5), r.max),
+        ]
+    };
     let mut out = None;
-    for (up, half, off) in [
-        (true, Rect::from_min_max(r.min, pos2(r.max.x, r.center().y - 0.5)), up_off),
-        (false, Rect::from_min_max(pos2(r.min.x, r.center().y + 0.5), r.max), down_off),
-    ] {
+    for (up, half, off) in [(true, halves[0], up_off), (false, halves[1], down_off)] {
         let dir = vec2(0.0, if up { -1.0 } else { 1.0 });
         if chevron_button(ui, m, half, ui.scope_id().with((salt, up)), dir, off, cursor == Some(up)) {
             out = Some(up);
@@ -891,10 +974,11 @@ pub fn arrows(
     left_off: bool,
     right_off: bool,
 ) -> Option<bool> {
-    let (r, _) = ui.allocate_exact_size(vec2(56.0, 26.0), Sense::hover());
+    let side = m.theme.control(26.0);
+    let (r, _) = ui.allocate_exact_size(vec2(side * 2.0 + 4.0, side), Sense::hover());
     let mut out = None;
-    for (right, x, off) in [(false, r.min.x, left_off), (true, r.max.x - 26.0, right_off)] {
-        let b = Rect::from_min_size(pos2(x, r.min.y), vec2(26.0, 26.0));
+    for (right, x, off) in [(false, r.min.x, left_off), (true, r.max.x - side, right_off)] {
+        let b = Rect::from_min_size(pos2(x, r.min.y), vec2(side, side));
         let dir = vec2(if right { 1.0 } else { -1.0 }, 0.0);
         if chevron_button(ui, m, b, ui.scope_id().with((salt, right)), dir, off, false) {
             out = Some(right);

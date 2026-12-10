@@ -320,6 +320,8 @@ pub struct GameUi {
     batch: UiBatch,
     /// The modern frame for the retail windows (made on first use; None inside when the pack has none).
     modern_frame: Option<Option<crate::render::ui::ModernFrame>>,
+    /// How many frames `modern_frame_image` has uploaded (their names' number).
+    modern_frames: u32,
     skin_on: bool,
     /// UI pixels per modern (egui) point: the retail windows' modern frame is drawn at the panels' size.
     pub modern_scale: f32,
@@ -471,6 +473,7 @@ impl GameUi {
             views: Vec::new(),
             batch: UiBatch::default(),
             modern_frame: None,
+            modern_frames: 0,
             skin_on: false,
             modern_scale: 1.0,
             ttf_text: false,
@@ -1991,6 +1994,23 @@ impl GameUi {
         self.batch.modern = self.skin();
     }
 
+    /// Another frame for the retail windows while Modern is on (a skin's, or a line-drawn border style's): uploaded
+    /// under a name of its own, the one before it left to the image cache.
+    pub fn modern_frame_image(&mut self, fi: crate::client::modern::FrameImage) {
+        self.modern_frames += 1;
+        let name = format!("modern frame {}", self.modern_frames);
+        self.image(&name, fi.size[0] as u32, fi.size[1] as u32, fi.rgba);
+        self.modern_frame = Some(Some(crate::render::ui::ModernFrame {
+            texture: name,
+            corner_uv: fi.corner_uv,
+            corner: MODERN_CORNER,
+            top: fi.top,
+            bottom: fi.bottom,
+            inset: fi.inset,
+        }));
+        self.batch.modern = self.skin();
+    }
+
     /// The game font's text in the TrueType face, from now on (this frame's batch too).
     pub fn set_ttf(&mut self, on: bool) {
         (self.ttf_text, self.batch.ttf) = (on, on);
@@ -2318,6 +2338,11 @@ impl GameUi {
             self.image(&name, w, h, rgba);
         }
         Some(name)
+    }
+
+    /// Window style `k`'s file (0 to 7; None: the one in use), for a skin's frame made from it.
+    pub fn style_file(&self, k: Option<usize>) -> Option<&UiFile> {
+        self.data.styles.get(k.unwrap_or(self.style_index))
     }
 
     /// A menu sprite as straight RGBA, for the modern layer's textures.

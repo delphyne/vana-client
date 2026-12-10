@@ -14,6 +14,7 @@ mod chatsel;
 mod combat;
 mod command;
 mod config;
+mod corners;
 mod craft;
 mod ctxmenu;
 mod equip;
@@ -68,6 +69,27 @@ pub(in crate::client) mod pack {
     pub fn frames() -> &'static Vec<(String, f32, f32)> {
         super::theme::pack_frames()
     }
+    /// What a skin may restyle and each one's styles: the window borders, the list rows and the tabs.
+    pub fn styles() -> &'static [(&'static str, &'static [&'static str])] {
+        &[
+            ("borders", &super::borders::NAMES),
+            ("rows", &super::rows::NAMES),
+            ("tabs", &super::tabs::NAMES),
+            ("corners", &super::corners::NAMES),
+        ]
+    }
+    /// The HUD panels' properties a skin may set (ui.skin.panel).
+    pub fn panel_props() -> &'static [(&'static str, &'static str, super::hud::Prop, &'static str)] {
+        super::hud::PROPS
+    }
+    /// The font slots a skin may fill.
+    pub fn fonts() -> impl Iterator<Item = &'static str> {
+        super::theme::FONT_SLOTS.iter().map(|s| s.0)
+    }
+    /// The sizes a skin may set: name, standard value, least and most.
+    pub fn metrics() -> &'static [(&'static str, f32, f32, f32)] {
+        &super::theme::METRICS
+    }
 }
 mod topbar;
 
@@ -81,6 +103,7 @@ pub use config::{
 };
 use egui::{Color32, Context, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Shape, Ui, Vec2, pos2, vec2};
 pub use gmwin::{events as gm_events, takes_keys as gm_takes_keys};
+pub use hud::{Prop as PanelKind, PropValue as PanelProp};
 pub use journal::key as journal_key;
 pub use lists::key as magic_key;
 pub use macros::key as macro_key;
@@ -89,7 +112,7 @@ pub use padwin::{events as pad_events, takes_keys as pad_takes_keys};
 pub use status::key as status_key;
 pub use storage::key as storage_key;
 use theme::{Art, LABEL, NAME, STRONG};
-pub use theme::{Theme, frame_image, sprite_pixels};
+pub use theme::{FrameImage, Theme, frame_image, sprite_pixels};
 
 pub use crate::config::{ModernDock as Dock, ModernLayout as Layout, ModernPlace as Place};
 use std::collections::HashMap;
@@ -109,11 +132,26 @@ pub struct Modern {
     lobby_text: std::cell::Cell<f32>,
     /// The windows' background opacity (config `modern_opacity`).
     opacity: std::cell::Cell<f32>,
+    /// The classic interface's pixel in egui points (its layout is stretched to the window): the size a frame of the
+    /// game's own art is drawn at (borders::frame_scale). 1 until the client says.
+    pub(in crate::client) texel: std::cell::Cell<f32>,
+    /// How the HUD's panels are drawn where a skin may say (ui.skin.panel; hud.rs `HudLook`): the client's own unless a
+    /// skin does.
+    pub(super) hud: std::cell::Cell<hud::HudLook>,
+    /// The panels kept out of the screen's rounded corners, which only a skin switches on
+    /// (`ui.skin.style("corners", "avoid")`; corners.rs).
+    corners: std::cell::Cell<bool>,
+    /// The compact layout's network box this frame (topbar.rs): the location line stands at its left and the status
+    /// icons fill the row from the screen's left edge to it. None in the full layout.
+    top_row: std::cell::Cell<Option<Rect>>,
+    /// A controller is connected: the cursor's control carries the confirm button's badge (kit.rs `pad_badge`).
+    pad: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
     dragging: std::cell::RefCell<Option<String>>,
     /// How menu rows look (rows.rs), and window borders (borders.rs).
     row_style: std::cell::Cell<rows::Style>,
     border_style: std::cell::Cell<borders::Style>,
+    tab_style: std::cell::Cell<tabs::Style>,
     /// Textures made from game files and mods (icons, maps, mod images), with when each was last drawn (egui's
     /// time): one unseen for IMAGE_KEEP seconds goes (Modern::texture).
     images: std::cell::RefCell<std::collections::HashMap<String, (Option<egui::TextureHandle>, f64)>>,
@@ -122,6 +160,10 @@ pub struct Modern {
     log_found: std::cell::RefCell<Option<((usize, usize, u64, String, u8, bool), std::rc::Rc<Vec<usize>>)>>,
     /// Status tooltips' name and description by (status id, small set), read once (hud.rs).
     pub status_tips: std::cell::RefCell<HashMap<(u16, bool), std::rc::Rc<(String, String)>>>,
+    /// The touch sizes' picked status icon (hud.rs `status_card`): its place among our effects.
+    status_pick: std::cell::Cell<Option<usize>>,
+    /// The picked status's Cancel was tapped: its id, for hud.rs `draw` to cancel.
+    status_cancel: std::cell::Cell<Option<u16>>,
     /// Macro lines and the spell or ability each names (textcmd::line_action), for greying the macro keys.
     macro_acts: std::cell::RefCell<HashMap<String, Option<(super::magic::Kind, u16)>>>,
     /// The grid text ("(E-8)") and when it was made: rebuilt every half second, as retail's every 30 ticks.
@@ -151,6 +193,8 @@ pub struct Modern {
     captions: std::cell::RefCell<HashMap<(String, usize), Option<String>>>,
     /// The full log's wheel, in rows not yet scrolled.
     wheel: std::cell::Cell<f32>,
+    /// A finger dragged the chat window's lines down (the touch sizes): the full log opens, which scrolls.
+    open_log: std::cell::Cell<bool>,
     /// Where charlnk opens (beside the full log at the clicked line).
     charlnk_at: std::cell::Cell<Option<Pos2>>,
     /// The Status page's currencies: only those held.
@@ -163,6 +207,10 @@ pub struct Modern {
     styled: bool,
     /// The mods' look (ui.skin) as last applied, and the panels drawn scaled (their layers' transforms).
     skin_ver: std::cell::Cell<u64>,
+    /// The skin's font files in use, by slot (their keys): the fonts are laid out anew only when these change.
+    skin_fonts: Vec<(String, String)>,
+    /// The retail windows' frame after a change of skin, until the game UI takes it (`take_retail_frame`).
+    retail_frame: std::cell::RefCell<Option<theme::FrameImage>>,
     scaled: std::cell::RefCell<std::collections::HashSet<String>>,
     /// Where the panels a mod hid would stand this frame (their last size), for mods that replace them, and each
     /// panel's size as last drawn.
@@ -213,12 +261,20 @@ impl Modern {
             dragging: Default::default(),
             lobby_text: Default::default(),
             opacity: std::cell::Cell::new(0.85),
+            texel: std::cell::Cell::new(1.0),
+            hud: Default::default(),
+            corners: Default::default(),
+            top_row: Default::default(),
+            pad: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
+            tab_style: Default::default(),
             images: Default::default(),
             images_pruned: Default::default(),
             log_found: Default::default(),
             status_tips: Default::default(),
+            status_pick: Default::default(),
+            status_cancel: Default::default(),
             macro_acts: Default::default(),
             grid: Default::default(),
             marquee: Default::default(),
@@ -237,11 +293,14 @@ impl Modern {
             captions: Default::default(),
             held_only: Default::default(),
             wheel: Default::default(),
+            open_log: Default::default(),
             charlnk_at: Default::default(),
             journal_seen: Default::default(),
             journal_rows: Default::default(),
             styled: false,
             skin_ver: Default::default(),
+            skin_fonts: Vec::new(),
+            retail_frame: Default::default(),
             scaled: Default::default(),
             ghosts: Default::default(),
             sizes: Default::default(),
@@ -265,6 +324,18 @@ impl Modern {
         }
     }
 
+    /// Whether a controller is connected (client/gamepad.rs).
+    pub fn set_pad(&self, on: bool) {
+        self.pad.set(on);
+    }
+
+    /// The HUD panels' look as the skins give it (`apply_skin`; modern-shot).
+    pub fn set_hud(&self, look: hud::HudLook) {
+        self.hud.set(look);
+        let bits = look.where_line as u8 | (look.status_icons as u8) << 1;
+        PLACES_LOOK.store(bits, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// The windows' background opacity from the config (Settings' Panel Opacity).
     pub fn set_opacity(&self, o: f32) {
         self.opacity.set(o.clamp(0.1, 1.0));
@@ -273,6 +344,74 @@ impl Modern {
     /// A window background colour at the set opacity.
     pub(super) fn bg(&self, c: egui::Color32) -> egui::Color32 {
         c.gamma_multiply(self.opacity.get())
+    }
+
+    /// The mods' look (ui.skin) in place of the last: their colours, sprites, frames and sizes, the pack's where
+    /// they name none.
+    pub(in crate::client) fn apply_skin(&mut self, ctx: &Context, s: &super::lua::Skin) {
+        self.skin_ver.set(s.ver);
+        let c = |c: [u8; 4]| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
+        self.theme.set_skin(s.colours.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), c(e.1)))).collect());
+        let sprites: Vec<_> = s
+            .sprites
+            .iter()
+            .filter_map(|(k, v)| v.last().map(|e| (k.clone(), (e.1.key.clone(), e.1.img.clone()))))
+            .collect();
+        let frames: Vec<_> = s
+            .frames
+            .iter()
+            .filter_map(|(k, v)| {
+                v.last().map(|e| theme::SkinFrame {
+                    name: k.clone(),
+                    border: e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
+                    ground: e
+                        .1
+                        .ground
+                        .as_ref()
+                        .map(|g| ((g.tile.key.clone(), g.tile.img.clone()), c(g.top), c(g.bottom))),
+                    top: e.1.top.map(c),
+                    bottom: e.1.bottom.map(c),
+                    size: e.1.size,
+                    corner: e.1.corner,
+                    inset: e.1.inset,
+                })
+            })
+            .collect();
+        let slices = s.slices.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect();
+        self.art.set_skin(ctx, &sprites, &slices, &frames, super::lua::GAME_KEY);
+        // The styles a skin names, else the client's own.
+        let style = |what: &str| s.styles.get(what).and_then(|v| v.last()).map(|e| e.1.as_str());
+        self.border_style.set(style("borders").and_then(borders::Style::from_name).unwrap_or_default());
+        self.row_style.set(style("rows").and_then(rows::Style::from_name).unwrap_or_default());
+        self.tab_style.set(style("tabs").and_then(tabs::Style::from_name).unwrap_or_default());
+        self.set_hud(hud::HudLook::from_props(|k| s.panels.get(k).and_then(|v| v.last()).map(|e| e.1.clone())));
+        self.corners.set(style("corners") == Some("avoid"));
+        // The places a skin gives the panels (ui.skin.place): `default_place` reads them before its own.
+        *SKIN_PLACES.lock().unwrap() =
+            s.places.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.clone()))).collect();
+        self.theme.set_metrics(&s.metrics.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect());
+        let fonts: Vec<(String, String)> =
+            s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.key.clone()))).collect();
+        if fonts != self.skin_fonts {
+            let faces = s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.data.clone()))).collect();
+            theme::install_fonts_with(ctx, &faces);
+            self.skin_fonts = fonts;
+        }
+        // The retail windows drawn under Modern take the same frame: the line style's, else the skin's own border,
+        // else the pack's.
+        let normal = frames.iter().find(|f| f.name == "window_normal");
+        let pack = pack::frames().iter().find(|f| f.0 == "window_normal").map_or((80.0, 24.0), |f| (f.1, f.2));
+        *self.retail_frame.borrow_mut() = borders::retail(self).or_else(|| match normal {
+            Some(f) => theme::skin_frame_image(theme::frame_image("window_normal"), f, pack.0, pack.1),
+            None => theme::frame_image("window_normal"),
+        });
+        // egui's widget colours and text sizes come from the theme.
+        self.styled = false;
+    }
+
+    /// The frame the retail windows drawn under Modern are to take, once after each change of skin.
+    pub fn take_retail_frame(&self) -> Option<theme::FrameImage> {
+        self.retail_frame.borrow_mut().take()
     }
 
     /// One frame: egui's zoom for the window height, the panels. True when the config (the layout, the chat font) is
@@ -285,38 +424,22 @@ impl Modern {
         window: [u32; 2],
         cfg: &mut crate::config::Config,
     ) -> bool {
-        let zoom = self.theme.zoom(window[1] as f32, cfg.modern_scale);
+        let zoom = self.theme.zoom(window, cfg.modern_scale);
+        // A finger or a mouse, by what pressed last (egui tells a touch from a pointer's button).
+        match ctx.input(|i| (i.any_touches(), i.pointer.any_pressed())) {
+            (true, _) => self.theme.set_finger(true),
+            (false, true) => self.theme.set_finger(false),
+            _ => {}
+        }
+        // The screen's corners, for a skin that keeps the panels out of them.
+        self.theme.set_corner(if self.corners.get() { screen_corner() } else { 0.0 });
         if (zoom - self.zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
             self.zoom = zoom;
         }
         // The mods' look (ui.skin), rebuilt when it changes.
         if let Some(s) = w.lua.skin_since(self.skin_ver.get()) {
-            self.skin_ver.set(s.ver);
-            let c = |c: [u8; 4]| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-            self.theme.set_skin(s.colours.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), c(e.1)))).collect());
-            let sprites: Vec<_> = s
-                .sprites
-                .iter()
-                .filter_map(|(k, v)| v.last().map(|e| (k.clone(), (e.1.key.clone(), e.1.img.clone()))))
-                .collect();
-            let frames: Vec<_> = s
-                .frames
-                .iter()
-                .filter_map(|(k, v)| {
-                    v.last().map(|e| {
-                        (
-                            k.clone(),
-                            e.1.border.as_ref().map(|b| (b.key.clone(), b.img.clone())),
-                            e.1.top.map(c),
-                            e.1.bottom.map(c),
-                        )
-                    })
-                })
-                .collect();
-            self.art.set_skin(ctx, &sprites, &frames);
-            // egui's widget colours come from the palette.
-            self.styled = false;
+            self.apply_skin(ctx, &s);
         }
         // egui's text (tooltips, the few labels without a size) a little larger than its defaults.
         if !self.styled {
@@ -324,7 +447,10 @@ impl Modern {
                 (self.theme.color("bronze"), self.theme.color("gold"), self.theme.color("charcoal"));
             ctx.all_styles_mut(|s| {
                 use egui::TextStyle as T;
-                for (t, size) in [(T::Body, 14.5), (T::Button, 14.5), (T::Small, 12.5), (T::Monospace, 14.0)] {
+                let small = self.theme.small;
+                for (t, size) in
+                    [(T::Body, small), (T::Button, small), (T::Small, small - 2.0), (T::Monospace, small - 0.5)]
+                {
                     if let Some(f) = s.text_styles.get_mut(&t) {
                         f.size = size;
                     }
@@ -512,7 +638,7 @@ fn pointers(m: &Modern, ctx: &Context, w: &World) {
     let bob = (ctx.input(|i| i.time) as f32 * 5.0).sin() * 3.0;
     for &(fx, fy, kind, tint) in &w.modern_pointers {
         let (name, colour) =
-            if kind == 1 { ("indicators/target_arrow", Color32::from_gray(170)) } else { pointer_look(tint) };
+            if kind == 1 { ("indicators/target_arrow", m.theme.color("pointer_idle")) } else { pointer_look(m, tint) };
         let Some(sp) = m.art.sprite(name) else { continue };
         let tip = pos2(s.min.x + fx * s.width(), s.min.y + fy * s.height() + bob);
         let size = 40.0;
@@ -523,10 +649,10 @@ fn pointers(m: &Modern, ctx: &Context, w: &World) {
 
 /// The pack's arrow for a retail cursor tint: the plain one gold, blue (in range) the subtarget arrow, yellow (its
 /// edge) gold, red (out of range) gold turned red.
-fn pointer_look(tint: u32) -> (&'static str, Color32) {
+fn pointer_look(m: &Modern, tint: u32) -> (&'static str, Color32) {
     match tint & 0x00ff_ffff {
         0x40_40d0 => ("indicators/subtarget", Color32::WHITE),
-        0xd0_4040 => ("indicators/target_arrow", Color32::from_rgb(255, 110, 90)),
+        0xd0_4040 => ("indicators/target_arrow", m.theme.color("pointer_far")),
         _ => ("indicators/target_arrow", Color32::WHITE),
     }
 }
@@ -681,9 +807,56 @@ fn focus_panel(w: &World) -> Option<&'static str> {
     })
 }
 
-/// The panel margins inside the frame; the resizable one keeps a taller strip below for its glyph.
-const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
-const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
+/// Two columns `gap` apart for a screen that may be narrower than they were drawn for: the widths themselves when
+/// they fit beside the window's frame, else the first shrunk to `min` at least and then the second, as far as the
+/// screen asks (a window still too wide slides sideways, `Panels::show`).
+pub(super) fn squeeze(m: &Modern, ctx: &Context, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
+    squeeze_into(ctx.content_rect().width() - m.theme.margin().sum().x, first, second, gap, min)
+}
+
+/// `squeeze` for `room` inside the frame.
+fn squeeze_into(room: f32, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
+    let over = first + gap + second - room;
+    if over <= 0.0 {
+        return (first, second);
+    }
+    let a = (first - over).max(min.0.min(first));
+    let b = (second - (over - (first - a))).max(min.1.min(second));
+    (a, b)
+}
+
+/// The radius of the screen's rounded corners in the interface's points (corners.rs): a desktop's window has none.
+pub(super) fn screen_corner() -> f32 {
+    0.0
+}
+
+/// The places a skin gives the panels in place of the client's (ui.skin.place), by panel; `Modern::apply_skin` keeps
+/// it. A place the player has saved comes before either.
+static SKIN_PLACES: std::sync::Mutex<std::collections::BTreeMap<String, Place>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// What `default_place` goes by of the HUD's look (`Modern::set_hud`): bit 0 the location is a line on the top row,
+/// bit 1 the status icons are along it.
+static PLACES_LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
+/// handheld's or a phone's panel). The chat window takes its whole width there (chat.rs) and the main menu opens its
+/// categories in its own panel (command.rs).
+pub(super) fn narrow(ctx: &Context) -> bool {
+    let narrow = ctx.content_rect().width() < 700.0;
+    NARROW_PLACES.store(narrow, std::sync::atomic::Ordering::Relaxed);
+    narrow
+}
+
+/// The screen was narrow when `narrow` was last asked: `default_place` puts the action menu at the top right then.
+static NARROW_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ours (not retail): on a narrow screen the action menu, the category window it opens and the list that opens
+/// are one panel at one place, each standing in for the one before it (the id the three are shown under); on a
+/// wider screen each is a panel of its own, the list on the categories on the menu.
+pub(super) fn action_panel<'a>(ctx: &Context, own: &'a str) -> &'a str {
+    if narrow(ctx) { "combat" } else { own }
+}
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
@@ -710,12 +883,40 @@ fn default_place(id: &str) -> Place {
     let at = |x, y| Place { x, y, ..Default::default() };
     let on =
         |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 4.0, dx: 0.0, right: false }), ..Default::default() };
+    // Flush on a panel, at its left: a panel not shown then leaves what sits on it exactly where the next one down
+    // puts it.
+    let flush =
+        |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 0.0, dx: 0.0, right: false }), ..Default::default() };
+    if let Some(p) = SKIN_PLACES.lock().unwrap().get(id) {
+        return p.clone();
+    }
+    // The places that follow a form a skin picked (ui.skin.panel): the location as a line stands beside the network
+    // box, the status icons from the left of the same row, and the action menu, which rides the location panel, on
+    // the macro bar instead. Where everything else stands is the client's below or the skin's (ui.skin.place).
+    let look = PLACES_LOOK.load(std::sync::atomic::Ordering::Relaxed);
+    let (line, icons) = (look & 1 != 0, look & 2 != 0);
     match id {
         "chat" => Place { x: 0.0121, b: 0.9998, ..Default::default() },
+        // The location line just left of the network box and level with it; the status icons from the left edge
+        // of the same row (hud.rs `where_compact`, `status_panel`). Until the box has been drawn, near there.
+        "where" if line => match hud::top_row_place() {
+            (x, y) if x > 0.0 => at(-x, y),
+            _ => at(-0.19, 0.018),
+        },
+        "status" if icons => at(0.026, 0.018),
+        // On a narrow screen the action menu drops from the top right, under where a hand's buttons are, clear of
+        // the party list and the chat window; the categories and the list take its place (`action_panel`).
+        "combat" if line && NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) => at(-0.032, 0.232),
+        "combat" if line => on("macro bar"),
         "party" => Place { x: 0.8836, b: 0.9992, ..Default::default() },
-        "where" => {
-            Place { dock: Some(Dock { to: "chat".into(), gap: -0.5, dx: 1.25, right: false }), ..Default::default() }
-        }
+        // Ours: the compact party window's strip of our vitals on the chat window, the macro bar on it; neither
+        // shown, the location panel is on the chat window as before.
+        "vitals" => flush("chat"),
+        "macro bar" => flush("vitals"),
+        "where" => Place {
+            dock: Some(Dock { to: "macro bar".into(), gap: -0.5, dx: 1.25, right: false }),
+            ..Default::default()
+        },
         "combat" => on("where"),
         "target" => on("party"),
         // Ours: the focus and last targets on the target panel.
@@ -918,11 +1119,11 @@ fn log_list(
         ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
         egui::ScrollArea::vertical()
             .id_salt((id, "rows"))
-            .max_height(8.0 * (ROW + 2.0))
+            .max_height(8.0 * (m.theme.row(ROW) + 2.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (k, (text, base)) in rows.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(W - 58.0, ROW), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(vec2(W - 58.0, m.theme.row(ROW)), Sense::click());
                     let face = match () {
                         _ if k == cursor => "controls/list_row_selected",
                         _ if resp.hovered() => "controls/list_row_hover",
@@ -1025,6 +1226,8 @@ struct Show<'s> {
     cap: f32,
     /// The height it grows back to, when it folds or grows (the chat window): its whole room for ui.native.rect.
     full: Option<f32>,
+    /// The room inside the frame in place of the frame's own (a slim panel that draws its ground itself).
+    margin: Option<egui::Margin>,
 }
 
 impl Default for Show<'_> {
@@ -1040,6 +1243,7 @@ impl Default for Show<'_> {
             fold: 1.0,
             cap: 0.0,
             full: None,
+            margin: None,
         }
     }
 }
@@ -1247,7 +1451,14 @@ impl<'a> Panels<'a> {
         let (m, ctx) = (self.m, self.ctx);
         let screen = ctx.content_rect();
         let mut place = self.place(id);
-        let room = if o.resizable { self.room(id, o.size) } else { o.size };
+        // A resizable panel is never wider than the screen: a width saved on a larger one (or at another size of
+        // the interface) would put its right edge, and its grip, where nothing reaches them.
+        let room = if o.resizable {
+            let r = self.room(id, o.size);
+            vec2(r.x.min(screen.width()), r.y)
+        } else {
+            o.size
+        };
         let h = o.height.or_else(|| m.rects.borrow().get(id).map(|r| r.height())).unwrap_or(0.0);
         // A mod's top left (window pixels, negative from the right or bottom edge) makes it a panel at a fixed point:
         // the player's drag no longer moves it, and its place stays saved.
@@ -1287,10 +1498,22 @@ impl<'a> Panels<'a> {
             let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
             pos = on_screen(Rect::from_min_size(pos, vec2(w, h)), screen);
         }
-        let margin = if o.resizable { ROOM_MARGIN } else { MARGIN };
+        let margin = o.margin.unwrap_or(if o.resizable { m.theme.room_margin() } else { m.theme.margin() });
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };
+        // Ours (not retail): for a skin that asks (ui.skin.style("corners", "avoid")), a panel standing in one of
+        // the screen's rounded corners is moved out of it (corners.rs); the edges between the corners are any
+        // panel's to stand on. Only a panel at the place the client or the skin gave it: one the player has put
+        // somewhere stays there, a corner included (the user, 2026-12-08: "if the user does it on purposes, you
+        // should probably allow it").
+        let corner = m.theme.corner();
+        let pos = if corner <= 0.0 || self.layout.get(id).is_some() {
+            pos
+        } else {
+            let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
+            pos + corners::out_of(Rect::from_min_size(pos, vec2(w, h)), ctx.viewport_rect(), corner)
+        };
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
             .order(Order::Middle)
@@ -1320,17 +1543,36 @@ impl<'a> Panels<'a> {
                     ui.spacing_mut().item_spacing.y = keep;
                 }
                 let inner = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
-                    ui.set_width(room.x - margin.sum().x);
+                    // A window drawn wider than the screen (a small window, a phone) is held to the screen and its
+                    // contents slide sideways under the title, instead of standing partly off the screen where
+                    // nothing reaches them.
+                    let (inside, fits) = (room.x - margin.sum().x, screen.width() - margin.sum().x);
+                    let pans = !o.resizable && at.is_none() && inside > fits;
+                    ui.set_width(if pans { fits } else { inside });
                     ui.visuals_mut().override_text_color = Some(m.theme.color("text"));
                     if let Some(t) = &title {
                         title_row(ui, m, t);
                         ui.add_space(6.0);
                     }
-                    add(ui, room);
+                    if pans {
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("modern pan", id))
+                            .max_width(fits)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_width(inside);
+                                add(ui, room);
+                            });
+                    } else {
+                        add(ui, room);
+                    }
                 });
                 let r = inner.response.rect;
                 let showing = Rect::from_min_max(pos2(r.min.x, r.max.y - r.height() * fold), r.max);
-                ui.painter().set(bg, paint::faded(borders::window(m, frame, showing), alpha));
+                // A panel along a round glass's bottom edge is framed to the glass's corners (a skin's corners style).
+                let shape = borders::on_glass(m, frame, showing, ui.ctx().viewport_rect())
+                    .unwrap_or_else(|| borders::window(m, frame, showing));
+                ui.painter().set(bg, paint::faded(shape, alpha));
                 if !o.resizable {
                     return None;
                 }
@@ -1824,6 +2066,16 @@ pub(super) fn one_line(
 mod layout_tests {
     use super::{display_key, layout_of, name_lines};
 
+    /// Columns that fit are left alone; too wide, the first gives way to its least width, then the second.
+    #[test]
+    fn squeeze_narrows_the_first_column_first() {
+        use super::squeeze_into;
+        assert_eq!(squeeze_into(700.0, 190.0, 400.0, 18.0, (150.0, 300.0)), (190.0, 400.0));
+        assert_eq!(squeeze_into(582.0, 190.0, 400.0, 18.0, (150.0, 300.0)), (164.0, 400.0));
+        assert_eq!(squeeze_into(582.0, 230.0, 430.0, 18.0, (150.0, 320.0)), (150.0, 414.0));
+        assert_eq!(squeeze_into(300.0, 230.0, 430.0, 18.0, (150.0, 320.0)), (150.0, 320.0));
+    }
+
     #[test]
     fn long_names_break_like_the_target_window() {
         // 10 px a char.
@@ -2030,14 +2282,22 @@ mod panel_tests {
         m.art.set_skin(
             &ctx,
             &[("gauges/hp_full".into(), ("test hp".into(), img))],
-            &[("window_normal".into(), None, Some(red), None)],
+            &HashMap::from([("gauges/hp_full".to_string(), [3.0, 1.0, 3.0, 1.0])]),
+            &[theme::SkinFrame {
+                name: "window_normal".into(),
+                top: Some(red),
+                corner: Some(12.0),
+                ..Default::default()
+            }],
+            "game art ",
         );
         let s = m.art.sprite("gauges/hp_full").unwrap();
         assert_ne!(s.tex, base.tex);
-        assert_eq!((s.size, s.margins), (base.size, base.margins));
+        assert_eq!((s.size, s.margins), (base.size, Some([3.0, 1.0, 3.0, 1.0])));
         assert_eq!(s.px, 64.0 / base.size.x);
         assert_eq!(m.art.frame("window_normal").unwrap().gradient[0], red);
-        m.art.set_skin(&ctx, &[], &[]);
+        assert_eq!(m.art.frame("window_normal").unwrap().corner, 12.0);
+        m.art.set_skin(&ctx, &[], &HashMap::new(), &[], "game art ");
         assert_eq!(m.art.sprite("gauges/hp_full").unwrap().tex, base.tex);
         m.theme.set_skin(HashMap::from([("gold".to_string(), red)]));
         assert_eq!(m.theme.color("gold"), red);

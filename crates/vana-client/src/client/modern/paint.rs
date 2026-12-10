@@ -72,6 +72,35 @@ pub fn window(f: &Frame, r: Rect, k: f32, opacity: f32) -> Shape {
         g.add_triangle(a, a + 1, a + 2);
         g.add_triangle(a + 1, a + 3, a + 2);
     }
+    // A skin's ground in place of the gradient: its tile repeated from the interior's top left, the last of each row
+    // and column cut short, under its colour from the top's to the bottom's.
+    if let Some((tex, size, top, bottom)) = &f.ground {
+        let (tw, th) = (size.x * k, size.y * k);
+        if tw >= 0.5 && th >= 0.5 {
+            g = Mesh::with_texture(tex.id());
+            let tint = |y: f32| top.lerp_to_gamma(*bottom, (y - inner.top()) / inner.height()).gamma_multiply(opacity);
+            let mut y = inner.top();
+            while y < inner.bottom() - 0.01 {
+                let h = th.min(inner.bottom() - y);
+                let mut x = inner.left();
+                while x < inner.right() - 0.01 {
+                    let w = tw.min(inner.right() - x);
+                    let at = g.vertices.len() as u32;
+                    for (dx, dy) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)] {
+                        g.vertices.push(egui::epaint::Vertex {
+                            pos: pos2(x + dx, y + dy),
+                            uv: pos2(dx / tw, dy / th),
+                            color: tint(y + dy),
+                        });
+                    }
+                    g.add_triangle(at, at + 1, at + 2);
+                    g.add_triangle(at + 1, at + 3, at + 2);
+                    x += w;
+                }
+                y += h;
+            }
+        }
+    }
     let mut b = Mesh::with_texture(f.border.id());
     let (c, s) = (f.corner * k, (f.size - 2.0 * f.corner) * k);
     let (u0, u1) = (f.corner / f.size, 1.0 - f.corner / f.size);
@@ -193,7 +222,15 @@ mod tests {
     fn window_frame_with_no_room() {
         let ctx = egui::Context::default();
         let border = ctx.load_texture("t", egui::ColorImage::new([4, 4], vec![Color32::WHITE; 16]), Default::default());
-        let f = Frame { border, gradient: vec![Color32::BLACK, Color32::WHITE], size: 64.0, corner: 16.0, inset: 4.0 };
+        let f = Frame {
+            border,
+            game: false,
+            ground: None,
+            gradient: vec![Color32::BLACK, Color32::WHITE],
+            size: 64.0,
+            corner: 16.0,
+            inset: 4.0,
+        };
         for r in [
             Rect::from_min_size(pos2(10.0, 10.0), vec2(300.0, 0.0)),
             Rect::from_min_size(pos2(10.0, 10.0), vec2(0.0, 200.0)),

@@ -359,7 +359,7 @@ fn list(
         ui.label(egui::RichText::new("Nothing you can wear there now.").size(m.theme.ui).color(m.theme.color("muted")));
     }
     for (k, x) in v.rows.iter().skip(v.scroll).take(MODERN_ROWS).enumerate() {
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click_and_drag());
         if x.reach != Reach::Far {
             resp.dnd_set_drag_payload(Gear::Row(x.clone()));
         }
@@ -370,7 +370,7 @@ fn list(
             _ => "controls/list_row_normal",
         };
         super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
-        let dim = if x.reach == Reach::Far { Color32::from_gray(110) } else { Color32::WHITE };
+        let dim = if x.reach == Reach::Far { m.theme.color("dim") } else { Color32::WHITE };
         if let Some(t) = icons.get(k).copied().flatten() {
             ui.painter().image(
                 t,
@@ -417,8 +417,9 @@ fn list(
     let track =
         Rect::from_min_max(pos2(ui.max_rect().max.x + 6.0, top.y), pos2(ui.max_rect().max.x + 14.0, ui.cursor().min.y));
     super::kit::bar(ui.painter(), m, track, v.rows.len(), MODERN_ROWS, v.scroll);
-    let area = Rect::from_min_max(top, pos2(ui.max_rect().max.x, ui.cursor().min.y.max(top.y + ROW)));
-    if ui.rect_contains_pointer(area) {
+    let area = Rect::from_min_max(top, pos2(ui.max_rect().max.x, ui.cursor().min.y.max(top.y + m.theme.row(ROW))));
+    mouse.wheel = super::kit::drag_wheel(ui, m, area, "equip", m.theme.row(ROW));
+    if mouse.wheel == 0.0 && ui.rect_contains_pointer(area) {
         mouse.wheel = ui.input(|i| {
             i.events
                 .iter()

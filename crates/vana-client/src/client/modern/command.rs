@@ -251,9 +251,53 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         return;
     }
     let m = p.m;
+    // On a screen with no room for the menu beside the window it opened (a phone), the window stands alone: the
+    // menu drew over it, and nothing in the window could be reached. The menu is back when the window closes.
+    // (Room for the window, the menu and a submenu: the submenu opens over the window's place.)
+    if m.rects
+        .borrow()
+        .get("window")
+        .is_some_and(|r| r.width() + 2.0 * (SUB_GAP + 250.0) > p.ctx.content_rect().width())
+    {
+        return;
+    }
     let list_top = top(w);
     w.cmd.top = w.cmd.top.min(list_top.len() - 1);
     let c = w.cmd;
+    // Ours (not retail): on a narrow screen a category opens in the menu's own panel, its rows in the menu's place
+    // under a row that goes back. Beside the menu a submenu would stand over what the screen has no other room
+    // for (the party list, the chat window).
+    if let (true, Kind::Sub(list), Some(sub)) = (super::narrow(p.ctx), &list_top[c.top].kind, c.sub) {
+        let (cat, list) = (list_top[c.top], *list);
+        let (mut back, mut sub_click) = (false, None);
+        p.panel(
+            "command",
+            Some(Title { icon: Some(cat.icon), text: cat.label, note: None, name: false }),
+            250.0,
+            |ui| {
+                let resp =
+                    super::rows::menu_row(ui, m, "controls/arrow_left", "Menu", false, false, false, false, false);
+                super::kit::pad_badge(
+                    ui.painter(),
+                    m,
+                    resp.rect.right_center() - egui::vec2(18.0, 0.0),
+                    super::kit::PAD_CANCEL,
+                );
+                back = resp.clicked();
+                sub_click = rows(ui, m, w, &list.iter().collect::<Vec<_>>(), Some(sub), None, false);
+            },
+        );
+        if back {
+            w.cmd.sub = None;
+            w.sounds.push(Se::Cancel as u32);
+        } else if let Some(k) = sub_click
+            && let Some(e) = list.get(k)
+        {
+            w.cmd.sub = Some(k);
+            pick(w, e);
+        }
+        return;
+    }
     let mut top_click = None;
     let rect = p.panel("command", Some(Title { icon: None, text: "Menu", note: None, name: false }), 250.0, |ui| {
         top_click = rows(ui, m, w, &list_top, c.sub.is_none().then_some(c.top), c.sub.map(|_| c.top), c.left);

@@ -16012,6 +16012,10 @@ impl App {
         let size = self.cfg.ui_size(window);
         self.ui_k = (size[0] as f32 / window[0].max(1) as f32, size[1] as f32 / window[1].max(1) as f32);
         let k = self.ui_k;
+        if let Some(mo) = &self.modern {
+            // A skin's game art (not retail: the modern interface) is drawn at the classic interface's pixel.
+            mo.texel.set((1.0 / k.1.max(0.01) / ctx.pixels_per_point().max(0.01)).clamp(0.25, 8.0));
+        }
         if let Phase::World(w) = &self.phase {
             w.lua.set_view(window, k);
         }
@@ -16019,6 +16023,7 @@ impl App {
         let ppp = ctx.pixels_per_point();
         if let Some(m) = &self.modern {
             m.set_opacity(self.cfg.modern_opacity);
+            m.set_pad(self.gamepad.connected());
         }
         let ptr_dy = self.ptr_shift();
         let swallow = ctx.input(|i| i.pointer.primary_released()) && std::mem::take(&mut self.swallow_click);
@@ -17853,6 +17858,12 @@ impl App {
                     if let Some(gu) = self.game_ui.as_ref() {
                         gu.modern_order.borrow_mut().clear();
                     }
+                }
+                // A skin's frame (ui.skin), or a line-drawn border style's, for the retail windows drawn under Modern.
+                if let (Some(m), Some(gu)) = (self.modern.as_ref(), self.game_ui.as_mut())
+                    && let Some(fi) = m.take_retail_frame()
+                {
+                    gu.modern_frame_image(fi);
                 }
                 // What the Config windows and the settings screen hand to the app.
                 let keys = [world.cam_keys[1] as u32, world.cam_keys[0] as u32];

@@ -306,20 +306,42 @@ fn effects_grid(
     per: usize,
     small: bool,
     cursor: Option<usize>,
+    pick: bool,
 ) {
     let m = p.m;
+    // A picked icon that is gone (the effect wore off) is let go.
+    if pick && m.status_pick.get().is_some_and(|n| n >= effects.len()) {
+        m.status_pick.set(None);
+    }
     for (row, chunk) in effects.chunks(per).enumerate() {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size + 19.0), Sense::hover());
         for (k, e) in chunk.iter().enumerate() {
             let at = Rect::from_min_size(pos2(r.min.x + k as f32 * step, r.min.y), vec2(size, size));
             effect_icon(p, ui.painter(), e, at, small);
             show_effect_tip(ui, m, at, e);
+            // In the touch sizes a tap picks the icon (a finger has no hover for the tooltip): `status_card` shows
+            // what it is; a tap on it again lets it go.
+            if pick && m.theme.touch() {
+                let n = row * per + k;
+                if ui.interact(at, ui.scope_id().with(("status pick", n)), Sense::click()).clicked() {
+                    m.status_pick.set((m.status_pick.get() != Some(n)).then_some(n));
+                }
+                if m.status_pick.get() == Some(n) {
+                    ui.painter().rect_stroke(
+                        at.expand(1.0),
+                        4.0,
+                        egui::Stroke::new(2.0, m.theme.color("focus")),
+                        egui::StrokeKind::Outside,
+                    );
+                    status_card(ui.ctx(), m, at, e);
+                }
+            }
             // Retail's cursor box (anc_equi) in its orange-red, on the icon's cell, clear of the time under it.
             if cursor == Some(row * per + k) {
                 ui.painter().rect_stroke(
                     at.expand(1.0),
                     4.0,
-                    egui::Stroke::new(2.0, Color32::from_rgb(0xff, 0x6a, 0x2a)),
+                    egui::Stroke::new(2.0, m.theme.color("status_cursor")),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -337,6 +359,62 @@ fn effects_grid(
     }
 }
 
+/// Ours (not retail): the card of the status icon a finger picked (the touch sizes), under the icon at `at`: its
+/// name, what it does and the time left (the tooltip's text), and a Cancel button, which asks `draw` to cancel it
+/// through the status cursor's own cancel (client/buffs.rs `cancel`: an effect that can't be cancelled stays). A
+/// tap anywhere else lets the icon go.
+fn status_card(ctx: &egui::Context, m: &Modern, at: Rect, e: &Effect) {
+    let Some((text, rem)) = &e.tip else { return };
+    let screen = ctx.content_rect();
+    let width = 260.0f32.min(screen.width() - 16.0);
+    let x = at.min.x.clamp(screen.min.x + 8.0, (screen.max.x - width - 8.0).max(screen.min.x + 8.0));
+    let area = egui::Area::new(egui::Id::unique("modern status card"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(x, at.max.y + 24.0))
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(m.theme.color("charcoal"))
+                .stroke(egui::Stroke::new(1.0, m.theme.color("bronze")))
+                .corner_radius(6)
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.set_width(width - 24.0);
+                    ui.label(
+                        egui::RichText::new(&text.0)
+                            .size(m.theme.ui)
+                            .family(FontFamily::Name(super::STRONG.into()))
+                            .color(m.theme.color("gold")),
+                    );
+                    if !text.1.is_empty() {
+                        ui.label(egui::RichText::new(&text.1).size(m.theme.small).color(m.theme.color("text")));
+                    }
+                    if let Some(r) = rem.filter(|r| *r > 0) {
+                        let t = if r >= 3600 {
+                            format!("{}:{:02}:{:02} left", r / 3600, r / 60 % 60, r % 60)
+                        } else {
+                            format!("{}:{:02} left", r / 60, r % 60)
+                        };
+                        ui.label(egui::RichText::new(t).size(m.theme.small).color(m.theme.color("muted")));
+                    }
+                    if let Icon::Game(id) = e.icon {
+                        ui.add_space(6.0);
+                        if super::kit::button(ui, m, "Cancel", 0.0, super::kit::Btn::default()).clicked() {
+                            m.status_cancel.set(Some(id));
+                            m.status_pick.set(None);
+                        }
+                    }
+                });
+        });
+    // A press that began off the card and off the icon lets the icon go.
+    if ctx.input(|i| i.pointer.any_pressed())
+        && let Some(p) = ctx.input(|i| i.pointer.interact_pos())
+        && !area.response.rect.contains(p)
+        && !at.contains(p)
+    {
+        m.status_pick.set(None);
+    }
+}
+
 /// Our effects alone (the name, jobs and bars are the party window's): their icons and times, shown while any.
 pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     if v.effects.is_empty() {
@@ -350,13 +428,35 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
         p.this.insert("status".into(), r);
         return;
     }
+    // In the compact layout they share the top row with the top bar's title and help boxes, which are up while a
+    // menu is: under them they give way, as the location line does.
+    if let (Some(_), Some((span, alpha)), Some(r)) =
+        (p.m.top_row.get(), p.m.top_bar.get(), p.m.rects.borrow().get("status").copied())
+        && alpha > 0.0
+        && span.intersects(r)
+    {
+        p.this.insert("status".into(), r);
+        return;
+    }
     let look = p.look();
-    let per = v.effects.len().min(FX_ROW);
-    let width = super::MARGIN.sum().x + (per - 1) as f32 * FX_STEP + FX;
-    // No frame: the icons alone (movable all the same).
-    p.framed("status", None, width, "none", |ui| {
-        effects_grid(ui, look, &v.effects, FX, FX_STEP, FX_ROW, small, v.cursor)
+    // Beside the compact party window the icons share the top row with the location line and the network box: as
+    // many to a row as fit from the panel's left to the location line (the user, 2026-12-07: "move the buffs up
+    // into this space. if the buffs overflow, they occupy a second row"), two at least.
+    let room = p.m.top_row.get().and_then(|net| {
+        let rects = p.m.rects.borrow();
+        let left = rects.get("status").map_or(p.ctx.content_rect().min.x + 16.0, |r| r.min.x);
+        let right = rects.get("where").map_or(net.min.x, |r| r.min.x.min(net.min.x));
+        (right > left).then(|| (((right - left - 8.0 - FX) / FX_STEP).floor() as usize + 1).clamp(2, FX_ROW))
     });
+    let row = room.unwrap_or(FX_ROW);
+    let per = v.effects.len().min(row);
+    // Beside the compact party window the panel is its icons and no more: the frame's margins round them, which
+    // show nothing, took the taps and drags meant for what stood under them (the user, on a phone, 2026-12-08).
+    let margin = p.m.hud.get().status_icons.then_some(SLIM);
+    let width = margin.unwrap_or(p.m.theme.margin()).sum().x + (per - 1) as f32 * FX_STEP + FX;
+    // No frame: the icons alone (movable all the same).
+    let show = super::Show { size: vec2(width, 0.0), frame: "none", margin, ..Default::default() };
+    p.show("status", show, |ui, _| effects_grid(ui, look, &v.effects, FX, FX_STEP, row, small, v.cursor, true));
 }
 
 /// Row heights: party rows carry an MP bar under the HP bar, alliance rows not.
@@ -493,7 +593,7 @@ fn exp_bar(p: &Panels, id: &str, r: Rect, e: &ExpView) {
     painter.add(paint::faded(paint::nine_slice(&empty, bar, k, Color32::WHITE), a));
     let f = if e.next > 0 { (e.now as f32 / e.next as f32).clamp(0.0, 1.0) } else { 0.0 };
     if f > 0.0 {
-        let tint = if e.capped { Color32::from_rgb(120, 170, 255) } else { Color32::WHITE };
+        let tint = if e.capped { m.theme.color("capped") } else { Color32::WHITE };
         let clip = Rect::from_min_max(bar.min, pos2(bar.min.x + bar.width() * f, bar.max.y));
         painter
             .with_clip_rect(clip.intersect(painter.clip_rect()))
@@ -540,33 +640,74 @@ pub fn party_panel(
     rest: Option<Shown>,
     exp: Option<&ExpView>,
 ) -> Option<PartyPick> {
-    if rows.is_empty() {
+    let (m, look) = (p.m, p.look());
+    // What a skin says of the party window (ui.skin.panel): the client's own unless one does.
+    let hl = m.hud.get();
+    let full = id == "party";
+    // Our own row is in the list unless a skin leaves it out.
+    let rows = if full && !hl.party_own && rows.first().is_some_and(|r| r.slot == 0) { &rows[1..] } else { rows };
+    // Rows without numbers are slim ones, pets and the fellow too; a list of those may be pets alone.
+    let slim = !hl.party_numbers;
+    if rows.is_empty() && (!slim || pets.is_empty()) {
         return None;
     }
-    let (m, look) = (p.m, p.look());
-    let full = id == "party";
-    let row_h = if full { PARTY_ROW } else { ALLY_ROW };
+    let (rest, exp) = (rest.filter(|_| hl.party_rest), exp.filter(|_| hl.party_experience && hl.party_frame));
+    let own_h = if full { PARTY_ROW } else { ALLY_ROW };
+    let row_h = if slim {
+        m.theme.control(hl.party_row.unwrap_or(SLIM_ROW))
+    } else {
+        hl.party_row.map_or(own_h, |h| h.max(own_h))
+    };
     let note = (title != "Solo").then(|| format!("{} / 6", rows.len()));
     // Margins, the title row (28, egui's 3 under it, our 6), the rest tick's strip, the rows 4 apart.
     let n = rows.len() as f32;
     let strip = if rest.is_some() { REST_H } else { 0.0 };
     let cap = if exp.is_some() { EXP_CAP } else { 0.0 };
-    let pets_h = pets.len() as f32 * (PET_ROW + 4.0);
-    let height = cap + super::MARGIN.sum().y + 37.0 + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
+    let pets_h = pets.len() as f32 * (if slim { row_h } else { PET_ROW } + 4.0);
+    let title_h = if hl.party_title { 37.0 } else { 0.0 };
+    let margin_y = if hl.party_frame { m.theme.margin().sum().y } else { SLIM.sum().y };
+    let height = cap + margin_y + title_h + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
     let mut clicked = None;
-    let show = super::Show {
-        title: Some(Title { icon: None, text: title, note: note.as_deref(), name: false }),
-        size: vec2(340.0, 0.0),
+    let mut show = super::Show {
+        title: hl.party_title.then_some(Title { icon: None, text: title, note: note.as_deref(), name: false }),
+        size: vec2(hl.party_width, 0.0),
         height: Some(height),
         cap,
         ..Default::default()
     };
+    // No window frame: each row is a plate of its own, so the list is as wide as its rows and the world shows
+    // between them.
+    if !hl.party_frame {
+        show.frame = "none";
+        show.margin = Some(SLIM);
+        show.size.x += SLIM.sum().x;
+    }
     let shown = p.show(id, show, |ui, _| {
         ui.spacing_mut().item_spacing.y = 0.0;
         if let Some(r) = rest {
             rest_strip(ui, m, r);
         }
         for (i, row) in rows.iter().enumerate() {
+            if slim {
+                let here = row.here.as_ref();
+                let ink = if here.is_some() { m.theme.color("text") } else { m.theme.color("muted") };
+                let resp = slim_row(
+                    ui,
+                    m,
+                    row_h,
+                    hl.party_frame,
+                    i,
+                    row.marked,
+                    row.icon.as_deref().map(|j| (j, row.level)),
+                    (&row.name, ink),
+                    here.map(|v| (v.hpf, v.mpf)).ok_or(row.zone.as_str()),
+                );
+                if resp.clicked() {
+                    clicked = Some(PartyPick::Slot(row.slot));
+                }
+                row_menu(m, &resp, row.slot);
+                continue;
+            }
             if i > 0 {
                 ui.add_space(4.0);
             }
@@ -581,11 +722,17 @@ pub fn party_panel(
                 "controls/list_row_disabled"
             };
             let painter = ui.painter();
-            super::rows::face(painter, m, r, sprite, Color32::WHITE);
+            if hl.party_frame {
+                super::rows::face(painter, m, r, sprite, Color32::WHITE);
+            } else {
+                let edge =
+                    if row.marked { m.theme.color("focus") } else { m.theme.color("bronze").gamma_multiply(0.8) };
+                plate(painter, m, r, edge, resp.hovered());
+            }
             // The hand at the row's left, reaching over the frame (retail's anc2s over the log's edge): the pack's arrow
             // turned to point at the row.
             if let Some(tint) = row.hand {
-                let (name, colour) = super::pointer_look(tint);
+                let (name, colour) = super::pointer_look(m, tint);
                 if let Some(s) = m.art.sprite(name) {
                     let a = Rect::from_min_size(pos2(r.min.x - 40.0, r.center().y - 14.0), vec2(28.0, 28.0));
                     ui.ctx().layer_painter(painter.layer_id()).add(paint::turned(&s, a, 1, colour));
@@ -724,7 +871,21 @@ pub fn party_panel(
             }
             row_menu(m, &resp, row.slot);
         }
-        for pet in pets {
+        for (k, pet) in pets.iter().enumerate() {
+            if slim {
+                let ink = if pet.pet { m.theme.color("text") } else { m.theme.color("focus") };
+                let under = if pet.gauge {
+                    Ok((pet.hpp as f32 / 100.0, None))
+                } else {
+                    Err(if pet.pet { "Pet" } else { "Fellow" })
+                };
+                let resp =
+                    slim_row(ui, m, row_h, hl.party_frame, rows.len() + k, pet.marked, None, (&pet.name, ink), under);
+                if resp.clicked() {
+                    clicked = Some(PartyPick::Entity(pet.id));
+                }
+                continue;
+            }
             ui.add_space(4.0);
             if pet_row(ui, m, pet) {
                 clicked = Some(PartyPick::Entity(pet.id));
@@ -735,6 +896,262 @@ pub fn party_panel(
         exp_bar(p, id, r, e);
     }
     clicked
+}
+
+/// A slim party row's height unless a skin gives one (a finger's, with a skin's `target`).
+const SLIM_ROW: f32 = 40.0;
+/// The room round a slim panel's plates (the compact party list, the vitals strip).
+const SLIM: egui::Margin = egui::Margin { left: 2, right: 2, top: 2, bottom: 2 };
+
+/// A slim panel's ground: a rounded plate filled as the windows are (the frame's interior colour at the panels'
+/// opacity, so a skin's frame colours and their alpha are the plates' too), `edge` round it, a little lighter
+/// under the pointer.
+pub(super) fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bool) {
+    let ground = super::borders::fill(m, "window_normal");
+    let fill = if hovered {
+        ground.lerp_to_gamma(Color32::WHITE.gamma_multiply(ground.a() as f32 / 255.0), 0.08)
+    } else {
+        ground
+    };
+    p.rect(r, m.theme.radius, fill, egui::Stroke::new(m.theme.line, edge), egui::StrokeKind::Inside);
+}
+
+/// Ours (not retail): how the HUD's panels are drawn where a skin may say (ui.skin.panel). The default is the client's
+/// own look, and the client never changes one of these by itself: each is a property of one panel that a skin mod
+/// sets, so a layout for a small screen is a mod and not a mode of the client.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudLook {
+    /// The party window: its width, a row's height (none: the window's own), whether it has its title row, the rest
+    /// tick's strip and the experience bar, whether it is one framed window (else each row is a plate of its own
+    /// and the world shows between them), whether a row has its HP, MP and TP numbers (else the name over thin
+    /// bars), and whether our own row is in it.
+    pub party_width: f32,
+    pub party_row: Option<f32>,
+    pub party_title: bool,
+    pub party_rest: bool,
+    pub party_experience: bool,
+    pub party_frame: bool,
+    pub party_numbers: bool,
+    pub party_own: bool,
+    /// The target: a plate of one line and a thin bar in place of the window, and its width.
+    pub target_plate: bool,
+    pub target_width: f32,
+    /// The location panel as one line on the top row, beside the network box.
+    pub where_line: bool,
+    /// The network box as its meter and percentage alone.
+    pub net_meter: bool,
+    /// The status icons as a panel no larger than the icons, along the top row.
+    pub status_icons: bool,
+    /// Our HP, MP and TP as a strip over the chat window as well.
+    pub vitals: bool,
+    /// The macro bar: both palettes of the open set kept up, to click or tap (macros.rs `macro_bar`).
+    pub macro_bar: bool,
+    /// A held macro palette drawn as the macro bar's one row.
+    pub palette_row: bool,
+}
+
+impl Default for HudLook {
+    fn default() -> Self {
+        HudLook {
+            party_width: 340.0,
+            party_row: None,
+            party_title: true,
+            party_rest: true,
+            party_experience: true,
+            party_frame: true,
+            party_numbers: true,
+            party_own: true,
+            target_plate: false,
+            target_width: 340.0,
+            where_line: false,
+            net_meter: false,
+            status_icons: false,
+            vitals: false,
+            macro_bar: false,
+            palette_row: false,
+        }
+    }
+}
+
+/// What a panel's property takes (ui.skin.panel): yes or no, a number in a range, or one of a form's names (the
+/// first is the client's own).
+pub enum Prop {
+    Flag,
+    Num(f32, f32),
+    Form(&'static [&'static str]),
+}
+
+/// A property's value as a skin gave it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropValue {
+    Flag(bool),
+    Num(f32),
+    Form(String),
+}
+
+/// The panels' properties a skin may set: panel, property, what it takes, and what it is.
+pub const PROPS: &[(&str, &str, Prop, &str)] = &[
+    ("party", "width", Prop::Num(120.0, 600.0), "the window's width in points (340)"),
+    ("party", "row", Prop::Num(32.0, 120.0), "a row's height in points (60; with numbers never under that)"),
+    ("party", "title", Prop::Flag, "the title row (true)"),
+    ("party", "rest", Prop::Flag, "the rest tick's strip (true)"),
+    ("party", "experience", Prop::Flag, "the experience bar on the frame (true; it needs the frame)"),
+    ("party", "frame", Prop::Flag, "one framed window (true), else each row a plate of its own"),
+    ("party", "numbers", Prop::Flag, "a row's HP, MP and TP numbers (true), else the name over thin bars"),
+    ("party", "own", Prop::Flag, "your own row in the list (true)"),
+    ("target", "form", Prop::Form(&["window", "plate"]), "the window, or a plate of one line and a thin bar"),
+    ("target", "width", Prop::Num(160.0, 600.0), "its width in points (340)"),
+    ("where", "form", Prop::Form(&["panel", "line"]), "the panel, or one line on the top row"),
+    ("network", "form", Prop::Form(&["full", "meter"]), "the whole box, or its meter and percentage alone"),
+    ("status", "form", Prop::Form(&["panel", "icons"]), "the panel, or the icons alone along the top row"),
+    ("vitals", "shown", Prop::Flag, "your HP, MP and TP as a strip over the chat window as well (false)"),
+    ("macro bar", "shown", Prop::Flag, "both macro palettes kept up, to click or tap (false)"),
+    ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
+];
+
+impl HudLook {
+    /// The look from what the skins set, by "panel.property"; anything not set is the client's own.
+    pub fn from_props(get: impl Fn(&str) -> Option<PropValue>) -> HudLook {
+        let flag = |k: &str, d: bool| match get(k) {
+            Some(PropValue::Flag(v)) => v,
+            _ => d,
+        };
+        let num = |k: &str| match get(k) {
+            Some(PropValue::Num(v)) => Some(v),
+            _ => None,
+        };
+        let form = |k: &str, name: &str| matches!(get(k), Some(PropValue::Form(v)) if v == name);
+        let d = HudLook::default();
+        HudLook {
+            party_width: num("party.width").unwrap_or(d.party_width),
+            party_row: num("party.row"),
+            party_title: flag("party.title", d.party_title),
+            party_rest: flag("party.rest", d.party_rest),
+            party_experience: flag("party.experience", d.party_experience),
+            party_frame: flag("party.frame", d.party_frame),
+            party_numbers: flag("party.numbers", d.party_numbers),
+            party_own: flag("party.own", d.party_own),
+            target_plate: form("target.form", "plate"),
+            target_width: num("target.width").unwrap_or(d.target_width),
+            where_line: form("where.form", "line"),
+            net_meter: form("network.form", "meter"),
+            status_icons: form("status.form", "icons"),
+            vitals: flag("vitals.shown", d.vitals),
+            macro_bar: flag("macro bar.shown", d.macro_bar),
+            palette_row: flag("macro bar.held", d.palette_row),
+        }
+    }
+}
+
+/// A party row without numbers (ui.skin.panel("party", {numbers = false})): the job with the level on its corner,
+/// the name, and under it the HP bar and a thin MP bar, or a line of text (a member elsewhere has the zone's name
+/// there, so the name keeps the row's width). Its ground is the window's row, or a plate when the list has no
+/// frame.
+#[allow(clippy::too_many_arguments)]
+fn slim_row(
+    ui: &mut Ui,
+    m: &Modern,
+    row_h: f32,
+    framed: bool,
+    k: usize,
+    marked: bool,
+    icon: Option<(&str, u8)>,
+    name: (&str, Color32),
+    under: Result<(f32, Option<f32>), &str>,
+) -> egui::Response {
+    if k > 0 {
+        ui.add_space(4.0);
+    }
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+    let painter = ui.painter();
+    if framed {
+        let sprite = if marked {
+            "controls/list_row_selected"
+        } else if resp.hovered() {
+            "controls/list_row_hover"
+        } else {
+            "controls/list_row_normal"
+        };
+        super::rows::face(painter, m, r, sprite, Color32::WHITE);
+    } else {
+        let edge = if marked { m.theme.color("focus") } else { m.theme.color("bronze").gamma_multiply(0.8) };
+        plate(painter, m, r, edge, resp.hovered());
+    }
+    // The row's contents stand in from its edge.
+    let r = r.shrink2(vec2(8.0, 4.0));
+    let mut x = r.min.x;
+    if let Some((job, level)) = icon {
+        if let Some(s) = m.art.sprite(job) {
+            let at = Rect::from_min_size(pos2(x, r.min.y + 2.0), vec2(20.0, 20.0));
+            painter.add(paint::image(&s, at.min, 20.0, Color32::WHITE));
+            if level > 0 {
+                super::corner_number(painter, at, &level.to_string(), Color32::WHITE);
+            }
+        }
+        x += 26.0;
+    }
+    let font = FontId::new(m.theme.small, FontFamily::Name(super::NAME.into()));
+    let (shown, font) = super::kit::fit(ui, name.0, &font, r.max.x - x, 0.8);
+    painter.text(pos2(x, r.min.y + 12.0), Align2::LEFT_CENTER, shown, font, name.1);
+    match under {
+        Ok((hpf, mpf)) => {
+            bar(ui, m, "hp", Rect::from_min_max(pos2(r.min.x, r.max.y - 15.0), pos2(r.max.x, r.max.y - 7.0)), hpf);
+            if let Some(mpf) = mpf {
+                bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, r.max.y - 5.0), r.max), mpf);
+            }
+        }
+        Err(text) => {
+            let font = FontId::proportional(m.theme.small - 2.0);
+            let (shown, font) = super::kit::fit(ui, text, &font, r.width(), 0.8);
+            painter.text(pos2(r.min.x, r.max.y - 8.0), Align2::LEFT_CENTER, shown, font, m.theme.color("muted"));
+        }
+    }
+    resp
+}
+
+/// Ours (not retail): our HP, MP and TP as three bars in a row over the chat window, each with its number. Drawn
+/// only for a skin that asks (`ui.skin.panel("vitals", {shown = true})`); our row in the party window is a separate
+/// matter (the party panel's `own`).
+pub fn vitals_strip(p: &mut Panels, party: &[PartyRow]) {
+    if !p.m.hud.get().vitals {
+        return;
+    }
+    if let Some(v) = party.first().filter(|r| r.slot == 0).and_then(|r| r.here.as_ref()) {
+        own_strip(p, v);
+    }
+}
+
+fn own_strip(p: &mut Panels, v: &RowVitals) {
+    let (m, ctx) = (p.m, p.ctx);
+    // As wide as the chat window it stands on by default (mod.rs `default_place`), else the screen.
+    let width = m.rects.borrow().get("chat").map_or(ctx.content_rect().width() - 16.0, |r| r.width());
+    let (hp, mp, tp) = (v.hp.to_string(), v.mp.to_string(), v.tp.unwrap_or(0).to_string());
+    let show = super::Show { size: vec2(width, 0.0), frame: "none", margin: Some(SLIM), ..Default::default() };
+    p.show("vitals", show, |ui, _| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        let painter = ui.painter();
+        plate(painter, m, r, m.theme.color("bronze").gamma_multiply(0.8), false);
+        let r = r.shrink2(vec2(12.0, 0.0));
+        // One line: each a label and its number, then its bar in the room left; HP takes the most. 12 between.
+        let font = FontId::new(m.theme.small, FontFamily::Name(super::LABEL.into()));
+        let unit = (r.width() - 24.0) / 7.0;
+        let mut x = r.min.x;
+        for (kind, label, share, f, value, colour) in [
+            ("hp", "HP", 3.0, v.hpf, &hp, v.hp_colour),
+            ("mp", "MP", 2.0, v.mpf.unwrap_or(0.0), &mp, m.theme.color("text")),
+            ("tp", "TP", 2.0, (v.tp.unwrap_or(0) as f32 / 3000.0).min(1.0), &tp, m.theme.color("text")),
+        ] {
+            let end = x + unit * share;
+            let l = painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, label, font.clone(), m.theme.color(kind));
+            let n = painter.text(pos2(l.max.x + 5.0, r.center().y), Align2::LEFT_CENTER, value, font.clone(), colour);
+            // The number's room is its widest digits', so the bar holds still as it changes.
+            let from = l.max.x + 5.0 + widest_digits(ui, value, &font).max(n.width()) + 8.0;
+            if end - from > 12.0 {
+                bar(ui, m, kind, Rect::from_min_max(pos2(from, r.center().y - 4.0), pos2(end, r.center().y + 4.0)), f);
+            }
+            x = end + 12.0;
+        }
+    });
 }
 
 /// A pet or fellow row: a slimmer row with the name, the HP gauge and its percent, and the pet's TP (as party TP shows);
@@ -809,12 +1226,77 @@ fn row_menu(m: &Modern, resp: &egui::Response, slot: usize) {
     }
 }
 
+/// Ours (not retail): the target beside the compact party window (a skin's `ui.skin.panel`), a plate as the
+/// party's rows are: one line with the name in its colour and, at its right, how far it is and its HP percent; a
+/// thin HP bar under it; then, while it casts or readies something, that name over a thinner bar. Locked on, the
+/// plate's edge is the lock's red and the word stands after the name, in place of the full panel's arrows.
+fn target_plate(p: &mut Panels, v: &TargetView) {
+    let m = p.m;
+    let (name_h, bar_h, cast_h) = (22.0, 8.0, if v.cast.is_some() { 26.0 } else { 0.0 });
+    let height = 16.0 + name_h + 4.0 + bar_h + cast_h;
+    let width = (p.ctx.content_rect().width() - 16.0).min(m.hud.get().target_width);
+    let show = super::Show {
+        size: vec2(width + SLIM.sum().x, 0.0),
+        height: Some(SLIM.sum().y + height),
+        frame: "none",
+        margin: Some(SLIM),
+        ..Default::default()
+    };
+    p.show("target", show, |ui, _| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let painter = ui.painter();
+        let red = m.theme.color("hp");
+        plate(painter, m, r, if v.locked { red } else { m.theme.color("bronze").gamma_multiply(0.8) }, false);
+        let r = r.shrink2(vec2(12.0, 8.0));
+        let small = FontId::proportional(m.theme.small);
+        // The figures at the right: the distance, then the HP percent.
+        let figures = match (v.distance, v.hp) {
+            (Some(d), Some((pct, _))) => format!("{d:.1} \u{b7} {pct}%"),
+            (Some(d), None) => format!("{d:.1}"),
+            (None, Some((pct, _))) => format!("{pct}%"),
+            (None, None) => String::new(),
+        };
+        let line = r.min.y + name_h / 2.0;
+        let f =
+            painter.text(pos2(r.max.x, line), Align2::RIGHT_CENTER, &figures, small.clone(), m.theme.color("muted"));
+        let mut room = f.min.x - 8.0 - r.min.x;
+        if v.locked {
+            let l = painter.text(pos2(f.min.x - 8.0, line), Align2::RIGHT_CENTER, "Locked", small.clone(), red);
+            room = l.min.x - 8.0 - r.min.x;
+        }
+        let name = super::one_line(
+            painter,
+            &v.name,
+            FontId::new(m.theme.title, FontFamily::Name(super::STRONG.into())),
+            v.colour.unwrap_or(m.theme.color("gold")),
+            room,
+        );
+        painter.galley(pos2(r.min.x, line - name.size().y / 2.0), name, Color32::WHITE);
+        let top = r.min.y + name_h + 4.0;
+        if let Some((_, f)) = v.hp {
+            bar(ui, m, "hp", Rect::from_min_max(pos2(r.min.x, top), pos2(r.max.x, top + bar_h)), f);
+        }
+        if let Some((cast, f)) = &v.cast {
+            let at = top + bar_h + 4.0;
+            let text = if f.is_some() { cast.clone() } else { format!("Readying {cast}") };
+            let font = FontId::new(m.theme.small, FontFamily::Name(super::LABEL.into()));
+            painter.text(pos2(r.min.x, at + 8.0), Align2::LEFT_CENTER, text, font, m.theme.color("tp"));
+            if let Some(f) = f {
+                bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, at + 16.0), pos2(r.max.x, at + 22.0)), *f);
+            }
+        }
+    });
+}
+
 pub fn target_panel(p: &mut Panels, v: &TargetView) {
     let m = p.m;
+    if m.hud.get().target_plate {
+        return target_plate(p, v);
+    }
     let frame = if v.locked { "window_alert" } else { "window_normal" };
     let dist = v.distance.map(|d| format!("{d:.1}"));
     let title = Title { icon: Some(v.ring), text: &v.name, note: dist.as_deref(), name: false };
-    let r = p.framed("target", None, 340.0, frame, |ui| {
+    let r = p.framed("target", None, m.hud.get().target_width, frame, |ui| {
         super::title_row_in(ui, m, &title, v.colour.unwrap_or(m.theme.color("gold")));
         ui.add_space(6.0);
         if let Some((pct, f)) = v.hp {
@@ -906,7 +1388,7 @@ pub(super) fn other_rows(ui: &mut egui::Ui, m: &Modern, rows: &[OtherRow]) -> Op
 /// "Locked" in red between two red pointers on its bottom border.
 fn locked(p: &Painter, m: &Modern, r: Rect) {
     let red = m.theme.color("hp");
-    let edge = Stroke::new(1.0, Color32::from_black_alpha(200));
+    let edge = Stroke::new(1.0, m.theme.color("outline"));
     let tri = |tip: Pos2, base: f32, half: f32, fill: Color32, stroke: Stroke| {
         p.add(egui::Shape::convex_polygon(vec![tip, pos2(base, tip.y - half), pos2(base, tip.y + half)], fill, stroke));
     };
@@ -932,6 +1414,9 @@ const TILT: f32 = 0.4536;
 
 pub fn where_panel(p: &mut Panels, v: &WhereView) {
     let m = p.m;
+    if m.hud.get().where_line {
+        return where_line(p, v);
+    }
     p.panel("where", None, 430.0, |ui| {
         // The zone over the time and day at the left, the grid over the compass, the weather centred in the rest.
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
@@ -991,6 +1476,115 @@ pub fn where_panel(p: &mut Panels, v: &WhereView) {
             });
         }
     });
+}
+
+/// Ours (not retail): the location panel beside the compact party window (a skin's `ui.skin.panel`), one line
+/// as wide as its text: the zone, the map square, the weather and the Vana'diel time and day. No compass or clock
+/// line: a small screen has the minimap for the one and no room for the other.
+fn where_line(p: &mut Panels, v: &WhereView) {
+    let m = p.m;
+    // It shares the top edge with the top bar's title and help boxes, which are up while a menu is: under them it
+    // gives way, as retail's own top windows take that edge.
+    if let (Some((span, alpha)), Some(r)) = (m.top_bar.get(), m.rects.borrow().get("where").copied())
+        && alpha > 0.0
+        && span.intersects(r)
+    {
+        p.this.insert("where".into(), r);
+        return;
+    }
+    let time = format!("{}:{:02}", v.time.0, v.time.1);
+    let (strong, body, small) = (
+        FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into())),
+        FontId::proportional(m.theme.small),
+        FontId::proportional(m.theme.small - 1.5),
+    );
+    let weather = v.weather.and_then(|id| m.art.sprite(&format!("weather/w{id:02}")));
+    // The parts left to right, 8 apart: (text, font, colour).
+    let parts = [
+        (v.zone.as_str(), strong, m.theme.color("gold")),
+        (v.grid.as_str(), small.clone(), m.theme.color("muted")),
+        (time.as_str(), body, m.theme.color("text")),
+        (v.day.1.as_str(), small, m.theme.color("muted")),
+    ];
+    // The time's and the position's room is the widest each gets, so the plate keeps its width as the minute and
+    // the grid square change: the status icons count their row from its left edge, and a plate that grew and
+    // shrank a point with the clock's digits moved one of them in and out of the row (the user, on a phone,
+    // 2026-12-08). The position's is a two-digit square's, the time's four of the widest digit and the colon.
+    // The day's name and the weather's icon change a few times an hour at most and keep their own widths.
+    let measure = |t: &str, f: &FontId| {
+        p.ctx.fonts_mut(|fonts| fonts.layout_no_wrap(t.to_string(), f.clone(), Color32::WHITE).size().x)
+    };
+    let widest = |f: &FontId| ('0'..='9').map(|c| measure(&c.to_string(), f)).fold(0.0, f32::max);
+    let widths: Vec<f32> = parts
+        .iter()
+        .enumerate()
+        .map(|(k, (t, f, _))| {
+            let own = measure(t, f);
+            match k {
+                1 if !t.is_empty() => own.max(measure("(W-", f) + 2.0 * widest(f) + measure(")", f)),
+                2 => own.max(4.0 * widest(f) + measure(":", f)),
+                _ => own,
+            }
+        })
+        .collect();
+    let icon = if weather.is_some() { 20.0 + 8.0 } else { 0.0 };
+    let width = widths.iter().sum::<f32>() + 8.0 * (parts.len() - 1) as f32 + icon;
+    // A plate as high as the network box and just left of it (`default_place` reads where from `TOP_ROW`), in
+    // place of a framed window: the row is the status icons' too.
+    let height = m.top_row.get().map_or(36.0, |r| r.height());
+    if let Some(net) = m.top_row.get() {
+        let s = p.ctx.content_rect();
+        // The plate stands in from the panel's own edge by the slim margin: the panel starts that much higher
+        // and ends that much further right, so the plate's top is the box's top (it stood two points low).
+        let at = [
+            (s.max.x - net.min.x + 6.0 - f32::from(SLIM.right)) / s.width().max(1.0),
+            (net.min.y - f32::from(SLIM.top) - s.min.y) / s.height().max(1.0),
+        ];
+        TOP_ROW
+            .store(u64::from(at[0].to_bits()) << 32 | u64::from(at[1].to_bits()), std::sync::atomic::Ordering::Relaxed);
+    }
+    let show = super::Show {
+        size: vec2(width + 24.0 + SLIM.sum().x, 0.0),
+        height: Some(height + SLIM.sum().y),
+        frame: "none",
+        margin: Some(SLIM),
+        ..Default::default()
+    };
+    p.show("where", show, |ui, _| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        plate(ui.painter(), m, r, m.theme.color("bronze").gamma_multiply(0.8), false);
+        let r = r.shrink2(vec2(12.0, 0.0));
+        let painter = ui.painter();
+        let mut x = r.min.x;
+        for (k, ((text, font, colour), w)) in parts.iter().zip(&widths).enumerate() {
+            // The weather between the place and the time.
+            if k == 2
+                && let Some(s) = &weather
+            {
+                painter.add(paint::image(s, pos2(x, r.center().y - 10.0), 20.0, Color32::WHITE));
+                x += 28.0;
+            }
+            painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, *text, font.clone(), *colour);
+            x += w + 8.0;
+        }
+        if let Some(id) = v.weather {
+            m.tip_with(ui, r, || {
+                let (name, body) = weather_tip(id);
+                (name.to_string(), body)
+            });
+        }
+    });
+}
+
+/// The compact layout's location line's default place, told by `where_line` for `default_place`: how far its
+/// right edge is from the screen's right, and its top from the screen's top, both as shares of the screen (two f32
+/// bit patterns). The network box it stands beside is sized in points, so the shares change with the screen.
+pub(super) static TOP_ROW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `TOP_ROW` as (from the right, from the top).
+pub(super) fn top_row_place() -> (f32, f32) {
+    let v = TOP_ROW.load(std::sync::atomic::Ordering::Relaxed);
+    (f32::from_bits((v >> 32) as u32), f32::from_bits(v as u32))
 }
 
 /// The days' elements, Firesday first.
@@ -1148,6 +1742,10 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let small = w.game.get(0x99) & 4 != 0;
     if let Some(v) = status_view(p.look(), w) {
         status_panel(p, &v, small);
+        // The picked icon's Cancel (`status_card`), through the status cursor's cancel.
+        if let (Some(id), Some(gu)) = (p.m.status_cancel.take(), p.gu) {
+            super::super::buffs::cancel(gu, w, id);
+        }
     }
     // Hidden while engaged (user, 2026-11-01) by the Combat mode's default (modes.rs); what rides on it drops to the
     // chat window. In an event too, as retail's compass it stands for (hudtop.rs).
@@ -1170,6 +1768,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             pet: r.pet,
         })
         .collect();
+    vitals_strip(p, &party);
     let mut picked =
         party_panel(p, "party", title, &party, &pets, small, super::super::resttick::shown(w), exp.as_ref());
     // The frame's top, under the experience bar's strip.
@@ -1363,7 +1962,8 @@ fn party_rows(p: Look, w: &World) -> (Vec<PartyRow>, [Option<Vec<PartyRow>>; 2])
                 hp,
                 hp_max: super::super::party::hp_max(w.own_hp_max.or(w.stats.as_ref().map(|s| s.hp_max)), hp, hpp),
                 mp,
-                tp: w.party_tp.then_some(tp),
+                // A skin's strip of our vitals always has our TP.
+                tp: (w.party_tp || p.m.hud.get().vitals).then_some(tp),
                 hpf: gh as f32 / 100.0,
                 mpf: Some(gm as f32 / 100.0),
                 hp_colour: hp_colour(hpp),

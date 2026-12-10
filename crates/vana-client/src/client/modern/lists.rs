@@ -35,7 +35,7 @@ fn row(
     off: bool,
     star: Option<bool>,
 ) -> (egui::Response, bool) {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click());
     // A row that can be a favourite keeps its right end for the star (favs.rs).
     let starred = star.map(|on| super::favs::star(ui, m, r, on, resp.hovered()));
     let r = if star.is_some() { Rect::from_min_max(r.min, pos2(r.max.x - super::favs::STAR_W, r.max.y)) } else { r };
@@ -48,7 +48,7 @@ fn row(
     };
     let p = ui.painter();
     super::rows::face(p, m, r, sprite, Color32::WHITE);
-    let tint = if off { Color32::from_gray(110) } else { Color32::WHITE };
+    let tint = if off { m.theme.color("dim") } else { Color32::WHITE };
     let at = pos2(r.min.x + 10.0, r.center().y - 11.0);
     if let Some((t, uv)) = icon {
         p.image(t, Rect::from_min_size(at, vec2(22.0, 22.0)), uv, tint);
@@ -326,10 +326,25 @@ pub(super) fn search_mouse(w: &mut World, gu: Option<&super::super::game_ui::Gam
     }
 }
 
+/// Whether the open list is up (the magic or ability list, not hidden behind its sort window's walk).
+fn list_open(w: &World) -> bool {
+    w.ability.as_ref().or(w.magic.as_ref()).is_some_and(|x| !x.hidden)
+}
+
+/// Whether a category window or a list is up: on a narrow screen they stand in the action menu's place.
+pub(super) fn over_menu(w: &World) -> bool {
+    w.cats.is_some() || list_open(w)
+}
+
 /// The category window (mgcmenu, magselec, abimenu, abiselec, commenu, Monstrosity's): its rows by name.
 fn cats(p: &mut Panels, w: &mut World) {
     let Some(c) = w.cats else { return };
     let m = p.m;
+    // On a narrow screen the list it opened stands in its place (`super::action_panel`).
+    if super::narrow(p.ctx) && list_open(w) {
+        return;
+    }
+    let id = super::action_panel(p.ctx, "cats");
     let rows = magic::cat_rows(c.menu);
     let title = match c.menu {
         "menu    mgcmenu" | "menu    magselec" => "Magic",
@@ -340,7 +355,7 @@ fn cats(p: &mut Panels, w: &mut World) {
     let search = if w.magic.is_none() && w.ability.is_none() { search_hits(p, w) } else { None };
     let mut found = Mouse::default();
     p.panel(
-        "cats",
+        id,
         Some(Title { icon: None, text: title, note: None, name: false }),
         if search.is_some() { 360.0 } else { 260.0 },
         |ui| {
@@ -502,7 +517,10 @@ fn list(p: &mut Panels, w: &mut World) {
     let mut sort_click: Option<u16> = None;
     let mut ask_click: Option<bool> = None;
     let mut wheel = 0.0f32;
-    let rect = p.panel("list", Some(Title { icon: None, text: title, note: Some(&note), name: false }), 360.0, |ui| {
+    // No wider than a narrow screen leaves beside the party list (`super::action_panel`'s one panel).
+    let id = super::action_panel(p.ctx, "list");
+    let width = if id == "list" { 360.0 } else { (p.ctx.content_rect().width() - 200.0).clamp(240.0, 360.0) };
+    let rect = p.panel(id, Some(Title { icon: None, text: title, note: Some(&note), name: false }), width, |ui| {
         // The sort strip: its window's rows as the kit's buttons, the cursor's ringed while it has the keys.
         if let Some(menu) = win.sort {
             let labels = sort_labels(menu);
@@ -588,7 +606,8 @@ fn list(p: &mut Panels, w: &mut World) {
                 ui.label(egui::RichText::new(hint).size(m.theme.small).color(m.theme.color("gold")));
             }
         }
-        if ui.rect_contains_pointer(ui.max_rect()) {
+        wheel = kit::drag_wheel(ui, m, ui.min_rect(), "list", m.theme.row(ROW));
+        if wheel == 0.0 && ui.rect_contains_pointer(ui.max_rect()) {
             // The wheel's events (line notches; pixel deltas as 50 points a notch), not egui's smoothed scroll.
             wheel = ui.input(|i| {
                 i.events

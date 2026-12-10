@@ -60,7 +60,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             for (k, r) in v.rows.iter().enumerate() {
                 let row = k as u16 + 1;
                 let on = row == v.cursor && !v.done;
-                let (rect, resp) = ui.allocate_exact_size(vec2(W - 28.0, ROW), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(W - 28.0, m.theme.row(ROW)), Sense::click());
                 let face = match () {
                     _ if on => "controls/list_row_selected",
                     _ if resp.hovered() => "controls/list_row_hover",
@@ -69,7 +69,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 super::rows::face(ui.painter(), m, rect, face, Color32::WHITE);
                 let it = info.item(r.item);
                 if let Some(t) = m.item_icon(ctx, &info, r.item) {
-                    let tint = if r.own_lot == -1 { Color32::from_gray(110) } else { Color32::WHITE };
+                    let tint = if r.own_lot == -1 { m.theme.color("dim") } else { Color32::WHITE };
                     ui.painter().image(
                         t,
                         Rect::from_min_size(pos2(rect.min.x + 10.0, rect.center().y - ICON / 2.0), vec2(ICON, ICON)),

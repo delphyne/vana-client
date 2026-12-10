@@ -45,11 +45,33 @@ pub const LABEL: &str = "label";
 /// Party-list names out of the zone: their face, kept whatever the interface's is.
 pub const NAME: &str = "name";
 
+/// The standard room between a window's frame and its contents, and a window's with a grip under them.
+const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
+const ROOM_MARGIN: egui::Margin = egui::Margin { bottom: 26, ..MARGIN };
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct ThemeFile {
     palette: HashMap<String, String>,
 }
+
+/// The sizes a skin may set (ui.skin.metric), not retail: name, the standard value, and the least and most a skin
+/// may give. `text`, `title` and `small` are the point sizes of body text, titles and small print; `pad` is the room
+/// between a window's frame and its contents, as a share of the standard room.
+/// `radius` and `line` are the line-drawn window borders' (borders.rs): their corners' radius and their line's width.
+/// `rows` is every list row's, button's and tab's height as a share of the standard one, and `target` the least
+/// height of anything pressed, in the interface's points (0: none): a skin for a touch screen gives rows of 1.5
+/// and a target of 44, the least a finger hits surely.
+pub const METRICS: [(&str, f32, f32, f32); 8] = [
+    ("text", 16.0, 8.0, 40.0),
+    ("title", 18.0, 8.0, 48.0),
+    ("small", 14.5, 6.0, 36.0),
+    ("pad", 1.0, 0.0, 3.0),
+    ("radius", 6.0, 0.0, 16.0),
+    ("line", 1.0, 0.0, 4.0),
+    ("rows", 1.0, 0.6, 2.0),
+    ("target", 0.0, 0.0, 64.0),
+];
 
 pub struct Theme {
     colors: HashMap<String, Color32>,
@@ -59,6 +81,19 @@ pub struct Theme {
     pub ui: f32,
     pub title: f32,
     pub small: f32,
+    /// A finger is what points now (`set_finger`).
+    finger: std::cell::Cell<bool>,
+    /// The screen's corner radius the panels keep out of (`set_corner`): 0 unless a skin asks.
+    corner: std::cell::Cell<f32>,
+    /// The room inside a window's frame, as a share of the standard room.
+    pub pad: f32,
+    /// The line-drawn window borders' corner radius and line width.
+    pub radius: f32,
+    pub line: f32,
+    /// The rows' and controls' heights as a share of the standard ones, and the least height of anything pressed
+    /// (a skin's `rows` and `target`).
+    pub rows: f32,
+    pub target: f32,
 }
 
 /// "#rrggbb" or "#rrggbbaa".
@@ -78,17 +113,62 @@ impl Theme {
             log::error!("modern UI theme.json: {e}");
             ThemeFile::default()
         });
-        let mut colors: HashMap<String, Color32> =
+        let colors: HashMap<String, Color32> =
             f.palette.iter().filter_map(|(k, v)| Some((k.clone(), hex(v)?))).collect();
-        // The pack's previews: parchment white text, a slate grey for the quiet parts.
-        colors.entry("text".into()).or_insert(Color32::from_rgb(0xe6, 0xe1, 0xd6));
-        colors.entry("muted".into()).or_insert(Color32::from_rgb(0x8f, 0x9d, 0xa6));
-        Self { colors, skin: Default::default(), ui: 16.0, title: 18.0, small: 14.5 }
+        Self {
+            colors,
+            skin: Default::default(),
+            ui: 16.0,
+            title: 18.0,
+            small: 14.5,
+            pad: 1.0,
+            radius: 6.0,
+            line: 1.0,
+            rows: 1.0,
+            target: 0.0,
+            finger: std::cell::Cell::new(false),
+            corner: std::cell::Cell::new(0.0),
+        }
     }
 
     /// The colours mods set, in place of the palette's.
     pub fn set_skin(&self, colours: HashMap<String, Color32>) {
         *self.skin.borrow_mut() = colours;
+    }
+
+    /// The sizes mods set (ui.skin.metric) in place of the standard ones: every size not named is the standard one
+    /// again, and one out of its range is brought into it.
+    pub fn set_metrics(&mut self, set: &HashMap<String, f32>) {
+        for (name, standard, min, max) in METRICS {
+            let v = set.get(name).map_or(standard, |v| v.clamp(min, max));
+            match name {
+                "text" => self.ui = v,
+                "title" => self.title = v,
+                "small" => self.small = v,
+                "pad" => self.pad = v,
+                "radius" => self.radius = v,
+                "line" => self.line = v,
+                "rows" => self.rows = v,
+                _ => self.target = v,
+            }
+        }
+    }
+
+    /// The room between a window's frame and its contents (`pad` of the standard room).
+    pub fn margin(&self) -> egui::Margin {
+        self.padded(MARGIN)
+    }
+
+    /// `margin` for a window with a grip under its contents (the chat window).
+    pub fn room_margin(&self) -> egui::Margin {
+        let m = self.padded(ROOM_MARGIN);
+        // More room under the chat window's contents on a round glass, for a skin that asks (corners.rs).
+        egui::Margin { bottom: m.bottom + super::corners::margin(self.corner.get()), ..m }
+    }
+
+    fn padded(&self, m: egui::Margin) -> egui::Margin {
+        let k = |v: i8| (v as f32 * self.pad).round() as i8;
+        egui::Margin { left: k(m.left), right: k(m.right), top: k(m.top), bottom: k(m.bottom) }
     }
 
     /// A palette colour (theme.json "palette").
@@ -99,10 +179,47 @@ impl Theme {
         self.colors.get(name).copied().unwrap_or(Color32::MAGENTA)
     }
 
-    /// egui's zoom: the window height in pixels against 1080 times the size setting (percent), clamped to 0.4 .. 3.
+    /// The radius of the screen's rounded corners the panels are to keep out of, in points: the screen's own for a
+    /// skin that asks (`ui.skin.style("corners", "avoid")`), else 0.
+    pub fn set_corner(&self, radius: f32) {
+        self.corner.set(radius);
+    }
+
+    pub fn corner(&self) -> f32 {
+        self.corner.get()
+    }
+
+    /// Whether a finger is what points now, as the client last saw (modern/mod.rs `ui`): a touch, and not a mouse
+    /// since. Not a setting and not a skin's: it is what the pointer is.
+    pub fn set_finger(&self, on: bool) {
+        self.finger.set(on);
+    }
+
+    /// Whether a finger points: its drag scrolls a list as a wheel does, and its tap on a status icon shows what
+    /// the icon is. The sizes are a separate matter, a skin's (`rows`, `target`).
+    pub fn touch(&self) -> bool {
+        self.finger.get()
+    }
+
+    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself with no skin's `rows`
+    /// or `target`. A thin row (a bar, a rule) is at most doubled by the target.
+    pub fn row(&self, h: f32) -> f32 {
+        (h * self.rows).max(self.target.min(h * 2.0))
+    }
+
+    /// A small control's height (a chip, a tab, a stepper's arrow) from its `h`: a skin's `target` at least, and no
+    /// taller, so a strip of them does not grow as the rows do. `h` itself with none.
+    pub fn control(&self, h: f32) -> f32 {
+        h.max(self.target)
+    }
+
+    /// egui's zoom: the window's shorter side in pixels against 1080 times the size setting (percent), clamped to
+    /// 0.4 .. 3. The shorter side is the height of any window wider than tall; a window taller than wide (a screen
+    /// turned upright) goes by its width, so the interface keeps its size when the screen turns and its 1080-line
+    /// design is not laid across a width narrower than that.
     /// egui multiplies in the monitor's scale, so a 200% panel draws the interface twice as large.
-    pub fn zoom(&self, height_px: f32, scale: u32) -> f32 {
-        (height_px / 1080.0 * scale as f32 / 100.0).clamp(0.4, 3.0)
+    pub fn zoom(&self, window: [u32; 2], scale: u32) -> f32 {
+        (window[0].min(window[1]) as f32 / 1080.0 * scale as f32 / 100.0).clamp(0.4, 3.0)
     }
 }
 
@@ -143,6 +260,13 @@ pub struct Sprite {
 /// gradient (top to bottom), its logical size, corner insets and the interior's inset.
 pub struct Frame {
     pub border: TextureHandle,
+    /// The border is the game's own art (a skin's game window style): it and its ground are drawn a texture pixel to
+    /// the classic interface's pixel (Modern::texel), the size the game draws them, where the pack's and a mod's own
+    /// border are drawn to the modern interface's logical pixel.
+    pub game: bool,
+    /// A texture tiled over the interior in place of the gradient (a skin's game window style), a texture pixel a
+    /// logical pixel, under a colour that goes from the first at the top to the second at the bottom.
+    pub ground: Option<(TextureHandle, Vec2, Color32, Color32)>,
     pub gradient: Vec<Color32>,
     pub size: f32,
     pub corner: f32,
@@ -151,8 +275,20 @@ pub struct Frame {
 
 /// A mod's PNG (ui.skin): its texture key and pixels (width, height, RGBA).
 pub type SkinImage = (String, Arc<(u32, u32, Vec<u8>)>);
-/// A mod's frame: its name, border, and interior's top and bottom colours.
-pub type SkinFrame = (String, Option<SkinImage>, Option<Color32>, Option<Color32>);
+/// A mod's frame: its name, border, interior's top and bottom colours, and its border's own side, corner and
+/// inset in logical pixels (the pack's where it gives none).
+#[derive(Clone, Default)]
+pub struct SkinFrame {
+    pub name: String,
+    pub border: Option<SkinImage>,
+    /// A tile for the interior and the colours over it at the top and bottom (theme::Frame's `ground`).
+    pub ground: Option<(SkinImage, Color32, Color32)>,
+    pub top: Option<Color32>,
+    pub bottom: Option<Color32>,
+    pub size: Option<f32>,
+    pub corner: Option<f32>,
+    pub inset: Option<f32>,
+}
 /// The mods' sprites and frames by name, and the textures they draw from.
 type SkinArt = (HashMap<String, Sprite>, HashMap<String, std::rc::Rc<Frame>>, Vec<TextureHandle>);
 
@@ -192,6 +328,81 @@ pub struct FrameImage {
     pub top: [f32; 4],
     pub bottom: [f32; 4],
     pub inset: f32,
+}
+
+/// A line-drawn frame (borders.rs' styles) for the game UI's pass, which draws a frame as a border image stretched in
+/// nine slices over a gradient: a square of 72 logical pixels at 2x with corners of 24, whose outer band of 8 holds
+/// the `fill` and, on its edge, a line of `width` in `line` round corners of `radius`; inside the band it is clear,
+/// where the pass fills the same colour. Not retail.
+pub fn line_frame_image(fill: Color32, line: Color32, radius: f32, width: f32) -> FrameImage {
+    const SIDE: usize = 144;
+    const PX: f32 = 2.0;
+    // The band's depth in pixels, a pixel past the inset so the pass's fill meets it with no seam.
+    let (band, r, w) = (8.0 * PX + 1.0, radius.clamp(0.0, 16.0) * PX, width.clamp(0.0, 4.0) * PX);
+    let half = SIDE as f32 / 2.0;
+    let mut rgba = vec![0u8; SIDE * SIDE * 4];
+    let (f, l) = (fill.to_srgba_unmultiplied(), line.to_srgba_unmultiplied());
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let deep = px.min(SIDE as f32 - px).min(py.min(SIDE as f32 - py));
+            if deep > band && px.min(SIDE as f32 - px) > band && py.min(SIDE as f32 - py) > band {
+                continue;
+            }
+            // The distance inside the rounded square's edge (negative outside it).
+            let (qx, qy) = ((px - half).abs() - (half - r), (py - half).abs() - (half - r));
+            let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            let (cover, on_line) = ((0.5 - outside).clamp(0.0, 1.0), (w + 0.5 + outside).clamp(0.0, 1.0));
+            if cover <= 0.0 {
+                continue;
+            }
+            // The line over the fill, by the line's own alpha.
+            let la = on_line * l[3] as f32 / 255.0;
+            let k = (y * SIDE + x) * 4;
+            for c in 0..3 {
+                rgba[k + c] = (l[c] as f32 * la + f[c] as f32 * (1.0 - la)).round() as u8;
+            }
+            rgba[k + 3] = (cover * 255.0).round() as u8;
+        }
+    }
+    let c = [f[0] as f32 / 255.0, f[1] as f32 / 255.0, f[2] as f32 / 255.0, 1.0];
+    FrameImage { size: [SIDE, SIDE], rgba, corner_uv: 24.0 / 72.0, top: c, bottom: c, inset: 8.0 / 72.0 }
+}
+
+/// A skin's frame for the game UI's pass: its border's pixels with its geometry and colours, each the pack's
+/// (`base`, `frame_image`'s) where the skin gives none.
+pub fn skin_frame_image(
+    base: Option<FrameImage>,
+    f: &SkinFrame,
+    pack_size: f32,
+    pack_corner: f32,
+) -> Option<FrameImage> {
+    let rgb = |c: Color32| {
+        let c = c.to_srgba_unmultiplied();
+        [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
+    };
+    let side = f.size.unwrap_or(pack_size).max(1.0);
+    let mut out = match &f.border {
+        Some((_, img)) => FrameImage {
+            size: [img.0 as usize, img.1 as usize],
+            rgba: img.2.clone(),
+            corner_uv: 0.0,
+            top: base.as_ref().map_or([0.0, 0.0, 0.0, 1.0], |b| b.top),
+            bottom: base.as_ref().map_or([0.0, 0.0, 0.0, 1.0], |b| b.bottom),
+            inset: base.as_ref().map_or(0.0, |b| b.inset),
+        },
+        None => base?,
+    };
+    out.corner_uv = f.corner.unwrap_or(pack_corner) / side;
+    if let Some(i) = f.inset {
+        out.inset = i / side;
+    }
+    // One colour given is both ends', as the panels' frames have it.
+    match (f.top, f.bottom) {
+        (None, None) => {}
+        (a, b) => (out.top, out.bottom) = (rgb(a.or(b).unwrap_or_default()), rgb(b.or(a).unwrap_or_default())),
+    }
+    Some(out)
 }
 
 /// The frame `name` (window_normal ...) as Art::load builds it, without egui.
@@ -321,7 +532,15 @@ impl Art {
                 let corner = it.nine_slice.map_or(24.0, |n| n[0]);
                 frames.insert(
                     name.to_string(),
-                    std::rc::Rc::new(Frame { border, gradient, size: it.size[0], corner, inset: top as f32 / px }),
+                    std::rc::Rc::new(Frame {
+                        border,
+                        game: false,
+                        ground: None,
+                        gradient,
+                        size: it.size[0],
+                        corner,
+                        inset: top as f32 / px,
+                    }),
                 );
             }
         }
@@ -343,15 +562,24 @@ impl Art {
     }
 
     /// Mods' sprites and frames (ui.skin) in place of the pack's: a sprite keeps the pack's logical size and insets
-    /// (its PNG's pixels spread over them); a frame keeps the pack's size, corners and inset, with the mod's border and
-    /// interior colours (or the pack's where it gives none).
-    pub fn set_skin(&self, ctx: &Context, sprites: &[(String, SkinImage)], frames: &[SkinFrame]) {
+    /// (its PNG's pixels spread over them); a frame has the mod's border, interior colours and geometry (or the
+    /// pack's where it gives none).
+    /// `slices` are the sprites' own nine-slice insets where a mod gives them (the game's pieces are not cut as the
+    /// pack's). A texture made from the game's art (its key starts with `game_key`) is drawn unfiltered.
+    pub fn set_skin(
+        &self,
+        ctx: &Context,
+        sprites: &[(String, SkinImage)],
+        slices: &HashMap<String, [f32; 4]>,
+        frames: &[SkinFrame],
+        game_key: &str,
+    ) {
         let mut textures = Vec::new();
         let mut load = |key: &str, img: &(u32, u32, Vec<u8>)| {
             let t = ctx.load_texture(
                 key,
                 ColorImage::from_rgba_unmultiplied([img.0 as usize, img.1 as usize], &img.2),
-                TextureOptions::LINEAR,
+                if key.starts_with(game_key) { TextureOptions::NEAREST } else { TextureOptions::LINEAR },
             );
             textures.push(t.clone());
             t
@@ -368,13 +596,15 @@ impl Art {
                     uv: full,
                     px: img.0 as f32 / base.size.x.max(1.0),
                     atlas: vec2(img.0 as f32, img.1 as f32),
+                    margins: slices.get(name).copied().or(base.margins),
                     ..*base
                 },
             );
         }
         let mut f = HashMap::new();
-        for (name, border, top, bottom) in frames {
+        for SkinFrame { name, border, ground, top, bottom, size, corner, inset } in frames {
             let Some(base) = self.frames.get(name) else { continue };
+            let game = border.as_ref().is_some_and(|(key, _)| key.starts_with(game_key));
             let border = match border {
                 Some((key, img)) => load(key, img),
                 None => base.border.clone(),
@@ -388,7 +618,17 @@ impl Art {
             };
             f.insert(
                 name.clone(),
-                std::rc::Rc::new(Frame { border, gradient, size: base.size, corner: base.corner, inset: base.inset }),
+                std::rc::Rc::new(Frame {
+                    border,
+                    game,
+                    ground: ground
+                        .as_ref()
+                        .map(|((key, img), a, b)| (load(key, img), vec2(img.0 as f32, img.1 as f32), *a, *b)),
+                    gradient,
+                    size: size.unwrap_or(base.size),
+                    corner: corner.unwrap_or(base.corner),
+                    inset: inset.unwrap_or(base.inset),
+                }),
             );
         }
         *self.skin.borrow_mut() = (s, f, textures);
@@ -413,10 +653,8 @@ pub fn pack_colours() -> &'static Vec<String> {
     static C: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     C.get_or_init(|| {
         let f: ThemeFile = serde_json::from_str(THEME).unwrap_or_default();
-        let mut names: Vec<String> =
-            f.palette.keys().cloned().chain(["text".to_string(), "muted".to_string()]).collect();
+        let mut names: Vec<String> = f.palette.keys().cloned().collect();
         names.sort();
-        names.dedup();
         names
     })
 }
@@ -477,46 +715,59 @@ fn cjk_font() -> Option<Arc<FontData>> {
     .clone()
 }
 
+/// The faces a skin may replace (ui.skin.font), not retail: the slot's name and the bundled face it stands for.
+/// `body` is egui's Proportional, `strong` titles and names (STRONG), `label` the bars' labels and the party's names
+/// (LABEL), `name` names out of the zone (NAME), `mono` logs (Monospace).
+pub const FONT_SLOTS: [(&str, &str); 5] = [
+    ("body", "FiraSans-Regular"),
+    ("strong", "FiraSans-SemiBold"),
+    ("label", "Inter-BoldItalic"),
+    ("name", "Inter-SemiBold"),
+    ("mono", "JetBrainsMono-Regular"),
+];
+
 /// The bundled fonts: Fira Sans for the interface (egui's Proportional), Fira Sans SemiBold for titles (STRONG), Inter
 /// Bold Italic for the bars' labels and the party's names (LABEL), Inter SemiBold for names out of the zone (NAME),
 /// JetBrains Mono for logs (Monospace); egui's fonts stay behind them for missing glyphs, then a system Japanese
 /// font (`CJK`).
 pub fn install_fonts(ctx: &Context) {
-    install_fonts_with(ctx, None);
+    install_fonts_with(ctx, &HashMap::new());
 }
 
-/// `install_fonts` with another body and title face (`modern-shot --font`, for comparing typefaces).
-pub fn install_fonts_with(ctx: &Context, body: Option<(Vec<u8>, Vec<u8>)>) {
+/// `install_fonts` with other faces in some slots (`FONT_SLOTS`): a skin's (ui.skin.font), or `modern-shot --font`'s
+/// for comparing typefaces. The bundled face of a replaced slot stays behind it for the glyphs the new one lacks.
+pub fn install_fonts_with(ctx: &Context, faces: &HashMap<String, Arc<Vec<u8>>>) {
     let mut defs = FontDefinitions::default();
     for (name, bytes) in FONTS {
         defs.font_data.insert(name.to_string(), Arc::new(FontData::from_static(bytes)));
     }
-    let (regular, strong) = match body {
-        Some((r, s)) => {
-            defs.font_data.insert("body-regular".into(), Arc::new(FontData::from_owned(r)));
-            defs.font_data.insert("body-strong".into(), Arc::new(FontData::from_owned(s)));
-            ("body-regular", "body-strong")
-        }
-        None => ("FiraSans-Regular", "FiraSans-SemiBold"),
-    };
     let mut fallbacks = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let cjk = cjk_font().map(|f| defs.font_data.insert("cjk".into(), f)).is_some();
     if cjk {
         fallbacks.push("cjk".into());
     }
-    let with =
-        |first: &str| -> Vec<String> { std::iter::once(first.to_string()).chain(fallbacks.iter().cloned()).collect() };
-    defs.families.insert(FontFamily::Proportional, with(regular));
+    // A slot's faces: the skin's first when it has one, then the bundled one.
+    let mut slot = |name: &str| -> Vec<String> {
+        let bundled = FONT_SLOTS.iter().find(|s| s.0 == name).map_or("FiraSans-Regular", |s| s.1);
+        let mut v = Vec::new();
+        if let Some(bytes) = faces.get(name) {
+            let key = format!("skin-{name}");
+            defs.font_data.insert(key.clone(), Arc::new(FontData::from_owned(bytes.to_vec())));
+            v.push(key);
+        }
+        v.push(bundled.to_string());
+        v
+    };
+    let (body, strong, label, name, mono) = (slot("body"), slot("strong"), slot("label"), slot("name"), slot("mono"));
+    let with = |first: Vec<String>| -> Vec<String> { first.into_iter().chain(fallbacks.iter().cloned()).collect() };
+    defs.families.insert(FontFamily::Proportional, with(body));
     defs.families.insert(FontFamily::Name(STRONG.into()), with(strong));
-    defs.families.insert(FontFamily::Name(NAME.into()), with("Inter-SemiBold"));
-    defs.families.insert(FontFamily::Name(LABEL.into()), with("Inter-BoldItalic"));
-    let mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    defs.families.insert(FontFamily::Name(NAME.into()), with(name));
+    defs.families.insert(FontFamily::Name(LABEL.into()), with(label));
+    let egui_mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     defs.families.insert(
         FontFamily::Monospace,
-        std::iter::once("JetBrainsMono-Regular".to_string())
-            .chain(mono)
-            .chain(cjk.then(|| "cjk".to_string()))
-            .collect(),
+        mono.into_iter().chain(egui_mono).chain(cjk.then(|| "cjk".to_string())).collect(),
     );
     ctx.set_fonts(defs);
 }
@@ -540,6 +791,113 @@ mod tests {
         for f in FRAMES.iter().map(|f| format!("frames/{f}")).chain([FRAME_MASK.to_string()]) {
             assert!(m.items.iter().any(|it| it.id == f && it.nine_slice == Some([24.0; 4])), "{f}");
         }
+    }
+
+    /// The standard sizes are the windows' own; a skin's rows and target make them a finger tall, and a thin row (a
+    /// bar, a rule) is at most doubled.
+    #[test]
+    fn metrics_size_rows() {
+        let mut t = Theme::load();
+        for h in [8.0, 28.0, 34.0, 60.0] {
+            assert_eq!(t.row(h), h);
+            assert_eq!(t.control(h), h);
+        }
+        t.set_metrics(&HashMap::from([("rows".into(), 1.5), ("target".into(), 44.0)]));
+        assert_eq!(t.row(28.0), 44.0);
+        assert_eq!(t.row(34.0), 51.0);
+        assert_eq!(t.row(60.0), 90.0);
+        assert_eq!(t.row(8.0), 16.0);
+        assert_eq!(t.control(20.0), 44.0);
+        assert_eq!(t.control(52.0), 52.0);
+        t.set_metrics(&HashMap::from([("rows".into(), 0.75)]));
+        assert_eq!((t.row(28.0), t.control(20.0)), (21.0, 20.0));
+        t.set_metrics(&HashMap::from([("rows".into(), 0.75), ("target".into(), 44.0)]));
+        assert_eq!((t.row(28.0), t.row(60.0)), (44.0, 45.0));
+        t.set_metrics(&HashMap::new());
+        assert_eq!(t.row(28.0), 28.0);
+    }
+
+    /// A window wider than tall is zoomed by its height, as before; one turned upright by its width, so both
+    /// ways of holding a screen give the same size.
+    #[test]
+    fn zoom_goes_by_the_shorter_side() {
+        let t = Theme::load();
+        assert_eq!(t.zoom([1920, 1080], 100), 1.0);
+        assert_eq!(t.zoom([3840, 2160], 60), 1.2);
+        assert_eq!(t.zoom([2670, 1878], 100), t.zoom([1878, 2670], 100));
+        assert_eq!(t.zoom([1080, 1920], 100), 1.0);
+    }
+
+    /// Every colour the interface asks for by name is in the palette: a name that is not draws magenta, and a mod
+    /// could not set it.
+    #[test]
+    fn every_named_colour_is_in_the_palette() {
+        let t = Theme::load();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/client/modern");
+        let mut seen = 0;
+        for f in std::fs::read_dir(dir).unwrap() {
+            let path = f.unwrap().path();
+            let src = std::fs::read_to_string(&path).unwrap();
+            for part in src.split(".color(\"").skip(1) {
+                let Some(name) = part.split('"').next() else { continue };
+                assert!(t.colors.contains_key(name), "{}: no palette colour {name:?}", path.display());
+                seen += 1;
+            }
+        }
+        assert!(seen > 500, "{seen} named colours found");
+    }
+
+    /// A skin's sizes take the standard ones' place, kept in their ranges, and give them back.
+    #[test]
+    fn metrics_set_and_give_back() {
+        let mut t = Theme::load();
+        assert_eq!((t.ui, t.title, t.small, t.margin().left), (16.0, 18.0, 14.5, 22));
+        t.set_metrics(&HashMap::from([("text".into(), 14.0), ("pad".into(), 0.5), ("small".into(), 99.0)]));
+        assert_eq!((t.ui, t.title, t.small), (14.0, 18.0, 36.0));
+        assert_eq!((t.margin().left, t.margin().top, t.room_margin().bottom), (11, 8, 13));
+        t.set_metrics(&HashMap::new());
+        assert_eq!((t.ui, t.small, t.margin().bottom, t.room_margin().bottom), (16.0, 14.5, 18, 26));
+    }
+
+    /// A line-drawn frame for the retail windows: its corner is clear outside the radius, its edge the line, its
+    /// band the fill, its middle clear for the pass's own fill.
+    #[test]
+    fn line_frame_is_a_band_round_a_clear_middle() {
+        let (fill, line) = (Color32::from_rgb(20, 33, 44), Color32::from_rgb(184, 139, 73));
+        let f = line_frame_image(fill, line, 6.0, 1.0);
+        let at = |x: usize, y: usize| -> [u8; 4] { f.rgba[(y * 144 + x) * 4..][..4].try_into().unwrap() };
+        assert_eq!(at(0, 0)[3], 0);
+        assert_eq!(at(72, 0), [184, 139, 73, 255]);
+        assert_eq!(at(72, 8), [20, 33, 44, 255]);
+        assert_eq!(at(72, 72)[3], 0);
+        assert_eq!(at(10, 10), [20, 33, 44, 255]);
+        assert_eq!(
+            (f.corner_uv, f.inset, f.top),
+            (24.0 / 72.0, 8.0 / 72.0, [20.0 / 255.0, 33.0 / 255.0, 44.0 / 255.0, 1.0])
+        );
+    }
+
+    /// A skin's frame for the retail windows keeps what it does not name: a colour alone leaves the pack's border.
+    #[test]
+    fn skin_frame_image_keeps_the_packs() {
+        let base = || frame_image("window_normal");
+        let red = Color32::from_rgb(200, 0, 0);
+        let f = SkinFrame { name: "window_normal".into(), top: Some(red), ..Default::default() };
+        let out = skin_frame_image(base(), &f, 80.0, 24.0).unwrap();
+        let b = base().unwrap();
+        assert_eq!((out.size, out.corner_uv, out.inset), (b.size, b.corner_uv, b.inset));
+        assert_eq!((out.top, out.bottom), ([200.0 / 255.0, 0.0, 0.0, 1.0], [200.0 / 255.0, 0.0, 0.0, 1.0]));
+        let img = std::sync::Arc::new((32u32, 32u32, vec![255u8; 32 * 32 * 4]));
+        let f = SkinFrame {
+            name: "window_normal".into(),
+            border: Some(("k".into(), img)),
+            size: Some(32.0),
+            corner: Some(8.0),
+            inset: Some(2.0),
+            ..Default::default()
+        };
+        let out = skin_frame_image(base(), &f, 80.0, 24.0).unwrap();
+        assert_eq!((out.size, out.corner_uv, out.inset, out.top), ([32, 32], 0.25, 2.0 / 32.0, b.top));
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.
