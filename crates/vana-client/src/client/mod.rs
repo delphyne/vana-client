@@ -363,6 +363,17 @@ fn text_field_open(w: &World) -> bool {
     typing_elsewhere(w) || w.list_search.is_some()
 }
 
+/// iOS (not retail): whether the on-screen keyboard should be up for a text field. `text_field_open` is true
+/// while the Mods or the Controller window is open at all, since they take a desktop's keys; on the phone that
+/// brought the keyboard up over half of the window with no field picked, and the close button then only put the
+/// keyboard away, which came straight back (the user, on the device, 2026-12-08). Those two want it only while a
+/// field of theirs is typed in: the Mods window's (`modern::mods_typing`), and none of the Controller window's.
+#[cfg(target_os = "ios")]
+fn keyboard_wanted(w: &World) -> bool {
+    let window_only = modern::pad_takes_keys(w) || (modern::mods_takes_keys(w) && !modern::mods_typing(w));
+    text_field_open(w) && !window_only
+}
+
 /// A text field other than the list search's takes the typing.
 fn typing_elsewhere(w: &World) -> bool {
     w.typing
@@ -16080,6 +16091,11 @@ impl App {
         // iOS (not retail): a button to tap for Escape while a window or the chat line has the keys (src/ios/touch.rs).
         #[cfg(target_os = "ios")]
         {
+            // The column's buttons keep clear of the modern interface's edge tabs.
+            crate::ios::touch::avoid(
+                self.modern.as_ref().map_or(Vec::new(), |m| m.tabs()),
+                self.modern.as_ref().map_or(Vec::new(), |m| m.panel_rects()),
+            );
             // With nothing of those open and the on-screen keyboard up, the button puts the keyboard away.
             let closes = matches!(&self.phase, Phase::World(w) if self.input.window_active() || text_field_open(w));
             if crate::ios::touch::escape_button(ctx, closes || crate::ios::keyboard::shown()) {
@@ -16096,6 +16112,11 @@ impl App {
         #[cfg(target_os = "ios")]
         if crate::ios::touch::menu_button(ctx, matches!(self.phase, Phase::World(_))) {
             keyboard_gc::tap(KeyCode::NumpadSubtract);
+        }
+        // iOS (not retail): a button for the next-target key, under the close button's place (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        if crate::ios::touch::target_button(ctx, matches!(self.phase, Phase::World(_))) {
+            keyboard_gc::tap(KeyCode::Tab);
         }
         // iOS (not retail): a button that brings the on-screen keyboard up with no text field open (src/ios/keyboard.rs).
         #[cfg(target_os = "ios")]
@@ -18933,7 +18954,13 @@ impl App {
         // iOS (not retail): a hardware keyboard's keys (keyboard_gc.rs), entering as a mod's pressed keys do.
         #[cfg(target_os = "ios")]
         {
-            raw.events.extend(crate::ios::touch::announce());
+            raw.events.extend(crate::ios::touch::announce(gfx.egui_ctx.input(|i| i.has_touch_screen())));
+            // The system's bottom inset (the home indicator's strip, 34 points on the Duo's inner screen) is the
+            // interface's as well: kept out of it, the chat window stood that far above the glass's edge (the
+            // user, on the device, 2026-12-08: it "needs to go all the way to the bottom"). The other sides stay.
+            if let Some(safe) = raw.safe_area_insets.as_mut() {
+                safe.0.bottom = 0.0;
+            }
             // The bar over the on-screen keyboard (src/ios/keyboard.rs): its keys and its Paste.
             raw.events.extend(crate::ios::keyboard::pasted());
             crate::ios::keyboard::keys().into_iter().for_each(keyboard_gc::tap);
@@ -19354,7 +19381,7 @@ impl App {
         // iOS (not retail): the on-screen keyboard for the other text fields, and the view kept above it.
         #[cfg(target_os = "ios")]
         {
-            if matches!(&self.phase, Phase::World(w) if text_field_open(w)) {
+            if matches!(&self.phase, Phase::World(w) if keyboard_wanted(w)) {
                 crate::ios::keyboard::want(None);
             }
             let panels = matches!(&self.phase, Phase::World(w) if w.modern);

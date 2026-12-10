@@ -498,6 +498,16 @@ pub fn takes_keys(w: &World) -> bool {
     shown(w) && !w.typing && w.prompt.is_none() && w.confirm.is_none() && !super::super::event::active(w)
 }
 
+/// iOS (not retail): a field of the window is being typed in: the search, a command's field, a setting's value or
+/// its key. The on-screen keyboard is wanted for these and not for the window being open (src/ios/keyboard.rs).
+#[cfg(target_os = "ios")]
+pub fn typing(w: &World) -> bool {
+    takes_keys(w)
+        && w.modmgr
+            .as_ref()
+            .is_some_and(|m| m.finding || m.field.is_some() || m.editing.is_some() || m.listening.is_some())
+}
+
 /// `/lua mods`, Settings > Mods: the window (the app makes it), on mod `id`'s Settings when given.
 pub fn open(w: &mut World, id: Option<String>) {
     match w.modmgr.as_mut().filter(|m| m.open) {

@@ -101,6 +101,11 @@ fn controllers() -> Vec<(Obj, Obj)> {
     v
 }
 
+/// Whether a controller is connected (the modern interface marks its cursor with the confirm button then).
+pub fn connected() -> bool {
+    !controllers().is_empty()
+}
+
 /// The pad that plays, as gamepad.rs reads one; none with no controller connected.
 pub fn state() -> Option<Pad> {
     let pads = controllers();

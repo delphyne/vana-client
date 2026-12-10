@@ -283,23 +283,22 @@ pub fn button(ctx: &egui::Context, show: bool) {
     let k = super::touch::points(ctx);
     let size = 44.0 * k;
     let screen = ctx.content_rect();
-    // Down by the UI's lift, which leaves it where it was on the screen.
-    let at = egui::pos2(screen.right() - size - 12.0 * k, screen.top() + (12.0 + 2.0 * 54.0) * k + lift(ctx));
+    // In the modern interface: at the right end of the chat line, over the chat window's grip (the user's place for
+    // it on the design canvas, 2026-12-07). Else in the column, down by the UI's lift, which leaves it where it was
+    // on the screen.
+    let at = match super::touch::panel(ctx, "chat") {
+        Some(chat) => egui::pos2(chat.max.x - size - 8.0, chat.max.y - size - 26.0),
+        None => egui::pos2(screen.right() - size - 12.0 * k, screen.top() + (12.0 + 2.0 * 54.0) * k + lift(ctx)),
+    };
     egui::Area::new(egui::Id::unique("ios keyboard button")).order(egui::Order::Foreground).fixed_pos(at).show(
         ctx,
         |ui| {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
             let p = ui.painter();
-            let fill = if resp.is_pointer_button_down_on() { 150 } else { 110 };
-            p.circle_filled(rect.center(), size / 2.0, egui::Color32::from_black_alpha(fill));
-            p.circle_stroke(
-                rect.center(),
-                size / 2.0 - k,
-                egui::Stroke::new(1.5 * k, egui::Color32::from_white_alpha(170)),
-            );
+            super::touch::disc(p, rect.center(), size, k, resp.is_pointer_button_down_on());
             // A keyboard: its outline, two rows of keys and the space bar.
             let body = egui::Rect::from_center_size(rect.center(), egui::vec2(size * 0.5, size * 0.32));
-            let white = egui::Color32::WHITE;
+            let white = super::touch::ink();
             p.rect_stroke(body, 2.0 * k, egui::Stroke::new(1.5 * k, white), egui::StrokeKind::Inside);
             for row in 0..2 {
                 for col in 0..4 {

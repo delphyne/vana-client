@@ -107,6 +107,8 @@ pub use hud::{Prop as PanelKind, PropValue as PanelProp};
 pub use journal::key as journal_key;
 pub use lists::key as magic_key;
 pub use macros::key as macro_key;
+#[cfg(target_os = "ios")]
+pub use modmgr::typing as mods_typing;
 pub use modmgr::{ModMgr, events as mods_events, open as open_mods, takes_keys as mods_takes_keys};
 pub use padwin::{events as pad_events, takes_keys as pad_takes_keys};
 pub use status::key as status_key;
@@ -324,8 +326,25 @@ impl Modern {
         }
     }
 
+    /// iOS (not retail): the narrow panels drawn last frame (an edge window's tab and the like, 64 points across at
+    /// most), which the round buttons keep clear of (src/ios/touch.rs `avoid`).
+    #[cfg(target_os = "ios")]
+    pub fn tabs(&self) -> Vec<Rect> {
+        self.rects.borrow().values().filter(|r| r.width() <= 64.0 && r.height() > 0.0).copied().collect()
+    }
+
+    /// iOS (not retail): every panel drawn last frame, which the next-target button stands clear of
+    /// (src/ios/touch.rs `avoid`).
+    #[cfg(target_os = "ios")]
+    pub fn panel_rects(&self) -> Vec<Rect> {
+        self.rects.borrow().values().filter(|r| r.width() > 0.0 && r.height() > 0.0).copied().collect()
+    }
+
     /// Whether a controller is connected (client/gamepad.rs).
     pub fn set_pad(&self, on: bool) {
+        // iOS (not retail): the controllers are GameController's (client/gamepad_gc.rs).
+        #[cfg(target_os = "ios")]
+        let on = on || super::gamepad_gc::connected();
         self.pad.set(on);
     }
 
@@ -433,6 +452,9 @@ impl Modern {
             (false, true) => self.theme.set_finger(false),
             _ => {}
         }
+        // iOS (not retail): a phone is always touched (its touches reach egui as a pointer, src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        self.theme.set_finger(true);
         // The screen's corners, for a skin that keeps the panels out of them.
         self.theme.set_corner(if self.corners.get() { screen_corner() } else { 0.0 });
         if (zoom - self.zoom).abs() > 0.001 {
@@ -495,6 +517,23 @@ impl Modern {
         // template); a change saves both. A display shown the template for 2 s keeps it as its layout, so a change on
         // another display doesn't move its panels; sizes passed through while resizing store nothing.
         let key = display_key(&w.name, window, cfg.modern_scale);
+        // iOS (not retail): the interface is laid out in points now (src/ios/window.rs `interface_zoom`), and a
+        // layout saved before that, at a third of the size, does not fit it: the chat window came up wider than
+        // the screen (the user, on the device, 2026-12-08). Layouts here have keys of their own, and a new screen's
+        // template is the last of those, so the older ones are neither shown nor written over.
+        #[cfg(target_os = "ios")]
+        let (key, template) = (format!("{key} pt"), format!("{} @pt", w.name));
+        #[cfg(not(target_os = "ios"))]
+        let template = w.name.clone();
+        // The chat window's text was sized for that interface too (up to 32): no larger than the interface's own
+        // text here, 16 points. And the round touch buttons take the theme's colours, so a skin reaches them.
+        #[cfg(target_os = "ios")]
+        {
+            cfg.modern_chat_font = cfg.modern_chat_font.min(16.0);
+            let (ground, line, ink) =
+                (self.theme.color("surface"), self.theme.color("bronze"), self.theme.color("gold"));
+            crate::ios::touch::look(Some([ground.gamma_multiply(0.9), line, ink]));
+        }
         let steady = match &self.display {
             Some((k, since)) if *k == key => since.elapsed().as_secs_f32() >= 2.0,
             _ => {
@@ -504,7 +543,7 @@ impl Modern {
         };
         let own = cfg.modern_places.remove(&key);
         let had_own = own.is_some();
-        let mut layout = own.or_else(|| cfg.modern_places.get(&w.name).cloned()).unwrap_or_default();
+        let mut layout = own.or_else(|| cfg.modern_places.get(&template).cloned()).unwrap_or_default();
         let mut changed = false;
         let mut p = Panels {
             m: self,
@@ -607,9 +646,9 @@ impl Modern {
         w.lua.set_native_rooms(rooms.iter().map(|(k, r)| (k.clone(), px(r))).collect());
         *self.rects.borrow_mut() = this;
         if changed {
-            cfg.modern_places.insert(w.name.clone(), layout.clone());
+            cfg.modern_places.insert(template.clone(), layout.clone());
         }
-        let freeze = !had_own && !changed && steady && cfg.modern_places.contains_key(&w.name);
+        let freeze = !had_own && !changed && steady && cfg.modern_places.contains_key(&template);
         if had_own || changed || freeze {
             cfg.modern_places.insert(key, layout);
         }
@@ -661,6 +700,8 @@ fn pointer_look(m: &Modern, tint: u32) -> (&'static str, Color32) {
 
 /// With the layer off egui is back at its size (the F12 lines).
 pub fn off(ctx: &Context, m: Option<&mut Modern>) {
+    #[cfg(target_os = "ios")]
+    crate::ios::touch::look(None);
     let Some(m) = m else { return };
     if m.zoom != 0.0 {
         ctx.set_zoom_factor(1.0);
@@ -829,6 +870,10 @@ fn squeeze_into(room: f32, first: f32, second: f32, gap: f32, min: (f32, f32)) -
 
 /// The radius of the screen's rounded corners in the interface's points (corners.rs): a desktop's window has none.
 pub(super) fn screen_corner() -> f32 {
+    // iOS (not retail): the glass's own radius (src/ios/window.rs).
+    #[cfg(target_os = "ios")]
+    return crate::ios::window::corner();
+    #[cfg(not(target_os = "ios"))]
     0.0
 }
 
@@ -959,6 +1004,8 @@ fn default_place(id: &str) -> Place {
         "list" => on("cats"),
         // Below zero x is from the right edge.
         "status" => at(0.0637, 0.0313),
+        // iOS (not retail): left of the round buttons' column on the right edge (src/ios/touch.rs), under the top bar.
+        "command" if cfg!(target_os = "ios") => at(-0.105, 0.075),
         "command" => at(-0.0047, 0.034),
         // raid1 / raid2's places (y 48 and 150 of the 448 layout).
         "alliance1" => at(0.87, 0.107),
