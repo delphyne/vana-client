@@ -944,6 +944,8 @@ pub struct HudLook {
     pub status_icons: bool,
     /// Our HP, MP and TP as a strip over the chat window as well.
     pub vitals: bool,
+    /// The macro bar: both palettes of the open set kept up, to click or tap (macros.rs `macro_bar`).
+    pub macro_bar: bool,
     /// A held macro palette drawn as the macro bar's one row.
     pub palette_row: bool,
 }
@@ -965,6 +967,7 @@ impl Default for HudLook {
             net_meter: false,
             status_icons: false,
             vitals: false,
+            macro_bar: false,
             palette_row: false,
         }
     }
@@ -1002,6 +1005,7 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("network", "form", Prop::Form(&["full", "meter"]), "the whole box, or its meter and percentage alone"),
     ("status", "form", Prop::Form(&["panel", "icons"]), "the panel, or the icons alone along the top row"),
     ("vitals", "shown", Prop::Flag, "your HP, MP and TP as a strip over the chat window as well (false)"),
+    ("macro bar", "shown", Prop::Flag, "both macro palettes kept up, to click or tap (false)"),
     ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
 ];
 
@@ -1033,6 +1037,7 @@ impl HudLook {
             net_meter: form("network.form", "meter"),
             status_icons: form("status.form", "icons"),
             vitals: flag("vitals.shown", d.vitals),
+            macro_bar: flag("macro bar.shown", d.macro_bar),
             palette_row: flag("macro bar.held", d.palette_row),
         }
     }

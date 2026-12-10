@@ -15998,7 +15998,6 @@ impl App {
         let ppp = ctx.pixels_per_point();
         if let Some(m) = &self.modern {
             m.set_opacity(self.cfg.modern_opacity);
-            m.set_macro_bar(self.cfg.modern_macro_bar);
             m.set_pad(self.gamepad.connected());
         }
         let ptr_dy = self.ptr_shift();

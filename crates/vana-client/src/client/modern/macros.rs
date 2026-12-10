@@ -585,18 +585,20 @@ fn held_palette(p: &mut Panels, w: &World) {
     );
 }
 
-/// Ours (not retail): the macro bar, both palettes of the open set always up over the chat window, Ctrl's row over
-/// Alt's, for a mouse or a finger: a click runs the macro as its key does (through the same gate). Hidden while a
+/// Ours (not retail): the macro bar, both palettes of the open set kept up over the chat window, Ctrl's row over
+/// Alt's, for a mouse or a finger. Never up by itself: a skin asks for it (ui.skin.panel("macro bar", {shown =
+/// true})). A click runs the macro as its key does (through the same gate). Hidden while a
 /// held palette is up in its place. Its keys are a held palette's size, or what ten of them fit in on a narrow
 /// screen.
 fn macro_bar(p: &mut Panels, w: &mut World) {
     const LABEL: f32 = 34.0;
     let (m, ctx) = (p.m, p.ctx);
     // A held palette (Ctrl, Alt, a controller's triggers) takes the bar's place; beside the compact party window it
-    // is drawn here, as the bar's one row with its cursor's key lit, whether the bar is on or not.
+    // is drawn here, as the bar's one row with its cursor's key lit, whether the bar is shown or not.
     let held = (w.palette.0 != 0).then(|| (w.palette.0 as usize - 1, w.palette.3[w.palette.0 as usize - 1]));
-    let compact = m.hud.get().palette_row;
-    if w.lua.hides("macro bar") || (held.is_some() && !compact) || (held.is_none() && !m.macro_bar.get()) {
+    let look = m.hud.get();
+    let compact = look.palette_row;
+    if w.lua.hides("macro bar") || (held.is_some() && !compact) || (held.is_none() && !look.macro_bar) {
         return;
     }
     let Some(mac) = w.macros.as_ref() else { return };

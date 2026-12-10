@@ -404,6 +404,7 @@ properties of the same panel stay, and where two mods set the same one the newes
 | `network` | `form` | `"full"`, `"meter"` | `"full"` | The network box with its sent and received figures, or the meter and percentage alone. |
 | `status` | `form` | `"panel"`, `"icons"` | `"panel"` | Your status icons in their panel, or the icons alone along the top row, as many to a row as fit before the location line. |
 | `vitals` | `shown` | boolean | `false` | Your HP, MP and TP as a strip of three bars over the chat window, as well as your row. |
+| `macro bar` | `shown` | boolean | `false` | The macro bar: both macro palettes of the open set kept up over the chat window (Ctrl's row over Alt's), a click or tap running the macro as its key does. A held palette takes its place. |
 | `macro bar` | `held` | boolean | `false` | A held macro palette (Ctrl, Alt, a controller's triggers) drawn as the macro bar's one row, in place of over the chat window. |
 
 The party properties reach the alliance windows too. Where a panel stands is not a property: see

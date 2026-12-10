@@ -135,8 +135,6 @@ pub struct Modern {
     /// The classic interface's pixel in egui points (its layout is stretched to the window): the size a frame of the
     /// game's own art is drawn at (borders::frame_scale). 1 until the client says.
     pub(in crate::client) texel: std::cell::Cell<f32>,
-    /// The macro bar shown (config `modern_macro_bar`; macros.rs).
-    macro_bar: std::cell::Cell<bool>,
     /// How the HUD's panels are drawn where a skin may say (ui.skin.panel; hud.rs `HudLook`): the client's own unless a
     /// skin does.
     pub(super) hud: std::cell::Cell<hud::HudLook>,
@@ -264,7 +262,6 @@ impl Modern {
             lobby_text: Default::default(),
             opacity: std::cell::Cell::new(0.85),
             texel: std::cell::Cell::new(1.0),
-            macro_bar: Default::default(),
             hud: Default::default(),
             corners: Default::default(),
             top_row: Default::default(),
@@ -337,11 +334,6 @@ impl Modern {
         self.hud.set(look);
         let bits = look.where_line as u8 | (look.status_icons as u8) << 1;
         PLACES_LOOK.store(bits, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// The macro bar from the config (Settings' Macro Bar).
-    pub fn set_macro_bar(&self, on: bool) {
-        self.macro_bar.set(on);
     }
 
     /// The windows' background opacity from the config (Settings' Panel Opacity).

@@ -545,7 +545,8 @@ Milestone 1:
   pictures as before. `modern-shot --touch` draws them. What a finger does (its drag scrolls a list, its tap on a status icon shows a card) goes by what pressed last, a touch or a mouse (`Theme::touch`), not by the sizes. Not yet sized by it: the HUD panels, the
   Settings window's page list and value rows, the steppers' arrows (`kit::chevrons`, `kit::arrows`), the ON / OFF
   tags, and windows whose rows have no height constant of their own. A window's width is not changed by it.
-- Macro Bar (2026-12-07, Settings > Interface, config modern_macro_bar, default off; modern/macros.rs `macro_bar`):
+- Macro Bar (2026-12-07; a skin's since 2026-12-10, `ui.skin.panel("macro bar", {shown = true})`, the Macro Bar
+  setting and config modern_macro_bar are gone; modern/macros.rs `macro_bar`):
   both macro palettes of the open set kept up over the chat window, Ctrl's row over Alt's, for a mouse or a finger.
   A click runs the macro through the gate its key goes through. A held palette takes its place while Ctrl or Alt is
   down. Its keys are the held palette's size, narrower when ten of them would not fit the screen. Not drawn by
@@ -556,7 +557,7 @@ Milestone 1:
   `rest`, `experience`, `frame` (false: each row a plate of its own), `numbers` (false: the job, the name and thin
   bars; a member elsewhere has the zone's name where the bars would be) and `own` (our own row); the target's
   `form` (plate) and `width`; the location's `form` (line); the network box's (meter); the status icons' (icons);
-  `vitals.shown` (our HP, MP and TP as a strip on the chat window, `own_strip`); the macro bar's `held`.
+  `vitals.shown` (our HP, MP and TP as a strip on the chat window, `own_strip`); the macro bar's `shown` and `held`.
   One `party_panel` draws every combination (`slim_row` for rows without numbers). Where the panels stand is the
   skin's too (`ui.skin.place`), except the places that follow a form:
   the location line beside the network box, the status icons from the left of that row, and the action menu on

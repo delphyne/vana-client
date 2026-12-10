@@ -652,7 +652,7 @@ function ui.skin.font(slot, path) end
 ---@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[], styles: table<string, string[]>}
 function ui.skin.list() end
 
---- Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window) and macro bar (held: a held palette as the bar's one row). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.
+--- Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window) and macro bar (shown: both macro palettes kept up to click or tap; held: a held palette as the bar's one row). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.
 ---@param panel string 'party', 'target', 'where', 'network', 'status', 'vitals' or 'macro bar'
 ---@param properties table|false the properties to set
 function ui.skin.panel(panel, properties) end

@@ -581,7 +581,7 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.skin",
         name: "panel",
-        doc: "Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window) and macro bar (held: a held palette as the bar's one row). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.",
+        doc: "Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window) and macro bar (shown: both macro palettes kept up to click or tap; held: a held palette as the bar's one row). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.",
         params: &[
             ("panel", "string", "'party', 'target', 'where', 'network', 'status', 'vitals' or 'macro bar'"),
             ("properties", "table|false", "the properties to set"),
