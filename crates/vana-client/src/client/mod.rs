@@ -10145,6 +10145,12 @@ impl App {
                     None => w.music.forget(),
                 }
             }
+            // The Lua mods' caps on the music (`audio.duck_music`): the lowest stands; none is full volume.
+            if std::mem::take(&mut w.lua.duck_dirty) {
+                let cap = w.lua.ducks.values().copied().fold(1.0, f32::min);
+                log::info!("lua music cap: {cap}");
+                a.duck_music(cap);
+            }
             let cx = crate::audio::MusicContext {
                 status: w.my_motion.status,
                 hour,

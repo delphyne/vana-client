@@ -129,6 +129,8 @@ pub struct Audio {
     applied: (f32, f32, f32),
     /// Level of the track playing, for re-applying the event volume.
     cur_vol: i32,
+    /// The mods' cap on the music, as a share of full volume (ours: `audio.duck_music`); 1 is none.
+    duck: f32,
     /// Config-tool 0029: effects at once; a new one is dropped while that many play (FUN_10037510).
     pub max_se: u32,
     /// Voices asked for and not yet taken by the mixer: they count as playing.
@@ -177,6 +179,7 @@ impl Audio {
                     raw_levels: Default::default(),
                     applied: (1.0, 1.0, 1.0),
                     cur_vol: 0x7f,
+                    duck: 1.0,
                     max_se: 12,
                     pending: Default::default(),
                     restarted: None,
@@ -195,7 +198,7 @@ impl Audio {
 
     /// Volume level for a track volume (0..127) under the config multipliers.
     fn level(&self, vol: i32) -> u8 {
-        ((vol as f32 * self.music) as i32).clamp(0, 127) as u8
+        capped((vol as f32 * self.music) as i32, self.duck)
     }
 
     fn start(&mut self, id: u32, vol: i32) {
@@ -265,6 +268,18 @@ impl Audio {
             .unwrap_or(0);
         let (id, seq, single) = title_choice(option, installed, t);
         self.change(id, 0x7f, 0x7f, 0, 0, false, false, seq, single);
+    }
+
+    /// The mods' cap on the music (ours, not retail's: the Lua API's `audio.duck_music`): the music plays no louder
+    /// than `cap` of full volume, whatever the config, the track or an event's fade asks; 1 lifts it. The playing
+    /// track takes the new level over 30 ticks.
+    pub fn duck_music(&mut self, cap: f32) {
+        let cap = cap.clamp(0.0, 1.0);
+        if (cap - self.duck).abs() > 1e-4 {
+            self.duck = cap;
+            let level = self.level(self.cur_vol);
+            self.send(Cmd::BgmVolume { level, ticks: 30 });
+        }
     }
 
     /// New config factors (0..1): the playing track takes the new level over 10 ticks.
@@ -928,9 +943,22 @@ impl ZoneMusic {
     }
 }
 
+/// A music level 0..127 under the mods' cap (a share of full volume; `Audio::duck_music`): the lower of the two.
+fn capped(level: i32, cap: f32) -> u8 {
+    level.min((127.0 * cap) as i32).clamp(0, 127) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mods' cap lowers a level above it and leaves one below it alone; 1 is no cap.
+    #[test]
+    fn music_cap() {
+        assert_eq!((capped(127, 1.0), capped(127, 0.5), capped(100, 0.5)), (127, 63, 63));
+        assert_eq!((capped(40, 0.5), capped(0, 0.5), capped(127, 0.0)), (40, 0, 0));
+        assert_eq!((capped(300, 1.0), capped(-5, 1.0)), (127, 0));
+    }
 
     /// The effects cache keeps the recently played to its budget; the one just read always stays; misses stay known.
     #[test]
