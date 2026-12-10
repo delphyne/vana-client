@@ -28,6 +28,17 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What this device is, for `client.platform()`: `tablet` on an iPad, else `phone` (a folding phone too, open or shut).
+pub fn device() -> &'static str {
+    // SAFETY: a plain UIDevice property; the mods, its only callers, run on the main thread.
+    let idiom: isize = unsafe {
+        let device: Retained<AnyObject> = msg_send![class!(UIDevice), currentDevice];
+        msg_send![&*device, userInterfaceIdiom]
+    };
+    // UIUserInterfaceIdiomPad.
+    if idiom == 1 { "tablet" } else { "phone" }
+}
+
 /// Local time's offset from UTC in seconds, now.
 pub fn utc_offset() -> i64 {
     // SAFETY: time and localtime_r with valid pointers; tm is plain data.

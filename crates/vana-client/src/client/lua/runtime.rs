@@ -635,6 +635,10 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
         lua.create_function(|lua, ()| {
             let t = lua.create_table()?;
             t.set("os", std::env::consts::OS)?;
+            // iOS (not retail): the device's own kind (src/ios/system.rs).
+            #[cfg(target_os = "ios")]
+            t.set("device", crate::ios::system::device())?;
+            #[cfg(not(target_os = "ios"))]
             t.set("device", "computer")?;
             Ok(t)
         })?,

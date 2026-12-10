@@ -105,7 +105,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let fold = super::menu_fold(menu.items.len(), columns, look.combat_rows);
     let open = fold.is_none_or(|cells| menu.more || (on_sugg.is_none() && menu.sel + 1 >= cells));
     let mut turn = false;
-    let room = p.ctx.content_rect().width().max(160.0);
+    // iOS (not retail): a skin's wide menu ends left of the round buttons' column (src/ios/touch.rs).
+    let column = if cfg!(target_os = "ios") { 79.0 } else { 0.0 };
+    let room = (p.ctx.content_rect().width() - column).max(160.0);
     let width = look.combat_width.map_or(if sugg.is_empty() { 270.0 } else { 360.0 }, |w| w.min(room));
     let title = look.combat_title.then_some(Title {
         icon: Some("icons/attack"),

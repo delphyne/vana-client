@@ -249,6 +249,48 @@ pub fn title_button_scale(sx: f32, sy: f32) -> f32 {
     (art * 2.6).min(art + (sy - art) * 2.4)
 }
 
+/// egui's zoom for the modern interface (`Theme::zoom`): 1, whatever the screen's size and the Interface Size
+/// setting. egui multiplies in the screen's pixels to a point, so one of the interface's units is one point: its
+/// body text is 16 points and, in the touch sizes, a row is 44, on the cover screen and the inner one, held either
+/// way. A desktop's zoom goes by the window's size against a 1080-line design, which on a phone's screens (466 to
+/// 669 points across) came to text of 6 to 8 points at the first start's Interface Size.
+pub fn interface_zoom(_window: [u32; 2], _scale: u32) -> f32 {
+    1.0
+}
+
+/// The screen's corner radius in points, 0 when the screen does not say. UIKit has no public answer; UIScreen's
+/// `_displayCornerRadius` is asked for when it is there (a private method: this app is not for the App Store).
+/// Written from the name alone and not yet run on a device or in the Simulator: the log line says what came back.
+fn corner_radius() -> f32 {
+    let Some(view) = super::scene::view() else { return 0.0 };
+    // SAFETY: UIKit calls on the main thread, on winit's view, its UIWindow and that window's UIScreen; the
+    // private getter is only sent when the screen answers to it, and gives a CGFloat.
+    let r: f64 = unsafe {
+        let ui_window: Option<Retained<AnyObject>> = msg_send![&*view, window];
+        let Some(ui_window) = ui_window else { return 0.0 };
+        let screen: Option<Retained<AnyObject>> = msg_send![&*ui_window, screen];
+        let Some(screen) = screen else { return 0.0 };
+        let sel = objc2::sel!(_displayCornerRadius);
+        let responds: bool = msg_send![&*screen, respondsToSelector: sel];
+        if !responds {
+            log::info!("screen corners: the screen has no _displayCornerRadius");
+            return 0.0;
+        }
+        msg_send![&*screen, _displayCornerRadius]
+    };
+    log::info!("screen corners: radius {r:.1} points");
+    if r.is_finite() { (r as f32).clamp(0.0, 120.0) } else { 0.0 }
+}
+
+/// The screen's corner radius in points as `fit` last read it (`corner_radius`), 0 until then.
+static CORNER: AtomicU32 = AtomicU32::new(0);
+
+/// The screen's corner radius in points as `fit` last read it, 0 until then and on a screen with square corners:
+/// what a skin that keeps the panels out of the corners goes by (client/modern/corners.rs).
+pub fn corner() -> f32 {
+    f32::from_bits(CORNER.load(Ordering::Relaxed))
+}
+
 /// The window's pixels to a point.
 pub fn scale() -> u32 {
     SCALE.load(Ordering::Relaxed).max(1)
@@ -290,6 +332,19 @@ pub fn fit(window: &Window) {
         let idiom: isize = msg_send![&*device, userInterfaceIdiom];
         (ui_window, screen, frame, insets, idiom == 0)
     };
+    // What the system keeps clear on each side (egui lays the interface out inside it): logged when it changes,
+    // since a gap between a panel and the glass's edge is this or the corners' clearance.
+    {
+        static LAST: std::sync::Mutex<[i64; 4]> = std::sync::Mutex::new([-1; 4]);
+        let now = [insets.top, insets.left, insets.bottom, insets.right].map(|v| v.round() as i64);
+        if let Ok(mut last) = LAST.lock()
+            && *last != now
+        {
+            *last = now;
+            log::info!("safe area insets: top {} left {} bottom {} right {} points", now[0], now[1], now[2], now[3]);
+        }
+    }
+    CORNER.store(corner_radius().to_bits(), Ordering::Relaxed);
     // Landscape everywhere; upright too on a folding phone's inner screen (the user's choice, 2026-12-05).
     // VANA_IOS_PORTRAIT=1 allows it on any screen, to try the tall view without the device (=force also turns the
     // scene upright at once).
