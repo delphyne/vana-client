@@ -2928,6 +2928,29 @@ mod tests {
         assert_eq!(tri(&vm, "m"), Some(([[-4.0, 0.0], [10.0, 0.0], [0.0, 8.0]], [215, 190, 120, 255])));
     }
 
+    /// hud.image takes a PNG's path or a game sprite's library and index, one of them; a game sprite needs the game's
+    /// UI data, which a test has none of.
+    #[test]
+    fn hud_image_names_its_picture_one_way() {
+        let vm = Vm::new(
+            manifest::Manifest { id: "t".into(), ..Default::default() },
+            PathBuf::from("."),
+            vm::Source::Dir(PathBuf::from(".")),
+        )
+        .unwrap();
+        api::install(&vm.lua, &vm, (serde_json::Value::Null, serde_json::Value::Null)).unwrap();
+        let err = |code: &str| vm.lua.load(code).exec().unwrap_err().to_string();
+        assert!(err(r#"hud.image("a", {})"#).contains("needs path"));
+        assert!(err(r#"hud.image("a", {path = "a.png", game = "menu    keytops3", index = 1})"#).contains("not both"));
+        assert!(err(r#"hud.image("a", {game = "menu    keytops3"})"#).contains("needs index"));
+        assert!(
+            err(r#"hud.image("a", {game = "menu    keytops3", index = 516})"#).contains("UI data is not available")
+        );
+        assert!(vm.st.borrow().hud.is_empty());
+        vm.lua.load(r#"hud.rect("r", {})"#).exec().unwrap();
+        assert!(err(r#"hud.set("r", {game = "menu    keytops3"})"#).contains("needs index"));
+    }
+
     /// hud.bubble: the tail leaves the side facing its point and stops at its length; none for a point inside; the
     /// outline and feathering go round it.
     #[test]
