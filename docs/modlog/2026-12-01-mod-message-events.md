@@ -18,10 +18,15 @@ only, and neither the line's id nor its speaker.
   told, or is told of from `loose_step` when it takes the window, so its `message` and `message_end` can come
   after `event_end`. A cancel takes the open message and those waiting: the open one ends with "cancel", the
   waiting ones were never told of. No unit test covers the mod events' order with a queue.
-- A line the server sends (`zone_text`: s2c 0x036 / 0x02A / 0x027 / 0x03B): raised once the text is expanded and
-  the "%s : " prefix is known, with the prefix as `speaker` and the packet's UniqueNo as `speaker_id`. A 0x03B line
-  ends as it leaves `loose_msgs` (`loose_step` "timed", `loose_key` "confirm", `cancel_queues` "event_end"); a log
-  line (the other three packets) has no window and ends at once ("timed").
+- A line the server sends (`zone_text`: s2c 0x036 / 0x02A / 0x027 / 0x03B), with the "%s : " prefix as `speaker`
+  and the packet's UniqueNo as `speaker_id`. A log line (0x036 / 0x02A / 0x027) has no window: `message` is raised
+  once the text is expanded, and `message_end` ("timed") at once. A 0x03B line goes into `loose_msgs` with what
+  `message` will say (`Msg::untold`, `Untold::sent`) and is told of when it takes the window (`loose_shown`, from
+  `loose_step` and before a key in `loose_key`): not while another line is before it or an event's message is up.
+  It ends as it leaves `loose_msgs` (`loose_step` "timed", `loose_key` "confirm", `cancel_queues` "event_end"); one
+  that `cancel_queues` empties before it showed was never told of and has no end. Before, it was told of as its
+  packet came, so two lines back to back were `message`, `message`, then the two ends. Unit test
+  `sent_lines_are_told_as_they_show`.
 - The text is `font::plain` of the expanded line, every page, lines apart by '\n'. `kind` is "system" for no name,
   else "npc" for a sent line and "event" for the script's.
 - `actions.advance()` still does nothing for a waiting 0x03B line outside an event (`event::active`): not changed
@@ -31,8 +36,11 @@ only, and neither the line's id nor its speaker.
   20..2a; a key item, kinds 30..36 and 42..45, each with the article the block puts before it), and
   `Expanded::template` replaces them with `<player>`, `<number>`, `<item>`, `<key item>`. The other names a block
   fills in (places, titles, weather, objectives, spells) stay as text.
-  An item slot left empty still has its token. Unit tests `template_names_what_was_filled_in` and
-  `template_of_an_item_line`.
+  An item slot left empty still has its token. A count (kinds 03 / 04) belongs to the fill of the name it counts,
+  the next item or key item block on its line with no other fill between them: a count of 1 is that name's
+  article and any other is a number before it, so "a potion" and "3 potions" are both `<item>` and the template
+  does not depend on the count. A count with no name after it is a `<number>`. Unit tests
+  `template_names_what_was_filled_in`, `template_of_an_item_line` and `template_of_a_counted_item`.
 - Unit test `message_and_its_end_reach_the_mods` (the table as a handler gets it).
 - Seen in game: a mod that plays a recorded line for each message runs on these events (`message` starts a
   line, `message_end` and its `how` end it, `template` finds a line whose text was filled in), played through

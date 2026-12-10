@@ -645,6 +645,20 @@ impl Host {
         }
     }
 
+    /// For the tests of what the client raises: a host that takes events as a started one does.
+    #[cfg(test)]
+    pub fn listening() -> Self {
+        let mut host = Host::default();
+        host.started = true;
+        host
+    }
+
+    /// For the same tests: the events raised since the last call.
+    #[cfg(test)]
+    pub fn take_raised(&mut self) -> Vec<(&'static str, Vec<serde_json::Value>)> {
+        std::mem::take(&mut self.events)
+    }
+
     /// The mods' `event_start` (a Lua API of ours; retail has no such thing): an event (cutscene, NPC talk) is loaded
     /// and its script begins, so game.event() is non-nil from now. `id`, `zone` and `actor` are the start packet's
     /// EventPara, EventNum and UniqueNo (s2c 0x032 / 0x033 / 0x034, or the 0x00A's for a zone-in event).

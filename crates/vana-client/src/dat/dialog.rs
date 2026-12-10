@@ -600,6 +600,9 @@ pub fn expand(s: &[u8], ctx: &Ctx) -> Expanded {
     let mut mode = None;
     let mut pending: Pending = None;
     let mut fills: Vec<Fill> = Vec::new();
+    // The last count block (grammar kinds 03 / 04): its line, where it stood, and how many fills there were once
+    // it was done. The name it counts takes it in (below).
+    let mut counted: Option<(usize, usize, usize)> = None;
     // A fill from where the last line stood before the code to where it stands now.
     let filled = |fills: &mut Vec<Fill>, lines: &[Vec<u8>], kind: &'static str, start: usize| {
         let (line, end) = (lines.len() - 1, lines.last().map_or(0, Vec::len));
@@ -694,14 +697,31 @@ pub fn expand(s: &[u8], ctx: &Ctx) -> Expanded {
                         // The fill starts where an article waits for this block's name (the pending place, when
                         // it is on this line), else where the line stood. An item or key item the tables do not
                         // have (id 0: a slot nobody set) is a fill all the same, an empty one at that place, so
-                        // that a line's template does not depend on what was put in it.
+                        // that a line's template does not depend on what was put in it. Nor does it depend on
+                        // a count: a count of 1 is the name's article and any other is a number before the name,
+                        // so the count belongs to the fill of the name it counts (the next one on its line, with
+                        // no other fill between them), "3 potions" as "a potion", and is no number fill of its
+                        // own then.
                         let (line, from) = (lines.len() - 1, lines.last().map_or(0, Vec::len));
                         let article = pending.filter(|p| p.0 == line).map(|p| p.1);
                         grammar_expand(k, &body[1..], ctx, &mut lines, &mut pending);
                         match grammar_fill(k) {
-                            Some("number") => filled(&mut fills, &lines, "number", from),
+                            Some("number") => {
+                                filled(&mut fills, &lines, "number", from);
+                                counted = Some((line, from, fills.len()));
+                            }
                             Some(kind) => {
-                                let start = article.map_or(from, |pos| pos.min(from));
+                                let mut start = article.map_or(from, |pos| pos.min(from));
+                                if let Some((_, pos, _)) = counted.take().filter(|c| c.0 == line && c.2 == fills.len())
+                                {
+                                    if fills
+                                        .last()
+                                        .is_some_and(|f| f.kind == "number" && f.line == line && f.start == pos)
+                                    {
+                                        fills.pop();
+                                    }
+                                    start = start.min(pos);
+                                }
                                 let end = lines.last().map_or(0, Vec::len);
                                 fills.push(Fill { kind, line, start, end: end.max(start) });
                             }
@@ -1093,6 +1113,69 @@ pub(crate) mod tests {
         let mut odd = expand(b"Hi \x08.", &ctx);
         odd.fills[0].end = 99;
         assert_eq!(text(&odd.template().unwrap()), "Hi Lion.");
+    }
+
+    /// Ours: a counted item is one fill whatever the count, so the template is the same for "a potion" and for
+    /// "3 potions" (grammar 03 with the count in num[0], then 29 with the count and the item in num[1]). A count
+    /// with no name after it stays a number.
+    #[test]
+    fn template_of_a_counted_item() {
+        struct Potions;
+        impl crate::dat::names::NameSource for Potions {
+            fn item(&self, _: u32) -> Option<crate::dat::names::Noun> {
+                Some(crate::dat::names::Noun {
+                    bare: "potion".into(),
+                    singular: "potion".into(),
+                    plural: "potions".into(),
+                    mode: 3,
+                    ..Default::default()
+                })
+            }
+            fn key_item(&self, _: u32) -> Option<crate::dat::names::Noun> {
+                None
+            }
+            fn spell(&self, _: u32) -> Option<String> {
+                None
+            }
+            fn ability(&self, _: u32) -> Option<String> {
+                None
+            }
+            fn place(&self, _: u32) -> Option<String> {
+                None
+            }
+            fn title(&self, _: u32) -> Option<String> {
+                None
+            }
+        }
+        let names: std::sync::Arc<dyn crate::dat::names::NameSource> = std::sync::Arc::new(Potions);
+        let raw = b"Take \x01\x05\x03\x82\x80\x80\x80 \x01\x09\x29\x82\x80\x80\x80\x82\x81\x80\x80, \x08.\x7f\x31";
+        let said = |count: i32| {
+            let ctx = Ctx {
+                player: "Lion".into(),
+                num: [count, 17, 0, 0, 0, 0, 0, 0],
+                names: Some(names.clone()),
+                ..Default::default()
+            };
+            let e = expand(raw, &ctx);
+            let line = |l: &[Vec<u8>]| crate::dat::font::plain(&crate::dat::font::decode_sjis(&l.concat()));
+            let fills: Vec<(&str, String)> = e
+                .filled()
+                .into_iter()
+                .map(|(k, b)| (k, crate::dat::font::plain(&crate::dat::font::decode_sjis(&b))))
+                .collect();
+            (line(&e.lines), line(&e.template().unwrap()), fills)
+        };
+        let (one, three) = (said(1), said(3));
+        assert_eq!(one.0, "Take a potion, Lion.");
+        assert_eq!(three.0, "Take 3 potions, Lion.");
+        assert_eq!(one.1, "Take <item>, <player>.");
+        assert_eq!(three.1, one.1);
+        assert_eq!(one.2, [("item", "a potion".to_string()), ("player", "Lion".into())]);
+        assert_eq!(three.2, [("item", "3 potions".to_string()), ("player", "Lion".into())]);
+        // No name after the count: the number is a fill of its own.
+        let ctx = Ctx { num: [3, 0, 0, 0, 0, 0, 0, 0], ..Default::default() };
+        let e = expand(b"Take \x01\x05\x03\x82\x80\x80\x80.\x7f\x31", &ctx);
+        assert_eq!(crate::dat::font::decode_sjis(&e.template().unwrap().concat()), "Take <number>.");
     }
 
     /// Ours: Mhaura 8055 names the plural of the item in num[1]; the template is the same for any item.

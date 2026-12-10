@@ -503,13 +503,16 @@ pub struct Msg {
     pub actor: Option<u32>,
     /// What the mods' `message` event said of it (ours), kept for its `message_end`.
     pub told: Option<serde_json::Value>,
-    /// An event's message the mods have not been told of yet (ours): it is told of when it shows (`tell_shown`).
+    /// A message the mods have not been told of yet (ours): it is told of when it shows (`tell_shown`).
     pub untold: Option<Untold>,
 }
 
-/// What the mods' `message` will say of an event's message once it shows.
+/// What the mods' `message` will say of a message once it shows: an event's, or an s2c 0x03B line (`sent`).
 pub struct Untold {
-    event: u16,
+    /// The event it is of; for a sent line the one running as it came, if any.
+    event: Option<u16>,
+    /// The server sent the line (s2c 0x03B): `kind` "npc" under a name, not "event".
+    sent: bool,
     speaker: Option<String>,
     speaker_id: Option<u32>,
     text: String,
@@ -1086,7 +1089,8 @@ impl Host for LiveHost<'_> {
                 let name = speaker.map(|s| self.name(s));
                 let body = name.as_ref().and_then(|n| text.strip_prefix(&format!("{n} : "))).unwrap_or(&text);
                 let untold = Untold {
-                    event: self.st.start.event,
+                    event: Some(self.st.start.event),
+                    sent: false,
                     speaker_id: speaker.map(|s| self.wid(s)),
                     text: body.to_string(),
                     speaker: name,
@@ -2609,8 +2613,9 @@ pub fn queue(w: &mut World, s: EventStart) {
         return;
     }
     log::info!(
-        "event start: zone {} event {:#x} target {:#x} index {} mode {:#x} params {:?}",
+        "event start: zone {} zone2 {} event {:#x} target {:#x} index {} mode {:#x} params {:?}",
         s.zone,
+        s.zone2,
         s.event,
         s.target,
         s.index,
@@ -2841,13 +2846,47 @@ fn actors_idle(w: &mut World, wt: &mut Waiting) -> bool {
     waiting.is_none()
 }
 
+/// Zone number of a server id (0x01000000 | zone << 12 | index); None for players and special ids.
+fn id_zone(id: u32) -> Option<u16> {
+    (id >> 24 == 1).then_some(((id >> 12) & 0xfff) as u16)
+}
+
+/// The current zone passed to `file_zone`, from the player zone, the NPC ids present and a remembered sub-area.
+/// Ours, not retail's: see MODLOG "Odyssey Sheol: Gaol event files".
+fn event_zone_for(
+    zone: u16,
+    entity_ids: impl IntoIterator<Item = u32>,
+    remembered: Option<(u16, u16)>,
+) -> (u16, Option<(u16, u16)>) {
+    if zone >= 1000 {
+        return (zone, remembered);
+    }
+    let mut counts: HashMap<u16, usize> = HashMap::new();
+    for z in entity_ids.into_iter().filter_map(id_zone).filter(|z| (1000..=0x513).contains(z)) {
+        *counts.entry(z).or_default() += 1;
+    }
+    if let Some((area, _)) = counts.into_iter().max_by_key(|&(z, n)| (n, z)) {
+        return (area, Some((zone, area)));
+    }
+    match remembered {
+        Some((z, area)) if z == zone => (area, remembered),
+        _ => (zone, remembered),
+    }
+}
+
+fn event_zone(w: &mut World, fallback: u16) -> u16 {
+    let zone = w.zone.unwrap_or(fallback);
+    let (z, mem) = event_zone_for(zone, w.entities.keys().copied(), w.event_area);
+    w.event_area = mem;
+    z
+}
 fn begin(w: &mut World, mut wt: Box<Waiting>, index: &DatIndex) {
     let s = wt.start.clone();
     let (cancel, event) = (wt.cancel, s.event);
     let (start_zone, start_actor) = (s.zone, s.target);
-    let fz = file_zone(&s, w.zone.unwrap_or(s.zone));
+    let fz = file_zone(&s, event_zone(w, s.zone));
     let blocks = wt.blocks.take().unwrap_or_default();
-    log::info!("event {:#x}: actors ready after {:.2} s", s.event, wt.since.elapsed().as_secs_f32());
+    log::info!("event {:#x}: actors ready after {:.2} s (file zone {fz})", s.event, wt.since.elapsed().as_secs_f32());
     let dialog = Dialog::load(index, fz).map_err(|e| log::warn!("dialogue of zone {fz}: {e:#}")).ok();
     let start = Start { zone: s.zone, event: s.event, target: s.target, params: s.params, strings: s.strings.clone() };
     let mut st = State::new(s);
@@ -2919,7 +2958,7 @@ pub fn ready(w: &mut World, dt: f32, queued: &HashSet<u32>) {
             w.event_pending = Some(wt);
         } else {
             if wt.blocks.is_none() {
-                let fz = file_zone(&wt.start, w.zone.unwrap_or(wt.start.zone));
+                let fz = file_zone(&wt.start, event_zone(w, wt.start.zone));
                 let blocks = crate::dat::event::load(&index, fz)
                     .map_err(|e| log::warn!("event file of zone {fz}: {e:#}"))
                     .unwrap_or_default();
@@ -3010,9 +3049,12 @@ pub fn update(w: &mut World, dt: f32) {
         p.since += ticks;
     }
     if !live.rt.done() && live.rt.idle() && live.st.msg.is_none() && live.st.choice.is_none() {
-        // Every thread ended without 0x21: the server ends these (0x052); then the client cancels.
+        // Every thread ended without 0x21. Retail does not idle-end packet-started events (MODLOG mods.md); ours
+        // still does after 10 s so a stuck VM does not lock the player until relog (874+ events can go idle).
         let since = *live.st.idle_since.get_or_insert_with(Instant::now);
-        if live.st.released || since.elapsed().as_secs_f32() > 10.0 {
+        let packet = live.st.start.mode as u32 & mode::PACKET_START != 0;
+        let timeout = since.elapsed().as_secs_f32() > 10.0;
+        if live.st.released || timeout {
             let s = &live.st.start;
             let _ = w.net.commands.send(NetCommand::EventEnd {
                 target: s.target,
@@ -3022,7 +3064,14 @@ pub fn update(w: &mut World, dt: f32) {
                 event: s.event,
                 mode: 0,
             });
-            log::info!("event {:#x}: idle, cancelled", s.event);
+            if packet {
+                log::warn!(
+                    "event {:#x}: idle for 10 s, cancelled (packet-started; retail waits for s2c 0x052 mode 2)",
+                    s.event
+                );
+            } else {
+                log::info!("event {:#x}: idle, cancelled", s.event);
+            }
             finish(w, live, true);
             return;
         }
@@ -3057,6 +3106,11 @@ pub struct Said<'a> {
 /// an event's message, "npc" for a line the server sent outside the event's script (s2c 0x036 / 0x02A / 0x027 /
 /// 0x03B) under a name, "system" for one of either sort with no name. Returns what was said, for `message_end`.
 fn tell_message(w: &mut World, said: Said, sent: bool) -> serde_json::Value {
+    tell_message_to(&mut w.lua, w.zone, said, sent)
+}
+
+/// `tell_message` on the world's parts.
+fn tell_message_to(lua: &mut super::lua::Host, zone: Option<u16>, said: Said, sent: bool) -> serde_json::Value {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let speaker = said.speaker.filter(|n| !n.is_empty());
     let kind = match (speaker, sent) {
@@ -3067,7 +3121,7 @@ fn tell_message(w: &mut World, said: Said, sent: bool) -> serde_json::Value {
     let info = serde_json::json!({
         "serial": SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         "id": said.id,
-        "zone": w.zone,
+        "zone": zone,
         "event": said.event,
         "speaker": speaker.map(crate::dat::font::plain),
         "speaker_id": said.speaker_id.filter(|&a| a != 0),
@@ -3077,7 +3131,7 @@ fn tell_message(w: &mut World, said: Said, sent: bool) -> serde_json::Value {
         "waiting": said.waiting,
         "kind": kind,
     });
-    w.lua.raise("message", vec![info.clone()]);
+    lua.raise("message", vec![info.clone()]);
     info
 }
 
@@ -3092,13 +3146,19 @@ fn tell_message_end(w: &mut World, told: Option<serde_json::Value>, how: &'stati
     }
 }
 
-/// A message takes the window: the mods' `message` for one not yet told of (an event's message is told of when it
-/// shows, not when the script makes it, so that a mod hears one line at a time, in the order they are shown).
+/// A message takes the window: the mods' `message` for one not yet told of (a message is told of when it shows,
+/// not when the script makes it or its packet comes, so that a mod hears one line at a time, in the order they
+/// are shown).
 fn tell_shown(w: &mut World, m: &mut Msg) {
+    tell_shown_to(&mut w.lua, w.zone, m);
+}
+
+/// `tell_shown` on the world's parts.
+fn tell_shown_to(lua: &mut super::lua::Host, zone: Option<u16>, m: &mut Msg) {
     if let Some(u) = m.untold.take() {
         let said = Said {
             id: m.id,
-            event: Some(u.event),
+            event: u.event,
             speaker: u.speaker.as_deref(),
             speaker_id: u.speaker_id,
             text: &u.text,
@@ -3106,7 +3166,7 @@ fn tell_shown(w: &mut World, m: &mut Msg) {
             template: u.template.as_deref(),
             fills: &u.fills,
         };
-        m.told = Some(tell_message(w, said, false));
+        m.told = Some(tell_message_to(lua, zone, said, u.sent));
     }
 }
 
@@ -4303,7 +4363,8 @@ pub fn message_id(w: &World) -> Option<u32> {
 }
 
 /// s2c 0x03B (LAB_100a1600): a line pushed into the event message queues with mode 0x96 (FUN_100ad5e0 /
-/// FUN_100ad660), outside an event as well; it pages like an event's message.
+/// FUN_100ad660), outside an event as well; it pages like an event's message. Ours: `untold`, what the mods'
+/// `message` says of it once it shows (`loose_shown`).
 fn push_loose(
     w: &mut World,
     id: u32,
@@ -4312,11 +4373,11 @@ fn push_loose(
     prompt: bool,
     wait: Option<u32>,
     mode: Option<u8>,
-    told: serde_json::Value,
+    untold: Untold,
 ) {
     w.loose_msgs.push_back(Msg {
-        told: Some(told),
-        untold: None,
+        told: None,
+        untold: Some(untold),
         id,
         prompt: prompt && wait.is_none(),
         wait: wait.unwrap_or(0) as f32,
@@ -4335,19 +4396,36 @@ fn loose_step(w: &mut World, ticks: f32) {
     if w.event.as_ref().is_some_and(|l| l.st.msg.is_some()) {
         return;
     }
-    // An event's message that outlived its event (`finish`) is told of as it takes the window.
-    if w.loose_msgs.front().is_some_and(|m| m.untold.is_some())
-        && let Some(mut m) = w.loose_msgs.pop_front()
-    {
-        tell_shown(w, &mut m);
-        w.loose_msgs.push_front(m);
-    }
+    loose_shown(&mut w.lua, w.zone, &mut w.loose_msgs);
     let Some(m) = w.loose_msgs.front_mut() else { return };
     m.open += ticks;
     // The line arrives before this frame's HUD pass: it closes only once its page has been shown and logged.
     if !m.waits_key() && m.logged > m.page && m.open >= m.wait.max(1.0) {
-        let told = w.loose_msgs.pop_front().and_then(|m| m.told);
-        tell_message_end(w, told, "timed");
+        loose_close(&mut w.lua, &mut w.loose_msgs, "timed");
+    }
+}
+
+/// The oldest line has the window (no event message is over it): the mods' `message` for it (ours), once. So a
+/// 0x03B line, or an event's message that outlived its event (`finish`), is told of as it shows: one that waits
+/// behind another, or under an event's message, is not told of until then.
+fn loose_shown(lua: &mut super::lua::Host, zone: Option<u16>, lines: &mut VecDeque<Msg>) {
+    if let Some(m) = lines.front_mut() {
+        tell_shown_to(lua, zone, m);
+    }
+}
+
+/// The shown line is over: the mods' `message_end` for it (ours), and the next is the oldest.
+fn loose_close(lua: &mut super::lua::Host, lines: &mut VecDeque<Msg>, how: &'static str) {
+    if let Some(info) = lines.pop_front().and_then(|m| m.told) {
+        lua.raise("message_end", vec![info, how.into()]);
+    }
+}
+
+/// `cancel_queues` on the world's parts: a line the mods were told of ends with "event_end"; one that never had the
+/// window was never told of and has no end either.
+fn loose_cancel(lua: &mut super::lua::Host, lines: &mut VecDeque<Msg>) {
+    for info in std::mem::take(lines).into_iter().filter_map(|m| m.told) {
+        lua.raise("message_end", vec![info, "event_end".into()]);
     }
 }
 
@@ -4359,22 +4437,21 @@ pub fn loose_waits(w: &World) -> bool {
 /// Enter on a waiting 0x03B line (FUN_10126840 via the rem): SE 0015, the next page or the line's end.
 pub fn loose_key(w: &mut World) {
     w.sounds.push(crate::audio::Ui::Page as u32);
+    // A key in the frame the line took the window, before `loose_step` told the mods of it: it is told of first.
+    loose_shown(&mut w.lua, w.zone, &mut w.loose_msgs);
     let Some(m) = w.loose_msgs.front_mut() else { return };
     if m.pages.as_ref().is_some_and(|(_, p)| m.page + 1 < p.len()) {
         m.page += 1;
         m.open = 0.0;
     } else {
-        let told = w.loose_msgs.pop_front().and_then(|m| m.told);
-        tell_message_end(w, told, "confirm");
+        loose_close(&mut w.lua, &mut w.loose_msgs, "confirm");
     }
 }
 
 /// FUN_10127ea0: both event message queues emptied (after fishing's mode-3 sends, at an event's end, leaving the
 /// field). Ours: the 0x03B lines; an event's message ends with its event.
 pub fn cancel_queues(w: &mut World) {
-    for m in std::mem::take(&mut w.loose_msgs) {
-        tell_message_end(w, m.told, "event_end");
-    }
+    loose_cancel(&mut w.lua, &mut w.loose_msgs);
 }
 
 /// Cinema mode (rem4line +0x48, FUN_1015dce0): ops 0x67 / 0x68, text code 03, a zone-in event with Mode 0x80; the
@@ -4836,20 +4913,7 @@ pub fn zone_text(w: &mut World, t: &ZoneText) {
     let body = e.lines.iter().map(|l| decode_sjis(l)).collect::<Vec<_>>().join("\n");
     let template = e.template().map(|t| t.iter().map(|l| decode_sjis(l)).collect::<Vec<_>>().join("\n"));
     let fills: Vec<(&'static str, String)> = e.filled().into_iter().map(|(k, b)| (k, decode_sjis(&b))).collect();
-    let told = tell_message(
-        w,
-        Said {
-            id: id.unwrap_or(lsb),
-            event: running(w).map(|(event, _)| event),
-            speaker: Some(prefix.as_str()),
-            speaker_id: Some(t.actor),
-            text: &body,
-            waiting: t.packet == PACKET_TEXT_LINE && e.prompt && e.wait.is_none(),
-            template: template.as_deref(),
-            fills: &fills,
-        },
-        true,
-    );
+    let event = running(w).map(|(event, _)| event);
     // 0x03B: mode {0x96, 2, 0}, the event message queues (the rem and its pages) rather than a log line; "%s : "
     // (0x1035bb48) with the shown name unless MesNum bit 15.
     if t.packet == PACKET_TEXT_LINE {
@@ -4859,10 +4923,25 @@ pub fn zone_text(w: &mut World, t: &ZoneText) {
         {
             *first = format!("{prefix} : {first}");
         }
-        push_loose(w, id.unwrap_or(lsb), t.actor, lines, e.prompt, e.wait, e.mode, told);
+        // Ours: the mods are told of it when it takes the window, not here: it may wait behind another line or
+        // under an event's message, and may be emptied from the queue without ever showing.
+        let untold =
+            Untold { event, sent: true, speaker: Some(prefix), speaker_id: Some(t.actor), text: body, template, fills };
+        push_loose(w, id.unwrap_or(lsb), t.actor, lines, e.prompt, e.wait, e.mode, untold);
         return;
     }
-    // A log line has no window to close: it is said and done.
+    // A log line has no window to wait for or to close: it is said and done.
+    let said = Said {
+        id: id.unwrap_or(lsb),
+        event,
+        speaker: Some(prefix.as_str()),
+        speaker_id: Some(t.actor),
+        text: &body,
+        waiting: false,
+        template: template.as_deref(),
+        fills: &fills,
+    };
+    let told = tell_message(w, said, true);
     tell_message_end(w, Some(told), "timed");
     // The log mode: Type below 8 by table 0x1035b944, else 0; a 1f code in the text overrides it.
     const MODES: [u8; 8] = [0x8e, 0xa1, 0x90, 0x91, 0x92, 0xa1, 0x94, 0x95];
@@ -4988,6 +5067,48 @@ mod tests {
             told: None,
             untold: None,
         }
+    }
+
+    /// Ours: the mods hear of an s2c 0x03B line when it takes the window and not before, so two lines back to back
+    /// are `message`, `message_end`, `message`, `message_end`; and a line emptied from the queue while it waits is
+    /// never heard of.
+    #[test]
+    fn sent_lines_are_told_as_they_show() {
+        fn sent(id: u32) -> Msg {
+            let untold = Untold {
+                event: None,
+                sent: true,
+                speaker: Some("Maat".into()),
+                speaker_id: Some(7),
+                text: format!("line {id}"),
+                template: None,
+                fills: Vec::new(),
+            };
+            Msg { untold: Some(untold), actor: Some(7), ..said(id) }
+        }
+        let mut lua = crate::client::lua::Host::listening();
+        let mut lines: VecDeque<Msg> = [sent(1), sent(2), sent(3)].into();
+        let heard = |lua: &mut crate::client::lua::Host| {
+            lua.take_raised()
+                .into_iter()
+                .map(|(name, args)| {
+                    let how = args.get(1).and_then(|h| h.as_str()).map_or(String::new(), |h| format!(" {h}"));
+                    format!("{name} {} {}{how}", args[0]["id"], args[0]["kind"].as_str().unwrap())
+                })
+                .collect::<Vec<_>>()
+        };
+        // Each frame the oldest is shown: told of once, however many frames it stays.
+        loose_shown(&mut lua, Some(230), &mut lines);
+        loose_shown(&mut lua, Some(230), &mut lines);
+        assert_eq!(heard(&mut lua), ["message 1 npc"]);
+        loose_close(&mut lua, &mut lines, "timed");
+        assert_eq!(heard(&mut lua), ["message_end 1 npc timed"]);
+        loose_shown(&mut lua, Some(230), &mut lines);
+        assert_eq!(heard(&mut lua), ["message 2 npc"]);
+        // The queues are emptied: the shown line ends, the waiting one was never told of.
+        loose_cancel(&mut lua, &mut lines);
+        assert_eq!(heard(&mut lua), ["message_end 2 npc event_end"]);
+        assert!(lines.is_empty());
     }
 
     /// A cancel takes the open message and the ones behind it: none is shown in its place (the next would be up for
@@ -5455,7 +5576,22 @@ mod tests {
         assert_eq!(file_zone(&s, 230), 1012);
         let s = EventStart { zone: 50, zone2: 0, ..Default::default() };
         assert_eq!(file_zone(&s, 50), 1000);
+        assert_eq!(id_zone(0x0140_1064), Some(1025));
+        assert_eq!(id_zone(0x156), None);
         assert_eq!(dir_of(rad_of(200)), 200);
+    }
+
+    #[test]
+    fn event_zone_for_sub_areas() {
+        assert_eq!(event_zone_for(1025, [], None), (1025, None));
+        let prep = [0x0140_1064u32, 0x0140_1066];
+        assert_eq!(event_zone_for(298, prep, None), (1025, Some((298, 1025))));
+        // Ties go to the higher sub-area id.
+        let tie = [0x0140_0001u32, 0x0140_1001u32];
+        assert_eq!(event_zone_for(298, tie, None).0, 1025);
+        assert_eq!(event_zone_for(298, [], Some((298, 1025))), (1025, Some((298, 1025))));
+        assert_eq!(event_zone_for(298, [], Some((247, 1025))), (298, Some((247, 1025))));
+        assert_eq!(event_zone_for(247, [0x00f7_0001], None), (247, None));
     }
 
     fn view(id: u32, status: u8, busy: bool, hidden: bool, acting: bool) -> IdleView {
