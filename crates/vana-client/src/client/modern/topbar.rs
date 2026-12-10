@@ -10,7 +10,7 @@ const PAD: f32 = 16.0;
 const H: f32 = 46.0;
 const SIDE: f32 = 200.0;
 const NET: f32 = 168.0;
-/// Ours (not retail): the network box beside the compact party window (config `modern_party_compact`), the meter
+/// Ours (not retail): the network box beside the compact party window (a skin's `ui.skin.panel("network", {form = "meter"})`), the meter
 /// and the percentage alone, and the bar's height there.
 const NET_COMPACT: f32 = 92.0;
 const H_COMPACT: f32 = 36.0;
@@ -36,7 +36,7 @@ pub fn draw(m: &Modern, ctx: &Context, v: &TopView) {
     let screen = ctx.content_rect();
     // Beside the compact party window the network box is its meter and percentage, and the row is lower: the
     // location line and the status icons share it (hud.rs), told where the box ends.
-    let compact = m.party_compact.get();
+    let compact = m.hud.get().net_meter;
     let (net_w, bar_h) = if compact { (NET_COMPACT, H_COMPACT) } else { (NET, H) };
     m.top_row.set(
         compact.then(|| Rect::from_min_size(pos2(screen.max.x - PAD - net_w, screen.min.y + PAD), vec2(net_w, bar_h))),

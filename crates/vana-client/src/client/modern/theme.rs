@@ -55,29 +55,14 @@ struct ThemeFile {
     palette: HashMap<String, String>,
 }
 
-/// What a list row, a button or a tab is sized by beside the fonts (not retail). The standard set leaves every
-/// height as its window wrote it; the touch set makes them a finger's size.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Metrics {
-    /// Every row's and control's height times this.
-    pub row: f32,
-    /// The least height of something pressed, in the interface's points (0: none).
-    pub target: f32,
-}
-
-impl Metrics {
-    pub const STANDARD: Metrics = Metrics { row: 1.0, target: 0.0 };
-    /// Rows half as tall again and nothing pressed under 44 points, the least a finger hits surely.
-    pub const TOUCH: Metrics = Metrics { row: 1.5, target: 44.0 };
-}
-
 /// The sizes a skin may set (ui.skin.metric), not retail: name, the standard value, and the least and most a skin
 /// may give. `text`, `title` and `small` are the point sizes of body text, titles and small print; `pad` is the room
 /// between a window's frame and its contents, as a share of the standard room.
 /// `radius` and `line` are the line-drawn window borders' (borders.rs): their corners' radius and their line's width.
-/// `rows` is every list row's, button's and tab's height as a share of the standard one, beside the player's touch
-/// sizes (`Metrics`), which it multiplies.
-pub const METRICS: [(&str, f32, f32, f32); 7] = [
+/// `rows` is every list row's, button's and tab's height as a share of the standard one, and `target` the least
+/// height of anything pressed, in the interface's points (0: none): a skin for a touch screen gives rows of 1.5
+/// and a target of 44, the least a finger hits surely.
+pub const METRICS: [(&str, f32, f32, f32); 8] = [
     ("text", 16.0, 8.0, 40.0),
     ("title", 18.0, 8.0, 48.0),
     ("small", 14.5, 6.0, 36.0),
@@ -85,6 +70,7 @@ pub const METRICS: [(&str, f32, f32, f32); 7] = [
     ("radius", 6.0, 0.0, 16.0),
     ("line", 1.0, 0.0, 4.0),
     ("rows", 1.0, 0.6, 2.0),
+    ("target", 0.0, 0.0, 64.0),
 ];
 
 pub struct Theme {
@@ -95,15 +81,19 @@ pub struct Theme {
     pub ui: f32,
     pub title: f32,
     pub small: f32,
-    /// The rows' and controls' sizes (config `modern_touch`).
-    metrics: std::cell::Cell<Metrics>,
+    /// A finger is what points now (`set_finger`).
+    finger: std::cell::Cell<bool>,
+    /// The screen's corner radius the panels keep out of (`set_corner`): 0 unless a skin asks.
+    corner: std::cell::Cell<f32>,
     /// The room inside a window's frame, as a share of the standard room.
     pub pad: f32,
     /// The line-drawn window borders' corner radius and line width.
     pub radius: f32,
     pub line: f32,
-    /// The rows' and controls' heights as a share of the standard ones (a skin's; the touch sizes multiply it).
+    /// The rows' and controls' heights as a share of the standard ones, and the least height of anything pressed
+    /// (a skin's `rows` and `target`).
     pub rows: f32,
+    pub target: f32,
 }
 
 /// "#rrggbb" or "#rrggbbaa".
@@ -135,7 +125,9 @@ impl Theme {
             radius: 6.0,
             line: 1.0,
             rows: 1.0,
-            metrics: std::cell::Cell::new(Metrics::STANDARD),
+            target: 0.0,
+            finger: std::cell::Cell::new(false),
+            corner: std::cell::Cell::new(0.0),
         }
     }
 
@@ -156,7 +148,8 @@ impl Theme {
                 "pad" => self.pad = v,
                 "radius" => self.radius = v,
                 "line" => self.line = v,
-                _ => self.rows = v,
+                "rows" => self.rows = v,
+                _ => self.target = v,
             }
         }
     }
@@ -168,7 +161,9 @@ impl Theme {
 
     /// `margin` for a window with a grip under its contents (the chat window).
     pub fn room_margin(&self) -> egui::Margin {
-        self.padded(ROOM_MARGIN)
+        let m = self.padded(ROOM_MARGIN);
+        // More room under the chat window's contents on a round glass, for a skin that asks (corners.rs).
+        egui::Margin { bottom: m.bottom + super::corners::margin(self.corner.get()), ..m }
     }
 
     fn padded(&self, m: egui::Margin) -> egui::Margin {
@@ -184,27 +179,38 @@ impl Theme {
         self.colors.get(name).copied().unwrap_or(Color32::MAGENTA)
     }
 
-    /// Config `modern_touch`: the touch set of sizes, or the standard one.
-    pub fn set_touch(&self, on: bool) {
-        self.metrics.set(if on { Metrics::TOUCH } else { Metrics::STANDARD });
+    /// The radius of the screen's rounded corners the panels are to keep out of, in points: the screen's own for a
+    /// skin that asks (`ui.skin.style("corners", "avoid")`), else 0.
+    pub fn set_corner(&self, radius: f32) {
+        self.corner.set(radius);
     }
 
-    /// Whether the touch sizes are on: a finger is expected, so a drag scrolls a list as a wheel does.
+    pub fn corner(&self) -> f32 {
+        self.corner.get()
+    }
+
+    /// Whether a finger is what points now, as the client last saw (modern/mod.rs `ui`): a touch, and not a mouse
+    /// since. Not a setting and not a skin's: it is what the pointer is.
+    pub fn set_finger(&self, on: bool) {
+        self.finger.set(on);
+    }
+
+    /// Whether a finger points: its drag scrolls a list as a wheel does, and its tap on a status icon shows what
+    /// the icon is. The sizes are a separate matter, a skin's (`rows`, `target`).
     pub fn touch(&self) -> bool {
-        self.metrics.get().target > 0.0
+        self.finger.get()
     }
 
-    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself in the standard set with
-    /// no skin's `rows`.
+    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself with no skin's `rows`
+    /// or `target`. A thin row (a bar, a rule) is at most doubled by the target.
     pub fn row(&self, h: f32) -> f32 {
-        let m = self.metrics.get();
-        (h * m.row * self.rows).max(m.target.min(h * 2.0))
+        (h * self.rows).max(self.target.min(h * 2.0))
     }
 
-    /// A small control's height (a chip, a tab, a stepper's arrow) from its `h`: the least a finger hits, and no
-    /// taller, so a strip of them does not grow as the rows do. `h` itself in the standard set.
+    /// A small control's height (a chip, a tab, a stepper's arrow) from its `h`: a skin's `target` at least, and no
+    /// taller, so a strip of them does not grow as the rows do. `h` itself with none.
     pub fn control(&self, h: f32) -> f32 {
-        h.max(self.metrics.get().target)
+        h.max(self.target)
     }
 
     /// egui's zoom: the window's shorter side in pixels against 1080 times the size setting (percent), clamped to
@@ -787,30 +793,28 @@ mod tests {
         }
     }
 
-    /// The standard sizes are the windows' own; the touch set's rows are a finger tall, and a thin row (a bar, a
-    /// rule) is not blown up to one.
+    /// The standard sizes are the windows' own; a skin's rows and target make them a finger tall, and a thin row (a
+    /// bar, a rule) is at most doubled.
     #[test]
     fn metrics_size_rows() {
-        let t = Theme::load();
-        for h in [20.0, 26.0, 28.0, 34.0, 60.0] {
+        let mut t = Theme::load();
+        for h in [8.0, 28.0, 34.0, 60.0] {
             assert_eq!(t.row(h), h);
             assert_eq!(t.control(h), h);
         }
-        t.set_touch(true);
+        t.set_metrics(&HashMap::from([("rows".into(), 1.5), ("target".into(), 44.0)]));
         assert_eq!(t.row(28.0), 44.0);
         assert_eq!(t.row(34.0), 51.0);
         assert_eq!(t.row(60.0), 90.0);
         assert_eq!(t.row(8.0), 16.0);
         assert_eq!(t.control(20.0), 44.0);
         assert_eq!(t.control(52.0), 52.0);
-        t.set_touch(false);
-        assert_eq!(t.row(28.0), 28.0);
-        // A skin's rows multiply either set; the touch set's least height holds.
-        let mut t = t;
         t.set_metrics(&HashMap::from([("rows".into(), 0.75)]));
         assert_eq!((t.row(28.0), t.control(20.0)), (21.0, 20.0));
-        t.set_touch(true);
-        assert_eq!((t.row(28.0), t.row(60.0)), (44.0, 67.5));
+        t.set_metrics(&HashMap::from([("rows".into(), 0.75), ("target".into(), 44.0)]));
+        assert_eq!((t.row(28.0), t.row(60.0)), (44.0, 45.0));
+        t.set_metrics(&HashMap::new());
+        assert_eq!(t.row(28.0), 28.0);
     }
 
     /// A window wider than tall is zoomed by its height, as before; one turned upright by its width, so both

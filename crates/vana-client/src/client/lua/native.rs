@@ -25,8 +25,6 @@ pub(super) const PIECES: &[(&str, &[&str])] = &[
     ("palette", &[]),
     ("clock", &[]),
     ("experience", &[]),
-    // Ours (not retail): our own row in the modern party window, for a mod that shows our vitals itself.
-    ("party_self", &[]),
 ];
 
 /// A modern panel mods may name: its id, whether a mod may hide it (none that take the keys), whether one may place it
@@ -69,6 +67,17 @@ pub(super) const PANELS: &[Panel] = &[
     panel("minimap", true, false, "the minimap (an edge window)"),
     panel("regime", true, false, "the training regime window (an edge window)"),
 ];
+
+/// Whether a skin may give `name` a place (ui.skin.place): a panel that moves.
+pub(super) fn places(name: &str) -> bool {
+    PANELS.iter().any(|p| p.name == name && p.place)
+}
+
+/// Whether a panel may stand on `name` (ui.skin.place's `on`): a panel that moves, or one of the chat window's
+/// stack that mods do not name otherwise.
+pub(super) fn docks(name: &str) -> bool {
+    places(name) || ["vitals", "macro bar"].contains(&name)
+}
 
 fn find_panel(name: &str) -> mlua::Result<&'static Panel> {
     PANELS.iter().find(|p| p.name == name).ok_or_else(|| {

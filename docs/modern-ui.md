@@ -537,11 +537,12 @@ Milestone 1:
 - Panel Opacity (2026-10-27, Settings > Client, config modern_opacity, default 85 %): every window background the layer
   paints (the frame gradient, the other border styles' fill, the edge windows, the auto-translate list); borders and
   text stay opaque.
-- Touch Targets (2026-12-07, Settings > Interface, config modern_touch, default off): the layer's rows, buttons, tabs,
-  fields and sliders at a finger's size. `Theme::row(h)` gives a row's height from the one its window was drawn for
-  (half as tall again, and never under 44 of the interface's points) and `Theme::control(h)` a small control's (44
-  at least, no taller than it was); with the setting off both give `h` back, and `modern-shot` draws the same
-  pictures as before. `modern-shot --touch` draws the touch sizes. Not yet sized by it: the HUD panels, the
+- Touch sizes (2026-12-07; a skin's since 2026-12-10, the Touch Targets setting is gone): the layer's rows, buttons,
+  tabs, fields and sliders at a finger's size are two skin metrics, `rows` (1.5) and `target` (44).
+  `Theme::row(h)` gives a row's height from the one its window was drawn for (times `rows`, and never under
+  `target`) and `Theme::control(h)` a small control's (`target` at least, no taller than it was);
+  with neither set both give `h` back, and `modern-shot` draws the same
+  pictures as before. `modern-shot --touch` draws them. What a finger does (its drag scrolls a list, its tap on a status icon shows a card) goes by what pressed last, a touch or a mouse (`Theme::touch`), not by the sizes. Not yet sized by it: the HUD panels, the
   Settings window's page list and value rows, the steppers' arrows (`kit::chevrons`, `kit::arrows`), the ON / OFF
   tags, and windows whose rows have no height constant of their own. A window's width is not changed by it.
 - Macro Bar (2026-12-07, Settings > Interface, config modern_macro_bar, default off; modern/macros.rs `macro_bar`):
@@ -549,14 +550,18 @@ Milestone 1:
   A click runs the macro through the gate its key goes through. A held palette takes its place while Ctrl or Alt is
   down. Its keys are the held palette's size, narrower when ten of them would not fit the screen. Not drawn by
   `modern-shot` (it needs a macro book), and not seen in a running client yet.
-- Compact Party (2026-12-07, Settings > Interface, config modern_party_compact, default off; hud.rs `party_compact`):
-  the party window for a small screen. A member is a narrow row (the job with its level, the name, the HP bar and a
-  thin MP bar, no numbers); a member elsewhere has the zone's name where the bars would be. Our HP, MP and TP are a
-  strip (`own_strip`, panel "vitals") on the chat window; our own row is in the list too unless a mod hides it
-  (`ui.native.hide("party_self")`, 2026-12-08), and then solo there is no list.
-  With it on the panels' default places change (`default_place`): the list on the left edge, the target near the
-  top's middle, the location at the top right, the cast bar under the target, and the chat window's stack is the
-  vitals, the macro bar, then the action menu. Saved places are kept. `modern-shot --compact` draws it. The macro
+- A small screen's HUD (2026-12-07; per-panel properties since 2026-12-10, hud.rs `HudLook`, `PROPS`): nothing
+  here is a setting or a mode, and the client never takes any of it by itself. Each is a property of one panel
+  that a skin mod sets (`ui.skin.panel`), and each stands alone: the party window's `width`, `row`, `title`,
+  `rest`, `experience`, `frame` (false: each row a plate of its own), `numbers` (false: the job, the name and thin
+  bars; a member elsewhere has the zone's name where the bars would be) and `own` (our own row); the target's
+  `form` (plate) and `width`; the location's `form` (line); the network box's (meter); the status icons' (icons);
+  `vitals.shown` (our HP, MP and TP as a strip on the chat window, `own_strip`); the macro bar's `held`.
+  One `party_panel` draws every combination (`slim_row` for rows without numbers). Where the panels stand is the
+  skin's too (`ui.skin.place`), except the places that follow a form:
+  the location line beside the network box, the status icons from the left of that row, and the action menu on
+  the macro bar when the location is a line (`default_place`, `PLACES_LOOK`). Saved places are kept. `modern-shot
+  --skin <mod>` draws a skin's. The macro
   bar is a panel too now ("macro bar"), on the vitals strip or the chat window, moved and docked as any other.
 - Controller badges (2026-12-07, kit.rs `pad_badge`, `pad_arrows`): while a controller is connected the cursor's
   control carries the confirm button's badge (A) on its ring's corner (`kit::ring`, the cursor's row of `kit::list`),
@@ -568,16 +573,15 @@ Milestone 1:
   received figures), a plate of its own while no menu is up. The location line is a plate of the same height just
   left of it (`TOP_ROW` tells `default_place` where, since the box is sized in points), and the status icons start
   at the left of the same row, as many to a row as fit before the location line (two at least), the rest in rows
-  under. While a menu is up the top bar's title and help boxes take the row and both give way. `modern-shot
-  --compact` draws the row as it is with no menu up.
+  under. While a menu is up the top bar's title and help boxes take the row and both give way. `modern-shot --skin` with such a skin draws the row as it is with no menu up.
 - The compact target (2026-12-08, hud.rs `target_compact`): beside the compact party window the target is a plate
   as the party's rows are, 330 wide at most: the name in its colour with the distance and the HP percent at the
   line's right, a thin HP bar, and while it casts or readies something that name over a thinner bar. Locked on, the
-  plate's edge is red and "Locked" stands before the figures. `modern-shot --compact` draws it.
+  plate's edge is red and "Locked" stands before the figures.
 - The action menu's categories and lists in place (2026-12-08, mod.rs `action_panel`, lists.rs, combat.rs): on a
   screen under 700 points across the action menu, the category window it opens (Magic's or Abilities' types) and
   the list that opens are one panel at one place, each standing in for the one before it, in place of a stack of
-  three. With Compact Party on that place is the top right by default (`default_place`), clear of the party list
+  three. With the location as a line that place is the top right by default (`default_place`), clear of the party list
   and the chat window; the list is as wide as leaves the party list showing. Escape (a controller's cancel) goes
   back a step, as it did. Not drawn by `modern-shot`, and not seen in a running client yet.
 - The main menu's categories in place (2026-12-08, command.rs `draw`, mod.rs `narrow`): on a screen under 700

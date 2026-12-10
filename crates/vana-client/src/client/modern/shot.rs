@@ -482,7 +482,7 @@ fn titles_sample(p: &mut Panels) {
 fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
     // The compact layout as it is played, with no menu up: the top row is the status icons', the location line's
     // and the network box's.
-    let menu = !opts.compact;
+    let menu = !m.hud.get().where_line;
     let top = crate::client::hudtop::TopView {
         visible: true,
         title: "Status".into(),
@@ -629,17 +629,19 @@ fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
         jobs: String::new(),
         level: [75, 99, 52, 7][slot % 4],
     };
+    let party = [
+        row(0, "Lenon", 5, true, 0.98, false, vec![]),
+        row(1, "Raven", 1, true, 0.88, false, theirs.clone()),
+        row(2, "Koru", 3, true, 0.62, true, vec![]),
+        row(3, "Wynnefrederique", 4, true, 0.95, false, vec![]),
+        row(4, "Sophronisbanist", 2, false, 1.0, false, vec![]),
+    ];
+    hud::vitals_strip(&mut p, &party);
     hud::party_panel(
         &mut p,
         "party",
         "Party",
-        &[
-            row(0, "Lenon", 5, true, 0.98, false, vec![]),
-            row(1, "Raven", 1, true, 0.88, false, theirs.clone()),
-            row(2, "Koru", 3, true, 0.62, true, vec![]),
-            row(3, "Wynnefrederique", 4, true, 0.95, false, vec![]),
-            row(4, "Sophronisbanist", 2, false, 1.0, false, vec![]),
-        ],
+        &party,
         &[hud::PetRow {
             id: 9,
             name: "FunguarFamiliar".into(),
@@ -813,8 +815,9 @@ fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
 /// The shot's options: the chat's font size; another body and title face (regular, strong), which also puts a list
 /// panel in place of the frames.
 pub struct Opts {
-    /// A mod's folder: its look (ui.skin) drawn in place of the pack's, with `skin_set` for its settings.
-    pub skin: Option<std::path::PathBuf>,
+    /// Mods' folders: their looks (ui.skin) drawn in place of the pack's, a later one over an earlier where both
+    /// set a thing, with `skin_set` for their settings.
+    pub skin: Vec<std::path::PathBuf>,
     pub skin_set: Vec<(String, serde_json::Value)>,
     pub chat_font: f32,
     pub font: Option<(std::path::PathBuf, std::path::PathBuf)>,
@@ -825,10 +828,8 @@ pub struct Opts {
     pub borders: Option<String>,
     /// The windows' background opacity.
     pub opacity: f32,
-    /// The touch sizes (config modern_touch).
+    /// A touch screen's sizes, as a skin that gives rows of 1.5 and a target of 44, and a finger pointing.
     pub touch: bool,
-    /// The party window's compact form (config modern_party_compact).
-    pub compact: bool,
     /// As with a controller connected: the cursor's badges.
     pub pad: bool,
     /// A panel of the kit's controls.
@@ -875,22 +876,29 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     warm.textures_delta.clear();
     let mut m = Modern::new(&ctx);
     m.set_opacity(opts.opacity);
-    m.theme.set_touch(opts.touch);
-    m.set_party_compact(opts.compact);
+    if opts.touch {
+        m.theme.set_metrics(&[("rows".to_string(), 1.5), ("target".to_string(), 44.0)].into_iter().collect());
+        m.theme.set_finger(true);
+    }
     m.set_pad(opts.pad);
-    if let Some(dir) = &opts.skin {
+    if !opts.skin.is_empty() {
         // The game's menu art for a skin that draws from it, when this machine has the game's files.
-        let art = crate::dat::DatIndex::open(&crate::config::Config::load().ffxi_dir()).ok().and_then(|index| {
-            use crate::dat::ui::{MENU_US, UiFile, WINDOW_STYLE_BASE};
-            let parse = |id: u32| UiFile::parse(&index.read(id).ok()?).ok();
-            Some(super::super::lua::GameArt {
-                menus: parse(MENU_US)?,
-                styles: (0..8).filter_map(|k| parse(WINDOW_STYLE_BASE + k)).collect(),
+        let art = || {
+            crate::dat::DatIndex::open(&crate::config::Config::load().ffxi_dir()).ok().and_then(|index| {
+                use crate::dat::ui::{MENU_US, UiFile, WINDOW_STYLE_BASE};
+                let parse = |id: u32| UiFile::parse(&index.read(id).ok()?).ok();
+                Some(super::super::lua::GameArt {
+                    menus: parse(MENU_US)?,
+                    styles: (0..8).filter_map(|k| parse(WINDOW_STYLE_BASE + k)).collect(),
+                })
             })
-        });
-        let (skin, hidden) = super::super::lua::skin_alone(dir, &opts.skin_set, art).map_err(anyhow::Error::msg)?;
-        m.apply_skin(&ctx, &skin);
-        m.party_self.set(!hidden.iter().any(|p| p == "party_self"));
+        };
+        let mut all = super::super::lua::Skin::default();
+        for dir in &opts.skin {
+            let (skin, _) = super::super::lua::skin_alone(dir, &opts.skin_set, art()).map_err(anyhow::Error::msg)?;
+            all.absorb(skin);
+        }
+        m.apply_skin(&ctx, &all);
     }
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);

@@ -14,6 +14,7 @@ mod chatsel;
 mod combat;
 mod command;
 mod config;
+mod corners;
 mod craft;
 mod ctxmenu;
 mod equip;
@@ -70,7 +71,16 @@ pub(in crate::client) mod pack {
     }
     /// What a skin may restyle and each one's styles: the window borders, the list rows and the tabs.
     pub fn styles() -> &'static [(&'static str, &'static [&'static str])] {
-        &[("borders", &super::borders::NAMES), ("rows", &super::rows::NAMES), ("tabs", &super::tabs::NAMES)]
+        &[
+            ("borders", &super::borders::NAMES),
+            ("rows", &super::rows::NAMES),
+            ("tabs", &super::tabs::NAMES),
+            ("corners", &super::corners::NAMES),
+        ]
+    }
+    /// The HUD panels' properties a skin may set (ui.skin.panel).
+    pub fn panel_props() -> &'static [(&'static str, &'static str, super::hud::Prop, &'static str)] {
+        super::hud::PROPS
     }
     /// The font slots a skin may fill.
     pub fn fonts() -> impl Iterator<Item = &'static str> {
@@ -93,6 +103,7 @@ pub use config::{
 };
 use egui::{Color32, Context, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Shape, Ui, Vec2, pos2, vec2};
 pub use gmwin::{events as gm_events, takes_keys as gm_takes_keys};
+pub use hud::{Prop as PanelKind, PropValue as PanelProp};
 pub use journal::key as journal_key;
 pub use lists::key as magic_key;
 pub use macros::key as macro_key;
@@ -126,13 +137,15 @@ pub struct Modern {
     pub(in crate::client) texel: std::cell::Cell<f32>,
     /// The macro bar shown (config `modern_macro_bar`; macros.rs).
     macro_bar: std::cell::Cell<bool>,
-    /// The party window's compact form (config `modern_party_compact`; hud.rs).
-    party_compact: std::cell::Cell<bool>,
+    /// How the HUD's panels are drawn where a skin may say (ui.skin.panel; hud.rs `HudLook`): the client's own unless a
+    /// skin does.
+    pub(super) hud: std::cell::Cell<hud::HudLook>,
+    /// The panels kept out of the screen's rounded corners, which only a skin switches on
+    /// (`ui.skin.style("corners", "avoid")`; corners.rs).
+    corners: std::cell::Cell<bool>,
     /// The compact layout's network box this frame (topbar.rs): the location line stands at its left and the status
     /// icons fill the row from the screen's left edge to it. None in the full layout.
     top_row: std::cell::Cell<Option<Rect>>,
-    /// Our own row is in the party window (no mod hides `party_self`).
-    party_self: std::cell::Cell<bool>,
     /// A controller is connected: the cursor's control carries the confirm button's badge (kit.rs `pad_badge`).
     pad: std::cell::Cell<bool>,
     /// The panel a drag has really moved (show): a press alone moves nothing.
@@ -252,9 +265,9 @@ impl Modern {
             opacity: std::cell::Cell::new(0.85),
             texel: std::cell::Cell::new(1.0),
             macro_bar: Default::default(),
-            party_compact: Default::default(),
+            hud: Default::default(),
+            corners: Default::default(),
             top_row: Default::default(),
-            party_self: std::cell::Cell::new(true),
             pad: Default::default(),
             row_style: Default::default(),
             border_style: Default::default(),
@@ -319,10 +332,11 @@ impl Modern {
         self.pad.set(on);
     }
 
-    /// The party window's form from the config (Settings' Compact Party).
-    pub fn set_party_compact(&self, on: bool) {
-        self.party_compact.set(on);
-        COMPACT_PLACES.store(on, std::sync::atomic::Ordering::Relaxed);
+    /// The HUD panels' look as the skins give it (`apply_skin`; modern-shot).
+    pub fn set_hud(&self, look: hud::HudLook) {
+        self.hud.set(look);
+        let bits = look.where_line as u8 | (look.status_icons as u8) << 1;
+        PLACES_LOOK.store(bits, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The macro bar from the config (Settings' Macro Bar).
@@ -378,6 +392,11 @@ impl Modern {
         self.border_style.set(style("borders").and_then(borders::Style::from_name).unwrap_or_default());
         self.row_style.set(style("rows").and_then(rows::Style::from_name).unwrap_or_default());
         self.tab_style.set(style("tabs").and_then(tabs::Style::from_name).unwrap_or_default());
+        self.set_hud(hud::HudLook::from_props(|k| s.panels.get(k).and_then(|v| v.last()).map(|e| e.1.clone())));
+        self.corners.set(style("corners") == Some("avoid"));
+        // The places a skin gives the panels (ui.skin.place): `default_place` reads them before its own.
+        *SKIN_PLACES.lock().unwrap() =
+            s.places.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.clone()))).collect();
         self.theme.set_metrics(&s.metrics.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect());
         let fonts: Vec<(String, String)> =
             s.fonts.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1.key.clone()))).collect();
@@ -414,6 +433,14 @@ impl Modern {
         cfg: &mut crate::config::Config,
     ) -> bool {
         let zoom = self.theme.zoom(window, cfg.modern_scale);
+        // A finger or a mouse, by what pressed last (egui tells a touch from a pointer's button).
+        match ctx.input(|i| (i.any_touches(), i.pointer.any_pressed())) {
+            (true, _) => self.theme.set_finger(true),
+            (false, true) => self.theme.set_finger(false),
+            _ => {}
+        }
+        // The screen's corners, for a skin that keeps the panels out of them.
+        self.theme.set_corner(if self.corners.get() { screen_corner() } else { 0.0 });
         if (zoom - self.zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
             self.zoom = zoom;
@@ -806,8 +833,19 @@ fn squeeze_into(room: f32, first: f32, second: f32, gap: f32, min: (f32, f32)) -
     (a, b)
 }
 
-/// The compact party window is on (`Modern::set_party_compact`): `default_place` gives its arrangement.
-static COMPACT_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The radius of the screen's rounded corners in the interface's points (corners.rs): a desktop's window has none.
+pub(super) fn screen_corner() -> f32 {
+    0.0
+}
+
+/// The places a skin gives the panels in place of the client's (ui.skin.place), by panel; `Modern::apply_skin` keeps
+/// it. A place the player has saved comes before either.
+static SKIN_PLACES: std::sync::Mutex<std::collections::BTreeMap<String, Place>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// What `default_place` goes by of the HUD's look (`Modern::set_hud`): bit 0 the location is a line on the top row,
+/// bit 1 the status icons are along it.
+static PLACES_LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
 /// handheld's or a phone's panel). The chat window takes its whole width there (chat.rs) and the main menu opens its
@@ -857,30 +895,27 @@ fn default_place(id: &str) -> Place {
     // puts it.
     let flush =
         |to: &str| Place { dock: Some(Dock { to: to.into(), gap: 0.0, dx: 0.0, right: false }), ..Default::default() };
-    let compact = COMPACT_PLACES.load(std::sync::atomic::Ordering::Relaxed);
+    if let Some(p) = SKIN_PLACES.lock().unwrap().get(id) {
+        return p.clone();
+    }
+    // The places that follow a form a skin picked (ui.skin.panel): the location as a line stands beside the network
+    // box, the status icons from the left of the same row, and the action menu, which rides the location panel, on
+    // the macro bar instead. Where everything else stands is the client's below or the skin's (ui.skin.place).
+    let look = PLACES_LOOK.load(std::sync::atomic::Ordering::Relaxed);
+    let (line, icons) = (look & 1 != 0, look & 2 != 0);
     match id {
-        "chat" if compact => Place { x: 0.0, b: 0.9998, ..Default::default() },
         "chat" => Place { x: 0.0121, b: 0.9998, ..Default::default() },
-        // The compact party window (hud.rs): its narrow list on the left edge over the chat window's stack, the
-        // target near the top's middle and the location at the top right, which leaves the chat window's stack to
-        // our vitals, the macro bar and the action menu.
-        "party" if compact => Place { x: 0.004, b: 0.6, ..Default::default() },
-        "target" if compact => at(0.28, 0.2),
-        // On the top edge, left of the network box; the status icons in a row under it.
         // The location line just left of the network box and level with it; the status icons from the left edge
         // of the same row (hud.rs `where_compact`, `status_panel`). Until the box has been drawn, near there.
-        "where" if compact => match hud::top_row_place() {
+        "where" if line => match hud::top_row_place() {
             (x, y) if x > 0.0 => at(-x, y),
             _ => at(-0.19, 0.018),
         },
-        "status" if compact => at(0.026, 0.018),
+        "status" if icons => at(0.026, 0.018),
         // On a narrow screen the action menu drops from the top right, under where a hand's buttons are, clear of
         // the party list and the chat window; the categories and the list take its place (`action_panel`).
-        "combat" if compact && NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) => at(-0.032, 0.232),
-        "combat" if compact => on("macro bar"),
-        // The cast bar and the pending action's chip under the target, clear of the list.
-        "cast" if compact => at(0.3, 0.34),
-        "pending" if compact => at(0.3, 0.29),
+        "combat" if line && NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) => at(-0.032, 0.232),
+        "combat" if line => on("macro bar"),
         "party" => Place { x: 0.8836, b: 0.9992, ..Default::default() },
         // Ours: the compact party window's strip of our vitals on the chat window, the macro bar on it; neither
         // shown, the location panel is on the chat window as before.
@@ -1475,6 +1510,18 @@ impl<'a> Panels<'a> {
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
         let frame = if frame == "window_normal" && self.focus == Some(id) { "window_focused" } else { frame };
+        // Ours (not retail): for a skin that asks (ui.skin.style("corners", "avoid")), a panel standing in one of
+        // the screen's rounded corners is moved out of it (corners.rs); the edges between the corners are any
+        // panel's to stand on. Only a panel at the place the client or the skin gave it: one the player has put
+        // somewhere stays there, a corner included (the user, 2026-12-08: "if the user does it on purposes, you
+        // should probably allow it").
+        let corner = m.theme.corner();
+        let pos = if corner <= 0.0 || self.layout.get(id).is_some() {
+            pos
+        } else {
+            let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
+            pos + corners::out_of(Rect::from_min_size(pos, vec2(w, h)), ctx.viewport_rect(), corner)
+        };
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
             .order(Order::Middle)
@@ -1530,7 +1577,10 @@ impl<'a> Panels<'a> {
                 });
                 let r = inner.response.rect;
                 let showing = Rect::from_min_max(pos2(r.min.x, r.max.y - r.height() * fold), r.max);
-                ui.painter().set(bg, paint::faded(borders::window(m, frame, showing), alpha));
+                // A panel along a round glass's bottom edge is framed to the glass's corners (a skin's corners style).
+                let shape = borders::on_glass(m, frame, showing, ui.ctx().viewport_rect())
+                    .unwrap_or_else(|| borders::window(m, frame, showing));
+                ui.painter().set(bg, paint::faded(shape, alpha));
                 if !o.resizable {
                     return None;
                 }

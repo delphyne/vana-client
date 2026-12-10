@@ -551,7 +551,7 @@ fn editor(ui: &mut Ui, m: &super::Modern, gu: &GameUi, e: &macroedit::EditorView
 /// The palette while Ctrl or Alt is held (FUN_101a3b20): its ten keys over the chat window, the cursor's cell lit.
 fn held_palette(p: &mut Panels, w: &World) {
     // Beside the compact party window the held palette is the macro bar's one row (`macro_bar`).
-    if p.m.party_compact.get() {
+    if p.m.hud.get().palette_row {
         return;
     }
     let Some(mac) = w.macros.as_ref().filter(|_| w.palette.0 != 0 && !w.lua.hides("palette")) else { return };
@@ -595,7 +595,7 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
     // A held palette (Ctrl, Alt, a controller's triggers) takes the bar's place; beside the compact party window it
     // is drawn here, as the bar's one row with its cursor's key lit, whether the bar is on or not.
     let held = (w.palette.0 != 0).then(|| (w.palette.0 as usize - 1, w.palette.3[w.palette.0 as usize - 1]));
-    let compact = m.party_compact.get();
+    let compact = m.hud.get().palette_row;
     if w.lua.hides("macro bar") || (held.is_some() && !compact) || (held.is_none() && !m.macro_bar.get()) {
         return;
     }

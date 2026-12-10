@@ -108,7 +108,6 @@ end)
 | `"palette"` | The macro palette's drawing (its keys still run macros). |
 | `"clock"` | The line beside the game's clock ([`ui.native.slot`](#uinativeslot)'s `clock`). |
 | `"experience"` | The experience bar on the modern party window's top edge. |
-| `"party_self"` | Your own row in the modern party window, for a mod that shows your HP, MP and TP itself. The other members stay; alone, the window is not drawn. In the compact party window your vitals strip stays. The classic party window keeps your row. |
 
 ## Modern panels
 

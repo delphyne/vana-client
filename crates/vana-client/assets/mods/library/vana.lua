@@ -569,7 +569,7 @@ function ui.native.interface_hidden() end
 ---@param show boolean 
 function ui.native.interface(show) end
 
---- Hides a HUD piece of the game in both UIs while the mod is loaded, or a modern panel by name (ui.native.panels: those that never take the keys; in the classic UI only the pieces hide): party (party and alliance lists, their status icons), target, buffs (our status icons), compass (the modern location panel), minimap, cast (the cast bar), plates (name plates), alliance (the alliance lists alone), log (the log windows: back while an event, a prompt or the chat line needs them), timers, regime (the training regime window), network (the network status widget only; the title and helper remain visible), topbar (the complete title, helper text and network widget group), palette (the macro palette's drawing; its keys still run macros), clock (the clock slot's line, ui.native.slot), experience (the modern party window's experience bar), party_self (our own row in the modern party window, for a mod that shows our vitals itself). Needs ui.native.
+--- Hides a HUD piece of the game in both UIs while the mod is loaded, or a modern panel by name (ui.native.panels: those that never take the keys; in the classic UI only the pieces hide): party (party and alliance lists, their status icons), target, buffs (our status icons), compass (the modern location panel), minimap, cast (the cast bar), plates (name plates), alliance (the alliance lists alone), log (the log windows: back while an event, a prompt or the chat line needs them), timers, regime (the training regime window), network (the network status widget only; the title and helper remain visible), topbar (the complete title, helper text and network widget group), palette (the macro palette's drawing; its keys still run macros), clock (the clock slot's line, ui.native.slot), experience (the modern party window's experience bar). Needs ui.native.
 ---@param piece string a piece or a panel
 ---@param hidden? boolean default true; false shows it again
 function ui.native.hide(piece, hidden) end
@@ -633,13 +633,13 @@ function ui.skin.colour(name, colour) end
 ---@param frame {path: string?, game: integer|boolean?, top: table?, bottom: table?, size: number?, corner: number?, inset: number?}|false 
 function ui.skin.frame(name, frame) end
 
---- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), radius and line (the line-drawn borders' corner radius and line width), and rows (the list rows', buttons' and tabs' height, 1 the standard). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.
----@param name string 'text', 'title', 'small', 'pad', 'radius', 'line' or 'rows'
+--- Sets one of the modern UI's sizes while the mod is loaded: text, title and small (the point sizes of body text, titles and small print), pad (the room inside a window's frame, 1 the standard), radius and line (the line-drawn borders' corner radius and line width), rows (the list rows', buttons' and tabs' height, 1 the standard) and target (the least height of anything pressed, in points, 0 none; a touch screen's skin gives rows 1.5 and target 44). ui.skin.list().metrics gives each one's standard value and range. false gives it back. Needs ui.native.
+---@param name string 'text', 'title', 'small', 'pad', 'radius', 'line', 'rows' or 'target'
 ---@param value number|false 
 function ui.skin.metric(name, value) end
 
---- Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) its list rows ('rows': framed, hairline, soft, gilt, bevel) or its tabs ('tabs': raised, underline) while the mod is loaded. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.
----@param what string 'borders', 'rows' or 'tabs'
+--- Sets how the modern UI draws its window borders ('borders': pack, hairline, gilt, corners, shadow) its list rows ('rows': framed, hairline, soft, gilt, bevel) or its tabs ('tabs': raised, underline) while the mod is loaded; 'corners' (ignore, avoid) keeps the panels out of a screen's rounded corners. The first of each is the client's own. pack and framed draw the art; the others are drawn with lines in the palette's colours, the borders with the radius and line metrics. false gives it back. Needs ui.native.
+---@param what string 'borders', 'rows', 'tabs' or 'corners'
 ---@param name string|false a style's name
 function ui.skin.style(what, name) end
 
@@ -648,11 +648,21 @@ function ui.skin.style(what, name) end
 ---@param path string|false a .ttf or .otf in the mod's folder
 function ui.skin.font(slot, path) end
 
---- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}), fonts (the slots' names) and styles (what -> the styles' names).
+--- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}), fonts (the slots' names), styles (what -> the styles' names) and panels (panel -> property -> {type, min, max, forms, what}).
 ---@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, fonts: string[], styles: table<string, string[]>}
 function ui.skin.list() end
 
---- Gives back every sprite, colour, frame, metric, font and style this mod changed.
+--- Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window) and macro bar (held: a held palette as the bar's one row). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.
+---@param panel string 'party', 'target', 'where', 'network', 'status', 'vitals' or 'macro bar'
+---@param properties table|false the properties to set
+function ui.skin.panel(panel, properties) end
+
+--- Says where a modern panel stands until the player moves it, in place of the client's own place for it, while the mod is loaded: x and y as shares of the screen (x below zero counts its right edge from the right), bottom in place of y for the panels that grow upward (chat, party), or on, the panel it stands on, with gap and dx in points. A place the player has saved comes first. false gives it back. Needs ui.native.
+---@param panel string a panel that moves (ui.native.panels)
+---@param place table|false {x, y, bottom, on, gap, dx}
+function ui.skin.place(panel, place) end
+
+--- Gives back every sprite, colour, frame, metric, font, style, panel property and place this mod changed.
 function ui.skin.reset() end
 
 --- A player-style look's parts drawn in place of the entity's while the mod is loaded: race (1..8), face, and the model ids of head, body, hands, legs, feet, main, sub, range (as game.entity().look gives them); parts left out stay the entity's. nil clears the mod's look for it; the newest mod's wins. game.entity() still gives the real look.

@@ -200,6 +200,17 @@ pub fn window(m: &Modern, frame: &str, r: Rect) -> Shape {
     Shape::Vec(shapes(m, frame, r, CornerRadius::same(m.theme.radius.round() as u8), style))
 }
 
+/// Ours (not retail): `window` for a panel lying along a round glass's bottom edge (corners.rs `on_glass`), for a skin
+/// that keeps the panels out of the screen's corners: in a line-drawn style its lower corners are the glass's, so
+/// its line follows the screen's shape. None for any other panel and in the pack style, whose border is art with
+/// corners of its own.
+pub fn on_glass(m: &Modern, frame: &str, r: Rect, screen: Rect) -> Option<Shape> {
+    let style = m.border_style.get();
+    let (body, low) = super::corners::on_glass(r, screen, m.theme.corner()).filter(|_| style != Style::Pack)?;
+    let top = m.theme.radius.round() as u8;
+    Some(Shape::Vec(shapes(m, frame, body, CornerRadius { nw: top, ne: top, sw: low, se: low }, style)))
+}
+
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners
 /// `round` leaves square. None in the pack style (the edge windows draw theirs there).
 pub fn edge(m: &Modern, ext: Rect, round: CornerRadius) -> Option<Shape> {

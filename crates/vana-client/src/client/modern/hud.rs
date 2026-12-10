@@ -452,7 +452,7 @@ pub fn status_panel(p: &mut Panels, v: &StatusView, small: bool) {
     let per = v.effects.len().min(row);
     // Beside the compact party window the panel is its icons and no more: the frame's margins round them, which
     // show nothing, took the taps and drags meant for what stood under them (the user, on a phone, 2026-12-08).
-    let margin = p.m.party_compact.get().then_some(SLIM);
+    let margin = p.m.hud.get().status_icons.then_some(SLIM);
     let width = margin.unwrap_or(p.m.theme.margin()).sum().x + (per - 1) as f32 * FX_STEP + FX;
     // No frame: the icons alone (movable all the same).
     let show = super::Show { size: vec2(width, 0.0), frame: "none", margin, ..Default::default() };
@@ -640,36 +640,74 @@ pub fn party_panel(
     rest: Option<Shown>,
     exp: Option<&ExpView>,
 ) -> Option<PartyPick> {
-    if rows.is_empty() {
+    let (m, look) = (p.m, p.look());
+    // What a skin says of the party window (ui.skin.panel): the client's own unless one does.
+    let hl = m.hud.get();
+    let full = id == "party";
+    // Our own row is in the list unless a skin leaves it out.
+    let rows = if full && !hl.party_own && rows.first().is_some_and(|r| r.slot == 0) { &rows[1..] } else { rows };
+    // Rows without numbers are slim ones, pets and the fellow too; a list of those may be pets alone.
+    let slim = !hl.party_numbers;
+    if rows.is_empty() && (!slim || pets.is_empty()) {
         return None;
     }
-    if p.m.party_compact.get() {
-        return party_compact(p, id, rows, pets);
-    }
-    let (m, look) = (p.m, p.look());
-    let full = id == "party";
-    let row_h = if full { PARTY_ROW } else { ALLY_ROW };
+    let (rest, exp) = (rest.filter(|_| hl.party_rest), exp.filter(|_| hl.party_experience && hl.party_frame));
+    let own_h = if full { PARTY_ROW } else { ALLY_ROW };
+    let row_h = if slim {
+        m.theme.control(hl.party_row.unwrap_or(SLIM_ROW))
+    } else {
+        hl.party_row.map_or(own_h, |h| h.max(own_h))
+    };
     let note = (title != "Solo").then(|| format!("{} / 6", rows.len()));
     // Margins, the title row (28, egui's 3 under it, our 6), the rest tick's strip, the rows 4 apart.
     let n = rows.len() as f32;
     let strip = if rest.is_some() { REST_H } else { 0.0 };
     let cap = if exp.is_some() { EXP_CAP } else { 0.0 };
-    let pets_h = pets.len() as f32 * (PET_ROW + 4.0);
-    let height = cap + m.theme.margin().sum().y + 37.0 + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
+    let pets_h = pets.len() as f32 * (if slim { row_h } else { PET_ROW } + 4.0);
+    let title_h = if hl.party_title { 37.0 } else { 0.0 };
+    let margin_y = if hl.party_frame { m.theme.margin().sum().y } else { SLIM.sum().y };
+    let height = cap + margin_y + title_h + strip + n * row_h + (n - 1.0) * 4.0 + pets_h;
     let mut clicked = None;
-    let show = super::Show {
-        title: Some(Title { icon: None, text: title, note: note.as_deref(), name: false }),
-        size: vec2(340.0, 0.0),
+    let mut show = super::Show {
+        title: hl.party_title.then_some(Title { icon: None, text: title, note: note.as_deref(), name: false }),
+        size: vec2(hl.party_width, 0.0),
         height: Some(height),
         cap,
         ..Default::default()
     };
+    // No window frame: each row is a plate of its own, so the list is as wide as its rows and the world shows
+    // between them.
+    if !hl.party_frame {
+        show.frame = "none";
+        show.margin = Some(SLIM);
+        show.size.x += SLIM.sum().x;
+    }
     let shown = p.show(id, show, |ui, _| {
         ui.spacing_mut().item_spacing.y = 0.0;
         if let Some(r) = rest {
             rest_strip(ui, m, r);
         }
         for (i, row) in rows.iter().enumerate() {
+            if slim {
+                let here = row.here.as_ref();
+                let ink = if here.is_some() { m.theme.color("text") } else { m.theme.color("muted") };
+                let resp = slim_row(
+                    ui,
+                    m,
+                    row_h,
+                    hl.party_frame,
+                    i,
+                    row.marked,
+                    row.icon.as_deref().map(|j| (j, row.level)),
+                    (&row.name, ink),
+                    here.map(|v| (v.hpf, v.mpf)).ok_or(row.zone.as_str()),
+                );
+                if resp.clicked() {
+                    clicked = Some(PartyPick::Slot(row.slot));
+                }
+                row_menu(m, &resp, row.slot);
+                continue;
+            }
             if i > 0 {
                 ui.add_space(4.0);
             }
@@ -684,7 +722,13 @@ pub fn party_panel(
                 "controls/list_row_disabled"
             };
             let painter = ui.painter();
-            super::rows::face(painter, m, r, sprite, Color32::WHITE);
+            if hl.party_frame {
+                super::rows::face(painter, m, r, sprite, Color32::WHITE);
+            } else {
+                let edge =
+                    if row.marked { m.theme.color("focus") } else { m.theme.color("bronze").gamma_multiply(0.8) };
+                plate(painter, m, r, edge, resp.hovered());
+            }
             // The hand at the row's left, reaching over the frame (retail's anc2s over the log's edge): the pack's arrow
             // turned to point at the row.
             if let Some(tint) = row.hand {
@@ -827,7 +871,21 @@ pub fn party_panel(
             }
             row_menu(m, &resp, row.slot);
         }
-        for pet in pets {
+        for (k, pet) in pets.iter().enumerate() {
+            if slim {
+                let ink = if pet.pet { m.theme.color("text") } else { m.theme.color("focus") };
+                let under = if pet.gauge {
+                    Ok((pet.hpp as f32 / 100.0, None))
+                } else {
+                    Err(if pet.pet { "Pet" } else { "Fellow" })
+                };
+                let resp =
+                    slim_row(ui, m, row_h, hl.party_frame, rows.len() + k, pet.marked, None, (&pet.name, ink), under);
+                if resp.clicked() {
+                    clicked = Some(PartyPick::Entity(pet.id));
+                }
+                continue;
+            }
             ui.add_space(4.0);
             if pet_row(ui, m, pet) {
                 clicked = Some(PartyPick::Entity(pet.id));
@@ -840,9 +898,8 @@ pub fn party_panel(
     clicked
 }
 
-/// The compact rows' width and their height (a finger's, in the touch sizes).
-const COMPACT_W: f32 = 144.0;
-const COMPACT_ROW: f32 = 40.0;
+/// A slim party row's height unless a skin gives one (a finger's, with a skin's `target`).
+const SLIM_ROW: f32 = 40.0;
 /// The room round a slim panel's plates (the compact party list, the vitals strip).
 const SLIM: egui::Margin = egui::Margin { left: 2, right: 2, top: 2, bottom: 2 };
 
@@ -859,130 +916,206 @@ pub(super) fn plate(p: &Painter, m: &Modern, r: Rect, edge: Color32, hovered: bo
     p.rect(r, m.theme.radius, fill, egui::Stroke::new(m.theme.line, edge), egui::StrokeKind::Inside);
 }
 
-/// Ours (not retail): the party window's compact form (config `modern_party_compact`), for a small screen. A member
-/// is a narrow row: the job with the level on its corner, the name, the HP bar and a thin MP bar, with no numbers; a
-/// member elsewhere has the zone's name where the bars would be, so the name keeps the row's width. Pets and the
-/// fellow follow as rows of the same kind. Our HP, MP and TP are a strip over the chat window (`own_strip`); our own
-/// row is in the list as well unless a mod hides it (`party_self`), and then solo the list is not drawn at all. No
-/// title, rest tick or experience bar. What was clicked, if anything.
-fn party_compact(p: &mut Panels, id: &str, rows: &[PartyRow], pets: &[PetRow]) -> Option<PartyPick> {
-    let m = p.m;
-    // Our own HP, MP and TP are the strip's whether or not our row is in the list; the row is in it unless a mod
-    // hides it (ui.native.hide("party_self")).
-    let own = rows.first().filter(|own| id == "party" && own.slot == 0);
-    if let Some(v) = own.and_then(|o| o.here.as_ref()) {
-        own_strip(p, v);
-    }
-    let rows = if own.is_some() && !m.party_self.get() { &rows[1..] } else { rows };
-    let pets = if id == "party" { pets } else { &[] };
-    if rows.is_empty() && pets.is_empty() {
-        return None;
-    }
-    let row_h = m.theme.control(COMPACT_ROW);
-    let n = (rows.len() + pets.len()) as f32;
-    // No window frame: each row is a plate of its own, so the list is as wide as its rows and the world shows
-    // between them.
-    let show = super::Show {
-        size: vec2(COMPACT_W + SLIM.sum().x, 0.0),
-        height: Some(SLIM.sum().y + n * row_h + (n - 1.0) * 4.0),
-        frame: "none",
-        margin: Some(SLIM),
-        ..Default::default()
-    };
-    let mut clicked = None;
-    p.show(id, show, |ui, _| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        // A row's ground, its name and what stands under it: the bars (HP, and MP when there is one) or a line of
-        // text.
-        let row = |ui: &mut Ui,
-                   k: usize,
-                   marked: bool,
-                   icon: Option<(&str, u8)>,
-                   name: (&str, Color32),
-                   under: Result<(f32, Option<f32>), &str>| {
-            if k > 0 {
-                ui.add_space(4.0);
-            }
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
-            let painter = ui.painter();
-            let edge = if marked { m.theme.color("focus") } else { m.theme.color("bronze").gamma_multiply(0.8) };
-            plate(painter, m, r, edge, resp.hovered());
-            // The row's contents stand in from the plate's edge.
-            let r = r.shrink2(vec2(8.0, 4.0));
-            let mut x = r.min.x;
-            if let Some((job, level)) = icon {
-                if let Some(s) = m.art.sprite(job) {
-                    let at = Rect::from_min_size(pos2(x, r.min.y + 2.0), vec2(20.0, 20.0));
-                    painter.add(paint::image(&s, at.min, 20.0, Color32::WHITE));
-                    if level > 0 {
-                        super::corner_number(painter, at, &level.to_string(), Color32::WHITE);
-                    }
-                }
-                x += 26.0;
-            }
-            let font = FontId::new(m.theme.small, FontFamily::Name(super::NAME.into()));
-            let (shown, font) = super::kit::fit(ui, name.0, &font, r.max.x - x, 0.8);
-            painter.text(pos2(x, r.min.y + 12.0), Align2::LEFT_CENTER, shown, font, name.1);
-            match under {
-                Ok((hpf, mpf)) => {
-                    bar(
-                        ui,
-                        m,
-                        "hp",
-                        Rect::from_min_max(pos2(r.min.x, r.max.y - 15.0), pos2(r.max.x, r.max.y - 7.0)),
-                        hpf,
-                    );
-                    if let Some(mpf) = mpf {
-                        bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, r.max.y - 5.0), r.max), mpf);
-                    }
-                }
-                Err(text) => {
-                    let font = FontId::proportional(m.theme.small - 2.0);
-                    let (shown, font) = super::kit::fit(ui, text, &font, r.width(), 0.8);
-                    painter.text(
-                        pos2(r.min.x, r.max.y - 8.0),
-                        Align2::LEFT_CENTER,
-                        shown,
-                        font,
-                        m.theme.color("muted"),
-                    );
-                }
-            }
-            resp
-        };
-        for (k, member) in rows.iter().enumerate() {
-            let here = member.here.as_ref();
-            let ink = if here.is_some() { m.theme.color("text") } else { m.theme.color("muted") };
-            let resp = row(
-                ui,
-                k,
-                member.marked,
-                member.icon.as_deref().map(|j| (j, member.level)),
-                (&member.name, ink),
-                here.map(|v| (v.hpf, v.mpf)).ok_or(member.zone.as_str()),
-            );
-            if resp.clicked() {
-                clicked = Some(PartyPick::Slot(member.slot));
-            }
-            row_menu(m, &resp, member.slot);
-        }
-        for (k, pet) in pets.iter().enumerate() {
-            let ink = if pet.pet { m.theme.color("text") } else { m.theme.color("focus") };
-            let under = if pet.gauge {
-                Ok((pet.hpp as f32 / 100.0, None))
-            } else {
-                Err(if pet.pet { "Pet" } else { "Fellow" })
-            };
-            if row(ui, rows.len() + k, pet.marked, None, (&pet.name, ink), under).clicked() {
-                clicked = Some(PartyPick::Entity(pet.id));
-            }
-        }
-    });
-    clicked
+/// Ours (not retail): how the HUD's panels are drawn where a skin may say (ui.skin.panel). The default is the client's
+/// own look, and the client never changes one of these by itself: each is a property of one panel that a skin mod
+/// sets, so a layout for a small screen is a mod and not a mode of the client.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudLook {
+    /// The party window: its width, a row's height (none: the window's own), whether it has its title row, the rest
+    /// tick's strip and the experience bar, whether it is one framed window (else each row is a plate of its own
+    /// and the world shows between them), whether a row has its HP, MP and TP numbers (else the name over thin
+    /// bars), and whether our own row is in it.
+    pub party_width: f32,
+    pub party_row: Option<f32>,
+    pub party_title: bool,
+    pub party_rest: bool,
+    pub party_experience: bool,
+    pub party_frame: bool,
+    pub party_numbers: bool,
+    pub party_own: bool,
+    /// The target: a plate of one line and a thin bar in place of the window, and its width.
+    pub target_plate: bool,
+    pub target_width: f32,
+    /// The location panel as one line on the top row, beside the network box.
+    pub where_line: bool,
+    /// The network box as its meter and percentage alone.
+    pub net_meter: bool,
+    /// The status icons as a panel no larger than the icons, along the top row.
+    pub status_icons: bool,
+    /// Our HP, MP and TP as a strip over the chat window as well.
+    pub vitals: bool,
+    /// A held macro palette drawn as the macro bar's one row.
+    pub palette_row: bool,
 }
 
-/// The compact party window's strip (`party_compact`): our HP, MP and TP as three bars in a row over the chat window,
-/// each with its number.
+impl Default for HudLook {
+    fn default() -> Self {
+        HudLook {
+            party_width: 340.0,
+            party_row: None,
+            party_title: true,
+            party_rest: true,
+            party_experience: true,
+            party_frame: true,
+            party_numbers: true,
+            party_own: true,
+            target_plate: false,
+            target_width: 340.0,
+            where_line: false,
+            net_meter: false,
+            status_icons: false,
+            vitals: false,
+            palette_row: false,
+        }
+    }
+}
+
+/// What a panel's property takes (ui.skin.panel): yes or no, a number in a range, or one of a form's names (the
+/// first is the client's own).
+pub enum Prop {
+    Flag,
+    Num(f32, f32),
+    Form(&'static [&'static str]),
+}
+
+/// A property's value as a skin gave it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropValue {
+    Flag(bool),
+    Num(f32),
+    Form(String),
+}
+
+/// The panels' properties a skin may set: panel, property, what it takes, and what it is.
+pub const PROPS: &[(&str, &str, Prop, &str)] = &[
+    ("party", "width", Prop::Num(120.0, 600.0), "the window's width in points (340)"),
+    ("party", "row", Prop::Num(32.0, 120.0), "a row's height in points (60; with numbers never under that)"),
+    ("party", "title", Prop::Flag, "the title row (true)"),
+    ("party", "rest", Prop::Flag, "the rest tick's strip (true)"),
+    ("party", "experience", Prop::Flag, "the experience bar on the frame (true; it needs the frame)"),
+    ("party", "frame", Prop::Flag, "one framed window (true), else each row a plate of its own"),
+    ("party", "numbers", Prop::Flag, "a row's HP, MP and TP numbers (true), else the name over thin bars"),
+    ("party", "own", Prop::Flag, "your own row in the list (true)"),
+    ("target", "form", Prop::Form(&["window", "plate"]), "the window, or a plate of one line and a thin bar"),
+    ("target", "width", Prop::Num(160.0, 600.0), "its width in points (340)"),
+    ("where", "form", Prop::Form(&["panel", "line"]), "the panel, or one line on the top row"),
+    ("network", "form", Prop::Form(&["full", "meter"]), "the whole box, or its meter and percentage alone"),
+    ("status", "form", Prop::Form(&["panel", "icons"]), "the panel, or the icons alone along the top row"),
+    ("vitals", "shown", Prop::Flag, "your HP, MP and TP as a strip over the chat window as well (false)"),
+    ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
+];
+
+impl HudLook {
+    /// The look from what the skins set, by "panel.property"; anything not set is the client's own.
+    pub fn from_props(get: impl Fn(&str) -> Option<PropValue>) -> HudLook {
+        let flag = |k: &str, d: bool| match get(k) {
+            Some(PropValue::Flag(v)) => v,
+            _ => d,
+        };
+        let num = |k: &str| match get(k) {
+            Some(PropValue::Num(v)) => Some(v),
+            _ => None,
+        };
+        let form = |k: &str, name: &str| matches!(get(k), Some(PropValue::Form(v)) if v == name);
+        let d = HudLook::default();
+        HudLook {
+            party_width: num("party.width").unwrap_or(d.party_width),
+            party_row: num("party.row"),
+            party_title: flag("party.title", d.party_title),
+            party_rest: flag("party.rest", d.party_rest),
+            party_experience: flag("party.experience", d.party_experience),
+            party_frame: flag("party.frame", d.party_frame),
+            party_numbers: flag("party.numbers", d.party_numbers),
+            party_own: flag("party.own", d.party_own),
+            target_plate: form("target.form", "plate"),
+            target_width: num("target.width").unwrap_or(d.target_width),
+            where_line: form("where.form", "line"),
+            net_meter: form("network.form", "meter"),
+            status_icons: form("status.form", "icons"),
+            vitals: flag("vitals.shown", d.vitals),
+            palette_row: flag("macro bar.held", d.palette_row),
+        }
+    }
+}
+
+/// A party row without numbers (ui.skin.panel("party", {numbers = false})): the job with the level on its corner,
+/// the name, and under it the HP bar and a thin MP bar, or a line of text (a member elsewhere has the zone's name
+/// there, so the name keeps the row's width). Its ground is the window's row, or a plate when the list has no
+/// frame.
+#[allow(clippy::too_many_arguments)]
+fn slim_row(
+    ui: &mut Ui,
+    m: &Modern,
+    row_h: f32,
+    framed: bool,
+    k: usize,
+    marked: bool,
+    icon: Option<(&str, u8)>,
+    name: (&str, Color32),
+    under: Result<(f32, Option<f32>), &str>,
+) -> egui::Response {
+    if k > 0 {
+        ui.add_space(4.0);
+    }
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+    let painter = ui.painter();
+    if framed {
+        let sprite = if marked {
+            "controls/list_row_selected"
+        } else if resp.hovered() {
+            "controls/list_row_hover"
+        } else {
+            "controls/list_row_normal"
+        };
+        super::rows::face(painter, m, r, sprite, Color32::WHITE);
+    } else {
+        let edge = if marked { m.theme.color("focus") } else { m.theme.color("bronze").gamma_multiply(0.8) };
+        plate(painter, m, r, edge, resp.hovered());
+    }
+    // The row's contents stand in from its edge.
+    let r = r.shrink2(vec2(8.0, 4.0));
+    let mut x = r.min.x;
+    if let Some((job, level)) = icon {
+        if let Some(s) = m.art.sprite(job) {
+            let at = Rect::from_min_size(pos2(x, r.min.y + 2.0), vec2(20.0, 20.0));
+            painter.add(paint::image(&s, at.min, 20.0, Color32::WHITE));
+            if level > 0 {
+                super::corner_number(painter, at, &level.to_string(), Color32::WHITE);
+            }
+        }
+        x += 26.0;
+    }
+    let font = FontId::new(m.theme.small, FontFamily::Name(super::NAME.into()));
+    let (shown, font) = super::kit::fit(ui, name.0, &font, r.max.x - x, 0.8);
+    painter.text(pos2(x, r.min.y + 12.0), Align2::LEFT_CENTER, shown, font, name.1);
+    match under {
+        Ok((hpf, mpf)) => {
+            bar(ui, m, "hp", Rect::from_min_max(pos2(r.min.x, r.max.y - 15.0), pos2(r.max.x, r.max.y - 7.0)), hpf);
+            if let Some(mpf) = mpf {
+                bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, r.max.y - 5.0), r.max), mpf);
+            }
+        }
+        Err(text) => {
+            let font = FontId::proportional(m.theme.small - 2.0);
+            let (shown, font) = super::kit::fit(ui, text, &font, r.width(), 0.8);
+            painter.text(pos2(r.min.x, r.max.y - 8.0), Align2::LEFT_CENTER, shown, font, m.theme.color("muted"));
+        }
+    }
+    resp
+}
+
+/// Ours (not retail): our HP, MP and TP as three bars in a row over the chat window, each with its number. Drawn
+/// only for a skin that asks (`ui.skin.panel("vitals", {shown = true})`); our row in the party window is a separate
+/// matter (the party panel's `own`).
+pub fn vitals_strip(p: &mut Panels, party: &[PartyRow]) {
+    if !p.m.hud.get().vitals {
+        return;
+    }
+    if let Some(v) = party.first().filter(|r| r.slot == 0).and_then(|r| r.here.as_ref()) {
+        own_strip(p, v);
+    }
+}
+
 fn own_strip(p: &mut Panels, v: &RowVitals) {
     let (m, ctx) = (p.m, p.ctx);
     // As wide as the chat window it stands on by default (mod.rs `default_place`), else the screen.
@@ -1088,15 +1221,15 @@ fn row_menu(m: &Modern, resp: &egui::Response, slot: usize) {
     }
 }
 
-/// Ours (not retail): the target beside the compact party window (config `modern_party_compact`), a plate as the
+/// Ours (not retail): the target beside the compact party window (a skin's `ui.skin.panel`), a plate as the
 /// party's rows are: one line with the name in its colour and, at its right, how far it is and its HP percent; a
 /// thin HP bar under it; then, while it casts or readies something, that name over a thinner bar. Locked on, the
 /// plate's edge is the lock's red and the word stands after the name, in place of the full panel's arrows.
-fn target_compact(p: &mut Panels, v: &TargetView) {
+fn target_plate(p: &mut Panels, v: &TargetView) {
     let m = p.m;
     let (name_h, bar_h, cast_h) = (22.0, 8.0, if v.cast.is_some() { 26.0 } else { 0.0 });
     let height = 16.0 + name_h + 4.0 + bar_h + cast_h;
-    let width = (p.ctx.content_rect().width() - 16.0).min(330.0);
+    let width = (p.ctx.content_rect().width() - 16.0).min(m.hud.get().target_width);
     let show = super::Show {
         size: vec2(width + SLIM.sum().x, 0.0),
         height: Some(SLIM.sum().y + height),
@@ -1152,13 +1285,13 @@ fn target_compact(p: &mut Panels, v: &TargetView) {
 
 pub fn target_panel(p: &mut Panels, v: &TargetView) {
     let m = p.m;
-    if m.party_compact.get() {
-        return target_compact(p, v);
+    if m.hud.get().target_plate {
+        return target_plate(p, v);
     }
     let frame = if v.locked { "window_alert" } else { "window_normal" };
     let dist = v.distance.map(|d| format!("{d:.1}"));
     let title = Title { icon: Some(v.ring), text: &v.name, note: dist.as_deref(), name: false };
-    let r = p.framed("target", None, 340.0, frame, |ui| {
+    let r = p.framed("target", None, m.hud.get().target_width, frame, |ui| {
         super::title_row_in(ui, m, &title, v.colour.unwrap_or(m.theme.color("gold")));
         ui.add_space(6.0);
         if let Some((pct, f)) = v.hp {
@@ -1276,8 +1409,8 @@ const TILT: f32 = 0.4536;
 
 pub fn where_panel(p: &mut Panels, v: &WhereView) {
     let m = p.m;
-    if m.party_compact.get() {
-        return where_compact(p, v);
+    if m.hud.get().where_line {
+        return where_line(p, v);
     }
     p.panel("where", None, 430.0, |ui| {
         // The zone over the time and day at the left, the grid over the compass, the weather centred in the rest.
@@ -1340,10 +1473,10 @@ pub fn where_panel(p: &mut Panels, v: &WhereView) {
     });
 }
 
-/// Ours (not retail): the location panel beside the compact party window (config `modern_party_compact`), one line
+/// Ours (not retail): the location panel beside the compact party window (a skin's `ui.skin.panel`), one line
 /// as wide as its text: the zone, the map square, the weather and the Vana'diel time and day. No compass or clock
 /// line: a small screen has the minimap for the one and no room for the other.
-fn where_compact(p: &mut Panels, v: &WhereView) {
+fn where_line(p: &mut Panels, v: &WhereView) {
     let m = p.m;
     // It shares the top edge with the top bar's title and help boxes, which are up while a menu is: under them it
     // gives way, as retail's own top windows take that edge.
@@ -1438,7 +1571,7 @@ fn where_compact(p: &mut Panels, v: &WhereView) {
     });
 }
 
-/// The compact layout's location line's default place, told by `where_compact` for `default_place`: how far its
+/// The compact layout's location line's default place, told by `where_line` for `default_place`: how far its
 /// right edge is from the screen's right, and its top from the screen's top, both as shares of the screen (two f32
 /// bit patterns). The network box it stands beside is sized in points, so the shares change with the screen.
 pub(super) static TOP_ROW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1630,15 +1763,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             pet: r.pet,
         })
         .collect();
-    // A mod may leave our own row out (ui.native.hide("party_self")): the first, when it is ours.
-    let own_hidden = w.lua.hides("party_self") && party.first().is_some_and(|r| r.slot == 0);
-    p.m.party_self.set(!own_hidden);
-    let listed = if own_hidden && !p.m.party_compact.get() { &party[1..] } else { &party[..] };
-    let mut picked = if listed.is_empty() && pets.is_empty() {
-        None
-    } else {
-        party_panel(p, "party", title, listed, &pets, small, super::super::resttick::shown(w), exp.as_ref())
-    };
+    vitals_strip(p, &party);
+    let mut picked =
+        party_panel(p, "party", title, &party, &pets, small, super::super::resttick::shown(w), exp.as_ref());
     // The frame's top, under the experience bar's strip.
     let frame = p
         .this
@@ -1830,8 +1957,8 @@ fn party_rows(p: Look, w: &World) -> (Vec<PartyRow>, [Option<Vec<PartyRow>>; 2])
                 hp,
                 hp_max: super::super::party::hp_max(w.own_hp_max.or(w.stats.as_ref().map(|s| s.hp_max)), hp, hpp),
                 mp,
-                // The compact window's strip always has our TP.
-                tp: (w.party_tp || p.m.party_compact.get()).then_some(tp),
+                // A skin's strip of our vitals always has our TP.
+                tp: (w.party_tp || p.m.hud.get().vitals).then_some(tp),
                 hpf: gh as f32 / 100.0,
                 mpf: Some(gm as f32 / 100.0),
                 hp_colour: hp_colour(hpp),

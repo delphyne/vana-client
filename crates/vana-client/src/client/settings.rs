@@ -45,9 +45,7 @@ pub struct Settings {
     pub modern_ui: bool,
     pub modern_scale: u32,
     pub modern_opacity: u32,
-    pub modern_touch: bool,
     pub modern_macro_bar: bool,
-    pub modern_party_compact: bool,
     /// The mod packs in priority order (the Mods page; config `mods`).
     pub mods: Vec<crate::config::ModRef>,
     /// UI Setup's Reset pressed: this character's modern panels go back to where they start; its From: the setup
@@ -98,9 +96,7 @@ impl Settings {
             modern_ui: c.modern_ui,
             modern_scale: c.modern_scale,
             modern_opacity: pct(c.modern_opacity),
-            modern_touch: c.modern_touch,
             modern_macro_bar: c.modern_macro_bar,
-            modern_party_compact: c.modern_party_compact,
             mods: crate::modpack::merged(&c.mods, &crate::modpack::folders()),
             reset_places: false,
             copy_ui: None,
@@ -141,9 +137,7 @@ impl Settings {
         c.modern_ui = self.modern_ui;
         c.modern_scale = self.modern_scale;
         c.modern_opacity = self.modern_opacity as f32 / 100.0;
-        c.modern_touch = self.modern_touch;
         c.modern_macro_bar = self.modern_macro_bar;
-        c.modern_party_compact = self.modern_party_compact;
         c.mods = self.mods.clone();
         c.gamepad = self.gamepad;
         c.gamepad_deadzone = self.gamepad_dead as f32 / 100.0;
@@ -206,9 +200,7 @@ enum Val {
     ModernUi,
     ModernScale,
     ModernOpacity,
-    ModernTouch,
     ModernMacroBar,
-    ModernPartyCompact,
     ResetPlaces,
     Gamepad,
     PadDeadZone,
@@ -827,23 +819,9 @@ fn rows(kind: Kind, tab: usize, in_game: bool, modern: bool) -> &'static [SRow] 
             Now,
         ),
         row(
-            "Touch Targets",
-            "Makes the modern windows' rows, buttons and tabs big enough for a finger (not retail).",
-            ModernTouch,
-            OFF_ON,
-            Now,
-        ),
-        row(
             "Macro Bar",
             "Keeps both macro palettes up over the modern chat window; click or tap a macro to run it (not retail).",
             ModernMacroBar,
-            OFF_ON,
-            Now,
-        ),
-        row(
-            "Compact Party",
-            "Draws the modern party window as narrow rows without numbers, and your own HP, MP and TP as a strip over the chat window (not retail).",
-            ModernPartyCompact,
             OFF_ON,
             Now,
         ),
@@ -1193,9 +1171,7 @@ impl SettingsUi {
             Val::ModernUi => self.s.modern_ui as u32,
             Val::ModernScale => self.s.modern_scale,
             Val::ModernOpacity => self.s.modern_opacity,
-            Val::ModernTouch => self.s.modern_touch as u32,
             Val::ModernMacroBar => self.s.modern_macro_bar as u32,
-            Val::ModernPartyCompact => self.s.modern_party_compact as u32,
             Val::ResetPlaces => self.s.reset_places as u32,
             Val::Gamepad => self.s.gamepad as u32,
             Val::PadDeadZone => self.s.gamepad_dead,
@@ -1271,9 +1247,7 @@ impl SettingsUi {
             Val::ModernUi => self.s.modern_ui = x != 0,
             Val::ModernScale => self.s.modern_scale = x,
             Val::ModernOpacity => self.s.modern_opacity = x,
-            Val::ModernTouch => self.s.modern_touch = x != 0,
             Val::ModernMacroBar => self.s.modern_macro_bar = x != 0,
-            Val::ModernPartyCompact => self.s.modern_party_compact = x != 0,
             Val::ResetPlaces => self.s.reset_places = x != 0,
             Val::Gamepad => self.s.gamepad = x != 0,
             Val::PadDeadZone => self.s.gamepad_dead = x,
