@@ -220,11 +220,16 @@ pub struct Status {
     pub alive: std::sync::Mutex<Vec<u32>>,
     /// Handles whose play request the mixer (or the loader, on a failed read) has taken, since the last read.
     pub taken: std::sync::Mutex<Vec<u32>>,
+    /// Handles of the voices a new sound took the place of (a full table), since the last read. Ours, for the Lua
+    /// mods' `sound_end`: retail tells nobody.
+    pub stolen: std::sync::Mutex<Vec<u32>>,
 }
 
 pub struct Mixer {
     /// Play requests taken this mix, published to `Status::taken`.
     taken_now: Vec<u32>,
+    /// Voices stolen since the last publish, for `Status::stolen`; no more than its room are kept.
+    stolen_now: Vec<u32>,
     rx: Receiver<Cmd>,
     rate: u32,
     bgm: Option<Bgm>,
@@ -271,6 +276,7 @@ impl Mixer {
             serial: 0,
             status,
             taken_now: Vec::with_capacity(64),
+            stolen_now: Vec::with_capacity(32),
             trash,
         }
     }
@@ -393,6 +399,9 @@ impl Mixer {
                 {
                     self.serial += 1;
                     if let Some(old) = self.voices[i].take() {
+                        if old.handle != 0 && self.stolen_now.len() < self.stolen_now.capacity() {
+                            self.stolen_now.push(old.handle);
+                        }
                         bin(&self.trash, old.src.dec);
                     }
                     self.voices[i] = Some(Voice {
@@ -486,6 +495,12 @@ impl Mixer {
         let wait = self.taken_now.len() >= self.taken_now.capacity() / 2;
         let alive = if wait { self.status.alive.lock().ok() } else { self.status.alive.try_lock().ok() };
         if let Some(mut a) = alive {
+            // Before the list loses them, so whoever sees a handle gone already has why.
+            if !self.stolen_now.is_empty()
+                && let Ok(mut s) = self.status.stolen.try_lock()
+            {
+                s.extend(self.stolen_now.drain(..));
+            }
             a.clear();
             a.extend(self.voices.iter().flatten().map(|v| v.handle).filter(|&h| h != 0));
             drop(a);
@@ -541,6 +556,53 @@ mod tests {
         assert!(out.iter().any(|s| *s != 0.0));
         assert!(bin.try_recv().is_ok(), "the ended voice's decoder went to the trash");
         assert_eq!(*m.status.taken.lock().unwrap(), vec![7]);
+    }
+
+    /// On a full table a game effect (priority 0) takes the oldest effect's voice, not a mod's sound (MOD_PRIORITY)
+    /// that is older still; a mod's sound takes an effect's.
+    #[test]
+    fn effects_do_not_take_a_mod_sound() {
+        let wav = |samples: u32| {
+            let mut wav = Vec::new();
+            wav.extend_from_slice(b"RIFF");
+            wav.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+            wav.extend_from_slice(b"WAVEfmt ");
+            for v in [16u32.to_le_bytes().to_vec(), 1u16.to_le_bytes().to_vec(), 1u16.to_le_bytes().to_vec()] {
+                wav.extend_from_slice(&v);
+            }
+            wav.extend_from_slice(&48000u32.to_le_bytes());
+            wav.extend_from_slice(&96000u32.to_le_bytes());
+            wav.extend_from_slice(&2u16.to_le_bytes());
+            wav.extend_from_slice(&16u16.to_le_bytes());
+            wav.extend_from_slice(b"data");
+            wav.extend_from_slice(&(samples * 2).to_le_bytes());
+            wav.resize(wav.len() + samples as usize * 2, 0);
+            Box::new(Decoder::new(Arc::from(wav)).unwrap())
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut m = Mixer::new(rx, 48000, Arc::new(Status::default()));
+        let play = |priority, handle| {
+            tx.send(Cmd::PlaySe { dec: wav(480_000), level: 127, pan: 0x40, priority, handle, limit: 3 }).unwrap()
+        };
+        let held = |m: &Mixer| {
+            let mut h: Vec<u32> = m.voices.iter().flatten().map(|v| v.handle).collect();
+            h.sort();
+            h
+        };
+        let mut out = vec![0f32; 2 * 480];
+        play(crate::audio::MOD_PRIORITY, 100); // the line, the oldest voice
+        play(0, 1);
+        play(0, 2);
+        m.render(&mut out);
+        assert_eq!(held(&m), vec![1, 2, 100]);
+        play(0, 3); // the table is at its limit: effect 1 goes
+        play(0, 4); // then effect 2
+        m.render(&mut out);
+        assert_eq!(held(&m), vec![3, 4, 100]);
+        assert_eq!(std::mem::take(&mut *m.status.stolen.lock().unwrap()), vec![1, 2]);
+        play(crate::audio::MOD_PRIORITY, 101); // a second line takes an effect's voice, not the first line's
+        m.render(&mut out);
+        assert_eq!(held(&m), vec![4, 100, 101]);
     }
 
     #[test]
