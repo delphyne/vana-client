@@ -54,6 +54,16 @@ local function set(value)
   end
 end
 
+-- The rows for the slot: without their reasons when Show Reasons is off.
+-- The suggestions event keeps them.
+local function slot_rows()
+  local out = R.rows(rows)
+  if not settings.get("reasons") then
+    for _, r in ipairs(out) do r.reason = nil end
+  end
+  return out
+end
+
 local function tick()
   local menu = settings.get("on") and ui.native.battle_menu() or nil
   if not menu then
@@ -75,7 +85,7 @@ local function tick()
     local now = R.rows(rows)
     if json.encode(now) ~= before then mods.emit("suggestions", now) end
   end
-  set(#rows > 0 and R.rows(rows) or nil)
+  set(#rows > 0 and slot_rows() or nil)
 end
 
 if ui.native.battle_menu then
