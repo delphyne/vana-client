@@ -898,7 +898,7 @@ gets it for every mod's sounds: ignore a handle that is not yours.
 | Argument | Type | Description |
 | --- | --- | --- |
 | `handle` | `integer` | What `audio.play` returned. |
-| `how` | `string` | `"finished"`: the sound ran out. `"stopped"`: [`audio.stop`](audio.md#audiostop) ended it. `"taken"`: the game was playing as many sounds at once as it allows, and another mod sound took this one's place (a game effect never does). `"failed"`: the client could not start it. |
+| `how` | `string` | `"finished"`: the sound ran out. `"stopped"`: [`audio.stop`](audio.md#audiostop) ended it. `"taken"`: the game was playing as many sounds at once as it allows, and another mod sound took this one's place (a game effect never does). `"failed"`: the client could not start it (no audio device, or an Opus file it could not decode). |
 
 ```lua
 -- Say two lines, one after the other.

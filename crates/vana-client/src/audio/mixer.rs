@@ -228,7 +228,8 @@ pub struct Status {
 pub struct Mixer {
     /// Play requests taken this mix, published to `Status::taken`.
     taken_now: Vec<u32>,
-    /// Voices stolen since the last publish, for `Status::stolen`; no more than its room are kept.
+    /// Voices stolen since the last publish, for `Status::stolen`. No more than its room are kept: at half of it
+    /// the publish waits for the lists, so it would take that many steals in one mix to lose one.
     stolen_now: Vec<u32>,
     rx: Receiver<Cmd>,
     rate: u32,
@@ -276,7 +277,7 @@ impl Mixer {
             serial: 0,
             status,
             taken_now: Vec::with_capacity(64),
-            stolen_now: Vec::with_capacity(32),
+            stolen_now: Vec::with_capacity(64),
             trash,
         }
     }
@@ -492,21 +493,25 @@ impl Mixer {
         // taken handle is always in the list it is checked against; taken_now keeps them until then).
         // Past half of taken_now's room (missed publishes piling up), it waits for the lists once rather than let the
         // Vec grow here (an allocation in the callback).
-        let wait = self.taken_now.len() >= self.taken_now.capacity() / 2;
+        let wait = self.taken_now.len() >= self.taken_now.capacity() / 2
+            || self.stolen_now.len() >= self.stolen_now.capacity() / 2;
         let alive = if wait { self.status.alive.lock().ok() } else { self.status.alive.try_lock().ok() };
         if let Some(mut a) = alive {
-            // Before the list loses them, so whoever sees a handle gone already has why.
-            if !self.stolen_now.is_empty()
-                && let Ok(mut s) = self.status.stolen.try_lock()
-            {
-                s.extend(self.stolen_now.drain(..));
-            }
-            a.clear();
-            a.extend(self.voices.iter().flatten().map(|v| v.handle).filter(|&h| h != 0));
-            drop(a);
-            let taken = if wait { self.status.taken.lock().ok() } else { self.status.taken.try_lock().ok() };
-            if let Some(mut t) = taken {
-                t.extend(self.taken_now.drain(..));
+            // The stolen handles go out before the list loses them, and are read after it (Audio::alive, then
+            // Audio::stolen): whoever sees a handle gone already has why. With their list busy the alive list
+            // waits a mix with them.
+            let told = self.stolen_now.is_empty() || {
+                let s = if wait { self.status.stolen.lock().ok() } else { self.status.stolen.try_lock().ok() };
+                s.map(|mut s| s.extend(self.stolen_now.drain(..))).is_some()
+            };
+            if told {
+                a.clear();
+                a.extend(self.voices.iter().flatten().map(|v| v.handle).filter(|&h| h != 0));
+                drop(a);
+                let taken = if wait { self.status.taken.lock().ok() } else { self.status.taken.try_lock().ok() };
+                if let Some(mut t) = taken {
+                    t.extend(self.taken_now.drain(..));
+                }
             }
         }
     }
@@ -600,9 +605,23 @@ mod tests {
         m.render(&mut out);
         assert_eq!(held(&m), vec![3, 4, 100]);
         assert_eq!(std::mem::take(&mut *m.status.stolen.lock().unwrap()), vec![1, 2]);
+        // While the game thread has the stolen list, the alive list is not rewritten: it never loses a handle
+        // before why is there to read.
+        let status = m.status.clone();
+        let busy = status.stolen.lock().unwrap();
         play(crate::audio::MOD_PRIORITY, 101); // a second line takes an effect's voice, not the first line's
         m.render(&mut out);
         assert_eq!(held(&m), vec![4, 100, 101]);
+        let listed = |m: &Mixer| {
+            let mut a = m.status.alive.lock().unwrap().clone();
+            a.sort();
+            a
+        };
+        assert_eq!(listed(&m), vec![3, 4, 100]);
+        drop(busy);
+        m.render(&mut out);
+        assert_eq!(listed(&m), vec![4, 100, 101]);
+        assert_eq!(*m.status.stolen.lock().unwrap(), vec![3]);
     }
 
     #[test]

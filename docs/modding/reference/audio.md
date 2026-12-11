@@ -2,7 +2,7 @@
 
 `audio` plays sounds: WAV and Ogg Opus files in your mod's folder, the game's sound effects and interface sounds,
 and it can take over the background music (hold a track of your choice, or silence it). No permission is needed.
-Every call is queued and the sound starts after the mod phase (in the lobby a call raises `not available in the lobby (before login)`); nothing plays without an audio device. Sounds play at the player's effects volume, so
+Every call is queued and the sound starts after the mod phase (in the lobby a call raises `not available in the lobby (before login)`); nothing plays without an audio device (a file's sound then ends as `failed`, on the frame it was asked for). Sounds play at the player's effects volume, so
 a `volume` of 1 is as loud as the game's effects. A mod's hold on the music ends when it gives it back or unloads.
 
 A file's sound has a handle: [`audio.play`](#audioplay) returns it, and with it you can stop the sound, change its
@@ -10,7 +10,8 @@ volume, and ask whether it still plays. Several of your sounds can play at once.
 ([`audio.play_se`](#audioplay_se), [`audio.play_ui`](#audioplay_ui)) has no handle, and is skipped when the game is
 already playing as many sounds at once as it allows; a file's sound is not skipped then, but takes the place of the
 oldest effect that may give way, and no game effect takes a file's sound's place in turn. When a file's sound ends,
-however it ends, the [`sound_end`](events.md#sound_end) event says so.
+however it ends, the [`sound_end`](events.md#sound_end) event says so. A mod's sounds stop when the mod unloads
+(a reload too), and every mod's sounds stop at logout, with no event then.
 
 ```lua
 -- A chime from the mod's folder when we gain a status effect.
@@ -58,8 +59,8 @@ Ogg Opus file (mono or stereo, up to ten minutes), or a game sound file in the S
 - `<path>: <reason>` when the file cannot be read (for example, it does not exist).
 - `<path>: <reason> (16-bit PCM WAV or Ogg Opus, mono or stereo)` when the file is not a sound the client can play
   (for example an 8-bit or 24-bit WAV).
-- `<path>: <reason> (Ogg Opus, mono or stereo)` for an Ogg file that is not Opus (Vorbis, for one), is damaged, has
-  more than two channels, or is longer than ten minutes.
+- `<path>: <reason> (Ogg Opus, mono or stereo)` for an Ogg file that is not Opus (Vorbis, for one), has more than
+  two channels, or whose first packets cannot be read.
 - `bundled mods carry no sound files` for a mod that ships inside the client.
 
 **Example**
@@ -72,8 +73,11 @@ end)
 ```
 
 The file is read and checked when you call `audio.play`, so a missing or wrong file raises its error right there;
-the sound itself starts after the mod phase. An Opus file is decoded whole in that call: a long one takes a share
-of the time a handler is allowed.
+the sound itself starts after the mod phase. Of an Opus file only the header is checked there: the client decodes
+it afterwards, away from the game's own work, so it starts a little later than a WAV would (a twenty-fifth of its
+length or so, and behind any other Opus file still being decoded), and no time is taken from your handler. An Opus
+file that turns out to be damaged, or longer than ten minutes, raises no error: its sound ends as `failed`
+([`sound_end`](events.md#sound_end)).
 
 ## `audio.playing`
 
@@ -90,8 +94,8 @@ Whether a sound you started with [`audio.play`](#audioplay) still plays. It is t
 | --- | --- | --- | --- |
 | `handle` | `integer` | yes | What `audio.play` returned. |
 
-**Returns** `boolean`: false too for a handle that is not yours, and for a sound the client could not start (no
-audio device).
+**Returns** `boolean`: false too for a handle that is not yours. A sound the client could not start (there is no
+audio device) counts as playing until the frame's end, when it ends as `failed`.
 
 **Example**
 

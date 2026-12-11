@@ -8477,8 +8477,6 @@ struct World {
     call_sounds: Vec<u32>,
     call: Option<CallTask>,
     call_heard: (bool, bool),
-    /// Which of the Lua mods' sounds still play, for audio.playing (lua::audio::Alive).
-    mod_sounds: lua::audio::Alive,
     names: Option<Arc<crate::dat::names::Names>>,
     /// Spell / ability records, and the learned bits (s2c 0x0AA, 0x0AC).
     actions: Option<Arc<crate::dat::actions::Actions>>,
@@ -9897,6 +9895,8 @@ impl App {
             if mods.started() {
                 mods.stop(w);
             }
+            // The mods' sounds go with the world too.
+            lua::audio::logout(&mut mods, self.audio.as_mut());
             self.lobby_mods = mods;
             self.line_hist = std::mem::take(&mut w.line_hist);
             // The modern chat's history for the next login (not retail).
@@ -10032,7 +10032,13 @@ impl App {
             }
             self.music_scene = MusicScene::None;
         }
-        let Some(a) = self.audio.as_mut() else { return };
+        let Some(a) = self.audio.as_mut() else {
+            // The Lua mods' sounds, with nothing to play them.
+            if let Phase::World(w) = &mut self.phase {
+                lua::audio::frame(&mut w.lua, None);
+            }
+            return;
+        };
         let scene = match &self.phase {
             _ if self.opening.is_some() => MusicScene::Opening,
             Phase::Login { .. } => MusicScene::Title,
@@ -10102,29 +10108,7 @@ impl App {
             }
             w.call_heard = a.call_heard();
             // The Lua mods' sounds.
-            for s in std::mem::take(&mut w.lua.sounds) {
-                match s {
-                    lua::audio::Sound::File(bytes, level, handle) => {
-                        if !a.play_bytes(handle, bytes, level) {
-                            w.lua.raise("sound_end", vec![handle.into(), "failed".into()]);
-                        }
-                    }
-                    lua::audio::Sound::Stop(handle) => {
-                        w.mod_sounds.stopped.insert(handle);
-                        a.voice_stop(handle, 0)
-                    }
-                    lua::audio::Sound::Level(handle, level) => a.mod_level(handle, level),
-                    lua::audio::Sound::Se(id, level) => a.play_se(id, level),
-                    lua::audio::Sound::Ui(id) => a.play_ui_se(id),
-                }
-            }
-            // Which of them still play, for audio.playing (ours: a voice on its way to the mixer counts).
-            // Those that have left the list since the last frame have ended: the mods' `sound_end` (ours).
-            w.mod_sounds.taken.extend(a.stolen().into_iter().filter(|h| crate::audio::MOD_HANDLES.contains(h)));
-            let now = a.alive().into_iter().filter(|h| crate::audio::MOD_HANDLES.contains(h)).collect();
-            for (handle, how) in w.mod_sounds.listed(now) {
-                w.lua.raise("sound_end", vec![handle.into(), how.into()]);
-            }
+            lua::audio::frame(&mut w.lua, Some(a));
             let hour = w
                 .clock
                 .map(|(t, at)| crate::dat::weather::vana_minute(t, at.elapsed().as_secs_f32()) as u32 / 60)
@@ -11158,7 +11142,6 @@ impl App {
                             call_sounds: Vec::new(),
                             call: None,
                             call_heard: (true, false),
-                            mod_sounds: Default::default(),
                             names: None,
                             actions: None,
                             spells_known: Vec::new(),
