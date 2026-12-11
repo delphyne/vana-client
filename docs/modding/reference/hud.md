@@ -367,6 +367,12 @@ not have, is an error at once.
 A game sprite is read from the player's own game files as the client has them loaded (the in-game menus' sprite
 libraries), so a mod can draw the game's art without carrying a copy of it.
 
+A game sprite can only be set in the mod phase: while the mod loads, in an event handler, a command handler or a
+coroutine. Code the client runs inline has no UI data to read it from (a chat, battle or typed-line filter, a packet
+hook, an input filter or a bind's function, a `when_done` callback), and `game` raises there, as `res.status_info`
+and `game.map` do. From such a place, note what to show and make the image in the next `frame` event, or make it
+up front and switch `visible`. A `path` works anywhere.
+
 **Parameters**
 
 | Parameter | Type | Required | Description |
@@ -393,7 +399,7 @@ libraries), so a mod can draw the game's art without carrying a copy of it.
 - Both: `an image takes path or game, not both`.
 - `game` without `index`: `game needs index: the sprite's number in the library`.
 - A library or sprite the game's menus do not have: `no game sprite N in "..."`.
-- `game` where the game's UI data is not loaded: `the game's UI data is not available here (only in the mod phase)`.
+- `game` outside the mod phase (a filter, a packet hook, an input filter, a `when_done` callback): `the game's UI data is not available here (only in the mod phase)`.
 - A path that would leave the mod's folder: `"...": outside the mod's folder`.
 - A file that cannot be read: the path and the system's reason.
 - A file that is not a PNG: the path, the reason and `(a PNG)`.
@@ -407,7 +413,7 @@ hud.image("logo", {x = -74, y = -74, path = "img/logo.png", w = 64, h = 64, colo
 hud.image("home", {x = 40, y = 40, game = "menu    keytops3", index = 516})
 ```
 
-`hud.set(id, {path = "img/other.png"})` swaps the picture; it takes the new file's size unless the same call gives `w` and `h`. A file changed on disk shows the next time it is loaded (`hud.image` or a `path` in `hud.set`). `hud.set(id, {game = "...", index = N})` swaps to a game sprite the same way.
+`hud.set(id, {path = "img/other.png"})` swaps the picture; it takes the new file's size unless the same call gives `w` and `h`. A file changed on disk shows the next time it is loaded (`hud.image` or a `path` in `hud.set`). `hud.set(id, {game = "...", index = N})` swaps to a game sprite the same way, in the mod phase only, as `hud.image`.
 
 ## `hud.portrait`
 

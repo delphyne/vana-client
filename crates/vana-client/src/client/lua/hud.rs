@@ -624,12 +624,21 @@ pub(super) fn load_png(
 
 /// Ours (not retail): a sprite of the game's own menu art as an image's picture, read from the player's game files
 /// as the client has them loaded: `lib` a sprite library's name ("menu    keytops3"), `index` the sprite in it.
-/// Every mod's copy of one sprite shares a texture.
+/// Every mod's copy of one sprite shares a texture. The key has the pixels' hash, as a PNG's has its file's: a sprite
+/// drawn from a window style's textures (GameUi::set_style) is other pixels after the style changes.
 fn load_game(lua: &Lua, lib: &str, index: usize) -> mlua::Result<(String, std::sync::Arc<(u32, u32, Vec<u8>)>)> {
     let img = super::api::gu(lua)?
         .sprite_rgba(lib, index)
         .ok_or_else(|| mlua::Error::runtime(format!("no game sprite {index} in {lib:?}")))?;
-    Ok((format!("lua game sprite {lib}#{index}"), std::sync::Arc::new(img)))
+    Ok((game_key(lib, index, &img), std::sync::Arc::new(img)))
+}
+
+/// A game sprite's texture key: its library and index, then its pixels' hash.
+pub(super) fn game_key(lib: &str, index: usize, img: &(u32, u32, Vec<u8>)) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    img.hash(&mut h);
+    format!("lua game sprite {lib}#{index}#{:016x}", h.finish())
 }
 
 /// An image's picture from its fields: `path` (a PNG of the mod's folder) or `game` with `index` (`load_game`);

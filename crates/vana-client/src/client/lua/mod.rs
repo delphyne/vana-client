@@ -2988,6 +2988,18 @@ mod tests {
         assert!(err(r#"hud.set("r", {game = "menu    keytops3"})"#).contains("needs index"));
     }
 
+    /// A game sprite's texture key changes with its pixels (a window style's textures change under it) and keeps
+    /// its library and index before the last '#', which is what GameUi::image retires the older texture by.
+    #[test]
+    fn hud_game_sprite_key_has_its_pixels() {
+        let (a, b) = ((1, 1, vec![0, 0, 0, 255]), (1, 1, vec![255, 0, 0, 255]));
+        let (ka, kb) = (hud::game_key("menu    keytops3", 516, &a), hud::game_key("menu    keytops3", 516, &b));
+        assert_eq!(ka, hud::game_key("menu    keytops3", 516, &a));
+        assert_ne!(ka, kb);
+        assert_eq!(ka.rsplit_once('#').unwrap().0, "lua game sprite menu    keytops3#516");
+        assert_eq!(ka.rsplit_once('#').unwrap().0, kb.rsplit_once('#').unwrap().0);
+    }
+
     /// hud.bubble: the tail leaves the side facing its point and stops at its length; none for a point inside; the
     /// outline and feathering go round it.
     #[test]
