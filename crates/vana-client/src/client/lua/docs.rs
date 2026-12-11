@@ -615,7 +615,7 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "audio",
         name: "play",
-        doc: "Plays a sound file from the mod's folder (16-bit PCM WAV, mono or stereo, any rate; or a game SeWave file) at the effects volume, and returns the sound's handle.",
+        doc: "Plays a sound file from the mod's folder (16-bit PCM WAV, any rate, or Ogg Opus, mono or stereo; or a game SeWave file) at the effects volume, and returns the sound's handle.",
         params: &[("path", "string", ""), ("volume?", "number", "0..1, default 1")],
         ret: "integer",
     },

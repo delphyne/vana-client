@@ -680,7 +680,7 @@ function render.camera() end
 ---@param camera {distance: number?, max_distance: number?, speed: number?, battle_distance: number|false|nil} 
 function render.set_camera(camera) end
 
---- Plays a sound file from the mod's folder (16-bit PCM WAV, mono or stereo, any rate; or a game SeWave file) at the effects volume, and returns the sound's handle.
+--- Plays a sound file from the mod's folder (16-bit PCM WAV, any rate, or Ogg Opus, mono or stereo; or a game SeWave file) at the effects volume, and returns the sound's handle.
 ---@param path string 
 ---@param volume? number 0..1, default 1
 ---@return integer

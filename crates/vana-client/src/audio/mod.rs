@@ -4,6 +4,7 @@
 pub mod atrac3;
 pub mod format;
 pub mod mixer;
+pub mod opus;
 pub mod output;
 
 use mixer::{Cmd, Mixer, Status};
@@ -131,12 +132,17 @@ pub struct Audio {
     applied: (f32, f32, f32),
     /// Level of the track playing, for re-applying the event volume.
     cur_vol: i32,
+    /// The mods' cap on the music, as a share of full volume (ours: `audio.duck_music`); 1 is none.
+    duck: f32,
     /// Config-tool 0029: effects at once; a new one is dropped while that many play (FUN_10037510).
     pub max_se: u32,
     /// The limit the mixer last had for the mods' share (`Cmd::ModShare`, ours): sent again when max_se changes.
     mod_limit: u32,
     /// Voices asked for and not yet taken by the mixer: they count as playing.
     pending: std::cell::RefCell<std::collections::HashSet<u32>>,
+    /// The Lua mods' Opus sounds: the thread that decodes them, and those it has yet to give the mixer.
+    decode: Sender<(u32, Arc<[u8]>, u8)>,
+    decoding: Arc<Decoding>,
     /// The last op 0x5c 0xb1 restart sent: another waits until the mixer has the track or 2 s pass (the loader reads
     /// the whole file per request, and the scripts ask every frame).
     restarted: Option<std::time::Instant>,
@@ -171,9 +177,12 @@ impl Audio {
             raw_levels: Default::default(),
             applied: (1.0, 1.0, 1.0),
             cur_vol: 0x7f,
+            duck: 1.0,
             max_se: 12,
             mod_limit: 0,
             pending: Default::default(),
+            decode: channel().0,
+            decoding: Default::default(),
             restarted: None,
         };
         (a, rx)
@@ -195,9 +204,16 @@ impl Audio {
                 log::info!("audio: {} at {} Hz", out.host, out.rate);
                 let (tx, req) = channel();
                 let ls = status.clone();
+                let (decode, sounds) = channel();
+                let decoding = Arc::new(Decoding::default());
+                let (dm, ds, dd) = (mixer_tx.clone(), status.clone(), decoding.clone());
                 std::thread::Builder::new()
                     .name("audio-load".into())
                     .spawn(move || loader(ffxi_dir, req, mixer_tx, ls))
+                    .ok()?;
+                std::thread::Builder::new()
+                    .name("audio-mod-decode".into())
+                    .spawn(move || mod_decoder(sounds, dm, ds, dd))
                     .ok()?;
                 Some(Self {
                     tx,
@@ -223,9 +239,12 @@ impl Audio {
                     raw_levels: Default::default(),
                     applied: (1.0, 1.0, 1.0),
                     cur_vol: 0x7f,
+                    duck: 1.0,
                     max_se: 12,
                     mod_limit: 0,
                     pending: Default::default(),
+                    decode,
+                    decoding,
                     restarted: None,
                 })
             }
@@ -242,7 +261,7 @@ impl Audio {
 
     /// Volume level for a track volume (0..127) under the config multipliers.
     fn level(&self, vol: i32) -> u8 {
-        ((vol as f32 * self.music) as i32).clamp(0, 127) as u8
+        capped((vol as f32 * self.music) as i32, self.duck)
     }
 
     fn start(&mut self, id: u32, vol: i32) {
@@ -314,6 +333,18 @@ impl Audio {
         self.change(id, 0x7f, 0x7f, 0, 0, false, false, seq, single);
     }
 
+    /// The mods' cap on the music (ours, not retail's: the Lua API's `audio.duck_music`): the music plays no louder
+    /// than `cap` of full volume, whatever the config, the track or an event's fade asks; 1 lifts it. The playing
+    /// track takes the new level over 30 ticks.
+    pub fn duck_music(&mut self, cap: f32) {
+        let cap = cap.clamp(0.0, 1.0);
+        if (cap - self.duck).abs() > 1e-4 {
+            self.duck = cap;
+            let level = self.level(self.cur_vol);
+            self.send(Cmd::BgmVolume { level, ticks: 30 });
+        }
+    }
+
     /// New config factors (0..1): the playing track takes the new level over 10 ticks.
     pub fn set_volumes(&mut self, music: f32, effects: f32) {
         if (music - self.music).abs() > 1e-4 {
@@ -375,11 +406,21 @@ impl Audio {
     /// (config 0029) and together hold half of it at most, at least one voice: past that the mixer gives the new
     /// one the oldest mod sound's voice, and takes back what a falling limit leaves them over it (`update`).
     /// Its level follows the effects factor while it plays, as the game's voices do, and not the event channels.
+    /// An Ogg Opus file is decoded first, on a thread of its own (decoding takes a twenty-fifth or so of the
+    /// sound's length, far too long for a frame): it is alive from here on all the same, and one that cannot be decoded
+    /// leaves the list and is among `failed`.
     /// False when the bytes could not be played.
     pub fn play_bytes(&mut self, handle: u32, bytes: Arc<[u8]>, level: i32) -> bool {
         let lv = self.voice_level_of(handle, level);
         self.raw_levels.insert(handle, level);
         log::debug!("mod sound {handle:#x}: {} bytes at level {lv}", bytes.len());
+        if opus::is_ogg(&bytes) {
+            let Ok(mut w) = self.decoding.waiting.lock() else { return false };
+            w.insert(handle, Waiting { level: lv, stopped: false });
+            drop(w);
+            self.pending.borrow_mut().insert(handle);
+            return self.decode.send((handle, bytes, self.max_se as u8)).is_ok();
+        }
         let Some(dec) = decoder(bytes, "mod sound", handle) else { return false };
         self.pending.borrow_mut().insert(handle);
         let _ = self.tx.send(Req::Cmd(Cmd::PlaySe {
@@ -393,9 +434,34 @@ impl Audio {
         true
     }
 
-    /// A mod sound's level 0..127 before the effects factor (audio.volume).
+    /// A mod sound's level 0..127 before the effects factor (audio.volume). One still being decoded starts at it.
     pub fn mod_level(&mut self, handle: u32, level: i32) {
-        self.voice_level(handle, level);
+        let lv = self.voice_level_of(handle, level);
+        self.raw_levels.insert(handle, level);
+        if let Ok(mut w) = self.decoding.waiting.lock()
+            && let Some(w) = w.get_mut(&handle)
+        {
+            w.level = lv;
+            return;
+        }
+        self.send(Cmd::SeLevel { handle, level: lv });
+    }
+
+    /// Stops a mod sound now (audio.stop). One still being decoded is never started.
+    pub fn mod_stop(&mut self, handle: u32) {
+        if let Ok(mut w) = self.decoding.waiting.lock()
+            && let Some(w) = w.get_mut(&handle)
+        {
+            w.stopped = true;
+            return;
+        }
+        self.voice_stop(handle, 0);
+    }
+
+    /// Handles of the mods' sounds that could not be decoded since the last call. Read it after `alive`, as
+    /// `stolen`.
+    pub fn failed(&self) -> Vec<u32> {
+        self.decoding.failed.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default()
     }
 
     /// A positioned effect voice (FUN_100370d0 -> FUN_10036130 -> cmd 2) under `handle`; level 0..127 before the
@@ -814,6 +880,56 @@ fn decoder(bytes: Arc<[u8]>, what: &str, id: u32) -> Option<Box<format::Decoder>
     format::Decoder::new(bytes).map(Box::new).inspect_err(|e| log::warn!("{what} {id}: {e:#}")).ok()
 }
 
+/// A mod's Opus sound on its way through the decode thread, and what its mod has asked of it meanwhile.
+struct Waiting {
+    level: u8,
+    stopped: bool,
+}
+
+/// The mods' Opus sounds the decode thread has not yet given the mixer, by handle, and those it could not decode.
+#[derive(Default)]
+struct Decoding {
+    waiting: std::sync::Mutex<std::collections::HashMap<u32, Waiting>>,
+    failed: std::sync::Mutex<Vec<u32>>,
+}
+
+/// Decodes the Lua mods' Ogg Opus files (handle, bytes, steal limit), one at a time and off every other thread,
+/// and gives each to the mixer at the level its mod last set. Ours: retail has no Opus. A sound stopped while it
+/// waited is dropped, and one that cannot be decoded is listed as failed; both are told to `Status::taken`, as the
+/// loader's failed read is, so they stop counting as playing.
+fn mod_decoder(rx: Receiver<(u32, Arc<[u8]>, u8)>, tx: Sender<Cmd>, status: Arc<Status>, decoding: Arc<Decoding>) {
+    for (handle, bytes, limit) in rx {
+        let stopped = || decoding.waiting.lock().is_ok_and(|w| w.get(&handle).is_none_or(|w| w.stopped));
+        // Not worth decoding once stopped.
+        let dec = (!stopped())
+            .then(|| opus::to_wav(&bytes).and_then(|wav| format::Decoder::new(Arc::from(wav))))
+            .transpose()
+            .inspect_err(|e| log::warn!("mod sound {handle:#x}: {e:#}"));
+        // Under the lock until the sound is the mixer's: a stop that finds no sound waiting follows the play.
+        let Ok(mut w) = decoding.waiting.lock() else { return };
+        let asked = w.remove(&handle);
+        match (dec, asked) {
+            (Ok(Some(dec)), Some(Waiting { level, stopped: false })) => {
+                let play = Cmd::PlaySe { dec: Box::new(dec), level, pan: 0x40, priority: MOD_PRIORITY, handle, limit };
+                if tx.send(play).is_err() {
+                    return;
+                }
+                continue;
+            }
+            (Err(_), _) => {
+                // Before it leaves the alive list, so whoever sees it gone already has why.
+                if let Ok(mut f) = decoding.failed.lock() {
+                    f.push(handle);
+                }
+            }
+            _ => {}
+        }
+        if let Ok(mut t) = status.taken.lock() {
+            t.push(handle);
+        }
+    }
+}
+
 /// Reads sound files off the UI thread, keeping command order (effects cached, SeCache).
 fn loader(dir: PathBuf, rx: Receiver<Req>, tx: Sender<Cmd>, status: Arc<Status>) {
     // Mod packs change on restart, so the roots are listed once (each lookup read the config).
@@ -993,9 +1109,46 @@ impl ZoneMusic {
     }
 }
 
+/// A music level 0..127 under the mods' cap (a share of full volume; `Audio::duck_music`): the lower of the two.
+fn capped(level: i32, cap: f32) -> u8 {
+    level.min((127.0 * cap) as i32).clamp(0, 127) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mods' cap lowers a level above it and leaves one below it alone; 1 is no cap.
+    #[test]
+    fn music_cap() {
+        assert_eq!((capped(127, 1.0), capped(127, 0.5), capped(100, 0.5)), (127, 63, 63));
+        assert_eq!((capped(40, 0.5), capped(0, 0.5), capped(127, 0.0)), (40, 0, 0));
+        assert_eq!((capped(300, 1.0), capped(-5, 1.0)), (127, 0));
+    }
+
+    /// The decode thread's work: a mod's Opus sound reaches the mixer at the level last asked, one stopped while
+    /// it waited never does, and one that cannot be decoded is listed as failed; the last two stop counting as
+    /// on their way.
+    #[test]
+    fn a_mods_opus_sound_is_decoded_for_the_mixer() {
+        let tone: Arc<[u8]> = Arc::from(&include_bytes!("../../assets/test/tone-1s.opus")[..]);
+        let (tx, rx) = channel();
+        let (mixer, cmds) = channel();
+        let (status, decoding) = (Arc::new(Status::default()), Arc::new(Decoding::default()));
+        for (handle, stopped) in [(1, false), (2, true), (3, false)] {
+            decoding.waiting.lock().unwrap().insert(handle, Waiting { level: 100, stopped });
+        }
+        tx.send((1, tone.clone(), 12)).unwrap();
+        tx.send((2, tone, 12)).unwrap();
+        tx.send((3, Arc::from(&b"OggS and nothing of a stream"[..]), 12)).unwrap();
+        drop(tx);
+        mod_decoder(rx, mixer, status.clone(), decoding.clone());
+        let played: Vec<Cmd> = cmds.try_iter().collect();
+        assert!(matches!(played[..], [Cmd::PlaySe { level: 100, priority: MOD_PRIORITY, handle: 1, limit: 12, .. }]));
+        assert_eq!(*decoding.failed.lock().unwrap(), vec![3]);
+        assert_eq!(*status.taken.lock().unwrap(), vec![2, 3]);
+        assert!(decoding.waiting.lock().unwrap().is_empty());
+    }
 
     /// An Audio with no device, loader or mixer: its requests are read from the channel.
     fn audio() -> (Audio, std::sync::mpsc::Receiver<Req>) {
