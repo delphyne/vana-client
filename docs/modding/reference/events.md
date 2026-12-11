@@ -899,13 +899,13 @@ gets it for every mod's sounds: ignore a handle that is not yours.
 | Argument | Type | Description |
 | --- | --- | --- |
 | `handle` | `integer` | What `audio.play` returned. |
-| `how` | `string` | `"finished"`: the sound ran out (a sound cut because the player switched sound off reports this too). `"stopped"`: [`audio.stop`](audio.md#audiostop) ended it. `"taken"`: the mixer ended it to keep the mods' sounds to their share of the sounds the game plays at once (see [audio](audio.md)): another mod sound took its place, or the limit dropped under it. The game's effects do not take a mod sound's place; a looping ambient sound of the game's can, with nothing else left to give way. `"failed"`: it was not played (no audio device, a file that is not a sound, or no voice for it). |
+| `how` | `string` | `"finished"`: the sound ran out (a sound cut because the player switched sound off reports this too). `"stopped"`: [`audio.stop`](audio.md#audiostop) ended it. `"taken"`: the mixer ended it to keep the mods' sounds to their share of the sounds the game plays at once (see [audio](audio.md)): another mod sound took its place, or the limit dropped under it. The game's effects do not take a mod sound's place; a looping ambient sound of the game's can, with nothing else left to give way. `"failed"`: it was not played (no audio device, a file that is not a sound or an Opus file that could not be decoded, or no voice for it). |
 
 ```lua
 -- Say two lines, one after the other.
-local first = audio.play("lines/one.wav")
+local first = audio.play("lines/one.opus")
 events.on("sound_end", function(handle, how)
-  if handle == first and how == "finished" then audio.play("lines/two.wav") end
+  if handle == first and how == "finished" then audio.play("lines/two.opus") end
 end)
 ```
 
