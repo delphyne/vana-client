@@ -1,4 +1,4 @@
-//! Sound for mods (docs/lua-mods.md 4.14): the mod's WAV (or SeWave) files and the game's effects
+//! Sound for mods (docs/lua-mods.md 4.14): the mod's WAV, Ogg Opus (or SeWave) files and the game's effects
 //! through our mixer, at the effects volume. A file's sound has a handle, to stop it, set its volume and ask
 //! whether it still plays. All of it is ours: retail has no mods.
 
@@ -17,8 +17,8 @@ pub(in crate::client) enum Music {
 
 /// A sound a mod asked for, played by the app after the mod phase.
 pub(in crate::client) enum Sound {
-    /// File bytes (a WAV or SeWave file, its header checked), a level 0..127 and the mixer's handle for the
-    /// sound.
+    /// File bytes (a WAV, SeWave or Ogg Opus file, its header checked), a level 0..127 and the mixer's handle
+    /// for the sound.
     File(Arc<[u8]>, i32, u32),
     /// Stop the sound of a mixer handle.
     Stop(u32),
@@ -43,8 +43,9 @@ struct Voice {
     /// The app has given it to the mixer. Until then it is on its way there in a queue, and is not looked for in
     /// the mixer's list.
     sent: bool,
-    /// Why it ends, once that is known: "stopped" (its mod's audio.stop) or "taken" (the mixer gave its voice to
-    /// another sound). A sound that leaves the list with neither has run out.
+    /// Why it ends, once that is known: "stopped" (its mod's audio.stop), "taken" (the mixer gave its voice to
+    /// another sound) or "failed" (its file could not be decoded). A sound that leaves the list with none has
+    /// run out.
     why: Option<&'static str>,
 }
 
@@ -108,10 +109,10 @@ impl Playing {
         }
     }
 
-    /// The mixer gave the sound's voice to another.
-    fn taken(&mut self, handle: u32) {
+    /// The mixer gave the sound's voice to another ("taken"), or its file could not be decoded ("failed").
+    fn ends(&mut self, handle: u32, why: &'static str) {
         if let Some(v) = self.voices.get_mut(&handle) {
-            v.why.get_or_insert("taken");
+            v.why.get_or_insert(why);
         }
     }
 
@@ -129,7 +130,7 @@ impl Playing {
     }
 
     /// The mixer's list of the sounds still playing, taken once a frame: the sounds given to it that have left the
-    /// list, each by its mod's handle with how it ended ("stopped", "taken" or "finished"), oldest first. They are
+    /// list, each by its mod's handle with how it ended ("stopped", "taken", "failed" or "finished"), oldest first. They are
     /// forgotten here.
     fn listed(&mut self, now: &std::collections::HashSet<u32>) -> Vec<(u64, &'static str)> {
         let gone: Vec<u32> = self.voices.iter().filter(|(h, v)| v.sent && !now.contains(h)).map(|(&h, _)| h).collect();
@@ -159,7 +160,7 @@ pub(in crate::client) fn logout(host: &mut super::Host, a: Option<&mut crate::au
     if let Some(a) = a {
         for (handle, v) in voices {
             if v.sent {
-                a.voice_stop(handle, 0);
+                a.mod_stop(handle);
             }
         }
     }
@@ -183,7 +184,7 @@ pub(in crate::client) fn frame(host: &mut super::Host, mut a: Option<&mut crate:
                 }
             }
             (_, None) => {}
-            (Sound::Stop(handle), Some(a)) => a.voice_stop(handle, 0),
+            (Sound::Stop(handle), Some(a)) => a.mod_stop(handle),
             (Sound::Level(handle, level), Some(a)) => a.mod_level(handle, level),
             (Sound::Se(id, level), Some(a)) => a.play_se(id, level),
             (Sound::Ui(id), Some(a)) => a.play_ui_se(id),
@@ -194,10 +195,14 @@ pub(in crate::client) fn frame(host: &mut super::Host, mut a: Option<&mut crate:
     let mut now = std::collections::HashSet::new();
     if let Some(a) = a {
         now.extend(a.alive().into_iter().filter(|h| crate::audio::MOD_HANDLES.contains(h)));
-        // After the list: the mixer tells of a stolen voice before its list loses it, so a sound missing from
-        // the list just read is among these if that is how it went.
+        // After the list: the mixer tells of a stolen voice before its list loses it, and the decode thread of
+        // a file it could not decode, so a sound missing from the list just read is among these if that is how
+        // it went.
         for h in a.stolen() {
-            playing.taken(h);
+            playing.ends(h, "taken");
+        }
+        for h in a.failed() {
+            playing.ends(h, "failed");
         }
     }
     for (id, how) in playing.listed(&now) {
@@ -224,8 +229,15 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
                     .and_then(std::fs::read)
                     .map_err(|e| mlua::Error::runtime(format!("{path}: {e}")))?,
             };
-            crate::audio::format::Header::parse(&bytes)
-                .map_err(|e| mlua::Error::runtime(format!("{path}: {e} (16-bit PCM WAV, mono or stereo)")))?;
+            // An Opus file's header only: it is decoded off the game's thread, after the mod phase.
+            if crate::audio::opus::is_ogg(&bytes) {
+                crate::audio::opus::check(&bytes)
+                    .map_err(|e| mlua::Error::runtime(format!("{path}: {e:#} (Ogg Opus, mono or stereo)")))?;
+            } else {
+                crate::audio::format::Header::parse(&bytes).map_err(|e| {
+                    mlua::Error::runtime(format!("{path}: {e} (16-bit PCM WAV or Ogg Opus, mono or stereo)"))
+                })?;
+            }
             let (id, voice) =
                 p.borrow_mut().ask(&owner).ok_or_else(|| mlua::Error::runtime("too many sounds are playing"))?;
             let op = super::Op::Sound(Sound::File(bytes.into(), level(volume), voice));
@@ -318,8 +330,8 @@ mod tests {
         // All are in the mixer's list but the last, which is still on its way to the app: none has ended.
         assert_eq!(p.listed(&set(&v[..4])), vec![]);
         assert!(p.stop("a", id[1]) == Some(v[1]) && p.stop("a", id[1]).is_none() && p.stop("b", id[2]).is_none());
-        p.taken(v[2]);
-        p.taken(v[1]); // stopped first: that is how it ended
+        p.ends(v[2], "taken");
+        p.ends(v[1], "taken"); // stopped first: that is how it ended
         assert_eq!(p.listed(&set(&[v[3]])), vec![(id[0], "finished"), (id[1], "stopped"), (id[2], "taken")]);
         assert_eq!(p.listed(&set(&[v[3]])), vec![]);
         assert_eq!(p.listed(&set(&[])), vec![(id[3], "finished")]);
