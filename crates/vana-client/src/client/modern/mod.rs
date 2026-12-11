@@ -334,6 +334,8 @@ impl Modern {
         self.hud.set(look);
         let bits = look.where_line as u8 | (look.status_icons as u8) << 1;
         PLACES_LOOK.store(bits, std::sync::atomic::Ordering::Relaxed);
+        let columns = look.combat_columns.clamp(1, 15) as u8 | (look.command_columns.clamp(1, 15) as u8) << 4;
+        MENU_COLUMNS.store(columns, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The windows' background opacity from the config (Settings' Panel Opacity).
@@ -838,6 +840,37 @@ static SKIN_PLACES: std::sync::Mutex<std::collections::BTreeMap<String, Place>> 
 /// What `default_place` goes by of the HUD's look (`Modern::set_hud`): bit 0 the location is a line on the top row,
 /// bit 1 the status icons are along it.
 static PLACES_LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The columns a skin gave the battle menu (the low four bits) and the main menu (the high four), for their keys
+/// (`Modern::set_hud`): one each unless a skin says.
+static MENU_COLUMNS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0x11);
+
+/// The columns the battle menu's commands stand in (ui.skin.panel("combat", {columns = n})).
+pub fn combat_columns() -> usize {
+    (MENU_COLUMNS.load(std::sync::atomic::Ordering::Relaxed) & 0xf).max(1) as usize
+}
+
+/// The columns the main menu's rows stand in; `sub`, those of an open category's rows, which have the menu's
+/// only where they stand in its panel (a narrow screen) and one beside it.
+pub(super) fn command_columns(sub: bool) -> usize {
+    if sub && !NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) {
+        return 1;
+    }
+    (MENU_COLUMNS.load(std::sync::atomic::Ordering::Relaxed) >> 4).max(1) as usize
+}
+
+/// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward, one after another: the
+/// row level with it in the next column that way (a shorter last column's last row), or none at the menu's edge
+/// or with one column.
+pub fn column_step(k: usize, n: usize, columns: usize, right: bool) -> Option<usize> {
+    if columns < 2 || n == 0 {
+        return None;
+    }
+    let per = n.div_ceil(columns);
+    let (col, row) = (k / per, k % per);
+    let to = if right { col + 1 } else { col.checked_sub(1)? };
+    (to * per < n).then(|| (to * per + row).min(n - 1))
+}
 
 /// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
 /// handheld's or a phone's panel). The chat window takes its whole width there (chat.rs) and the main menu opens its
@@ -2064,7 +2097,23 @@ pub(super) fn one_line(
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{display_key, layout_of, name_lines};
+    use super::{column_step, display_key, layout_of, name_lines};
+
+    /// Left and Right between a menu's columns: the row level with the cursor's, a shorter last column's last
+    /// row, and none at the edges or with one column.
+    #[test]
+    fn column_step_moves_across() {
+        // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 3, 3 and none).
+        assert_eq!(column_step(1, 10, 2, true), Some(6));
+        assert_eq!(column_step(6, 10, 2, false), Some(1));
+        assert_eq!(column_step(6, 10, 2, true), None);
+        assert_eq!(column_step(1, 10, 2, false), None);
+        assert_eq!(column_step(5, 11, 2, true), Some(10));
+        assert_eq!(column_step(10, 11, 2, false), Some(4));
+        assert_eq!(column_step(8, 9, 4, true), None);
+        assert_eq!(column_step(3, 10, 1, true), None);
+        assert_eq!(column_step(0, 0, 2, true), None);
+    }
 
     /// Columns that fit are left alone; too wide, the first gives way to its least width, then the second.
     #[test]

@@ -3448,8 +3448,21 @@ fn world_hud(
                             };
                             world.sounds.push(crate::audio::Ui::Cursor as u32);
                         }
-                        egui::Key::ArrowRight if on_sugg.is_none() => {
-                            combat::right(world);
+                        // Ours: where a skin stands the commands in columns (modern/combat.rs), Left and Right move
+                        // to the column at that side; Right at the last column is the command's as before.
+                        egui::Key::ArrowLeft | egui::Key::ArrowRight if on_sugg.is_none() => {
+                            let right = *key == egui::Key::ArrowRight;
+                            let columns = if world.modern { modern::combat_columns() } else { 1 };
+                            match modern::column_step(m.sel, n, columns, right) {
+                                Some(k) => {
+                                    m.sel = k;
+                                    world.sounds.push(crate::audio::Ui::Cursor as u32);
+                                }
+                                None if right => {
+                                    combat::right(world);
+                                }
+                                None => {}
+                            }
                         }
                         egui::Key::Enter if on_sugg.is_some() => {
                             if let Some(sg) = on_sugg.and_then(|k| world.battle_rows.get(k)).cloned() {
