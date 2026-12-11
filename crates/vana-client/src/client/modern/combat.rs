@@ -45,7 +45,9 @@ fn has_right(c: u8) -> bool {
 }
 
 pub fn draw(p: &mut Panels, w: &mut World) {
-    suggest::refresh_root(w);
+    // Ours (not retail): a skin may say how many of a mod's rows the menu shows (ui.skin.panel("combat",
+    // {suggestions = n})); the rows past that are not in the menu at all, for the cursor as for the eye.
+    suggest::refresh_root(w, p.m.hud.get().combat_suggestions);
     let Some(menu) = w.action_menu.clone().filter(|_| w.prompt.is_none()) else { return };
     let m = p.m;
     // On a narrow screen the categories and the list stand in the menu's place (`super::action_panel`): the menu
@@ -92,44 +94,62 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     });
     let title = if engaged { "Battle" } else { "Commands" };
     let (mut clicked, mut arrow) = (None, None);
-    let width = if sugg.is_empty() { 270.0 } else { 360.0 };
-    let panel = p.panel(
-        "combat",
-        Some(Title { icon: Some("icons/attack"), text: title, note: target.as_deref(), name: true }),
-        width,
-        |ui| {
-            if !sugg.is_empty() {
-                ui.label(egui::RichText::new("Suggested").size(m.theme.small).color(m.theme.color("gold")));
-                for (k, (s, (label, icon, off))) in sugg.iter().zip(&shown).enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
-                    let on = on_sugg == Some(k);
-                    let face = if on {
-                        "controls/list_row_selected"
-                    } else if resp.hovered() {
-                        "controls/list_row_hover"
-                    } else if *off {
-                        "controls/list_row_disabled"
-                    } else {
-                        "controls/list_row_normal"
-                    };
-                    let painter = ui.painter();
-                    super::rows::face(painter, m, r, face, Color32::WHITE);
-                    if let Some((t, uv)) = icon {
-                        painter.image(
-                            *t,
-                            egui::Rect::from_min_size(pos2(r.min.x + 16.0, r.min.y + 6.0), vec2(24.0, 24.0)),
-                            *uv,
-                            Color32::WHITE,
-                        );
-                    }
-                    let room = r.max.x - r.min.x - 58.0;
-                    let label = super::one_line(
-                        painter,
-                        label,
-                        FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into())),
-                        super::rows::label_colour(m, on, *off),
-                        room,
+    // Ours (not retail): a skin may give the menu a width, leave out its title row and give columns for its commands
+    // (ui.skin.panel("combat", ...)); Left and Right then move between the columns (client/mod.rs). The rows take
+    // the skin's row height and least pressed height.
+    let look = m.hud.get();
+    let columns = look.combat_columns.max(1);
+    let width = look.combat_width.unwrap_or(if sugg.is_empty() { 270.0 } else { 360.0 });
+    let title = look.combat_title.then(|| Title {
+        icon: Some("icons/attack"),
+        text: title,
+        note: target.as_deref(),
+        name: true,
+    });
+    let panel = p.panel("combat", title, width, |ui| {
+        if !sugg.is_empty() {
+            ui.label(egui::RichText::new("Suggested").size(m.theme.small).color(m.theme.color("gold")));
+            for (k, (s, (label, icon, off))) in sugg.iter().zip(&shown).enumerate() {
+                // A row the mod gave no reason is one line, a command's height. Two lines are a finger's height
+                // already: only a skin's least pressed height makes them taller.
+                let reasons = !s.reason.is_empty();
+                let h = if reasons { m.theme.control(46.0) } else { m.theme.row(34.0) };
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+                let on = on_sugg == Some(k);
+                let face = if on {
+                    "controls/list_row_selected"
+                } else if resp.hovered() {
+                    "controls/list_row_hover"
+                } else if *off {
+                    "controls/list_row_disabled"
+                } else {
+                    "controls/list_row_normal"
+                };
+                let painter = ui.painter();
+                super::rows::face(painter, m, r, face, Color32::WHITE);
+                if let Some((t, uv)) = icon {
+                    painter.image(
+                        *t,
+                        egui::Rect::from_min_size(
+                            pos2(r.min.x + 16.0, if reasons { r.min.y + 6.0 } else { r.center().y - 12.0 }),
+                            vec2(24.0, 24.0),
+                        ),
+                        *uv,
+                        Color32::WHITE,
                     );
+                }
+                let room = r.max.x - r.min.x - 58.0;
+                let label = super::one_line(
+                    painter,
+                    label,
+                    FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into())),
+                    super::rows::label_colour(m, on, *off),
+                    room,
+                );
+                if !reasons {
+                    let y = r.center().y - label.size().y / 2.0;
+                    painter.galley(pos2(r.min.x + 50.0, y), label, Color32::WHITE);
+                } else {
                     painter.galley(pos2(r.min.x + 50.0, r.min.y + 5.0), label, Color32::WHITE);
                     let reason = super::one_line(
                         painter,
@@ -139,65 +159,81 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                         room,
                     );
                     painter.galley(pos2(r.min.x + 50.0, r.min.y + 27.0), reason, Color32::WHITE);
-                    if s.group.len() > 1 {
-                        super::rows::more_mark(painter, m, r, on);
-                    }
-                    if sub.is_some_and(|(sk, _)| sk == k) {
-                        sub_row = Some(r);
-                    }
-                    if resp.clicked() {
-                        s_click = Some(k);
-                    }
-                    ui.add_space(2.0);
                 }
-                ui.add_space(8.0);
-            }
-            for (k, &c) in menu.items.iter().enumerate() {
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
-                let on = k == menu.sel && on_sugg.is_none();
-                // Nothing in it can be used now (status, recasts, MP / TP): greyed, still opens as retail's.
-                let off = !magic::command_ready(w, c);
-                let face = if on {
-                    "controls/list_row_selected"
-                } else if resp.hovered() {
-                    "controls/list_row_hover"
-                } else if off {
-                    "controls/list_row_disabled"
-                } else {
-                    "controls/list_row_normal"
-                };
-                let painter = ui.painter();
-                super::rows::face(painter, m, r, face, Color32::WHITE);
-                let (label, icon) = command(c);
-                // Disengage reads Call for Help once swapped (DAT_10578174).
-                let (label, icon) = if c == 3 && menu.call_help { command(2) } else { (label, icon) };
-                if let Some(s) = m.art.sprite(icon) {
-                    painter.add(paint::image(
-                        &s,
-                        pos2(r.min.x + 20.0, r.center().y - 12.0),
-                        24.0,
-                        if off { m.theme.color("dim") } else { Color32::WHITE },
-                    ));
+                if s.group.len() > 1 {
+                    super::rows::more_mark(painter, m, r, on);
                 }
-                painter.text(
-                    pos2(r.min.x + 52.0, r.center().y),
-                    Align2::LEFT_CENTER,
-                    label,
-                    FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into())),
-                    super::rows::label_colour(m, on, off),
-                );
-                let mut on_arrow = false;
-                if has_right(c) {
-                    let a = super::rows::more_mark(painter, m, r, on);
-                    on_arrow = resp.hover_pos().is_some_and(|p| a.expand(4.0).contains(p));
+                if sub.is_some_and(|(sk, _)| sk == k) {
+                    sub_row = Some(r);
                 }
                 if resp.clicked() {
-                    if on_arrow { arrow = Some(k) } else { clicked = Some(k) }
+                    s_click = Some(k);
                 }
                 ui.add_space(2.0);
             }
-        },
-    );
+            ui.add_space(8.0);
+        }
+        let mut command_row = |ui: &mut egui::Ui, k: usize, c: u8| {
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(34.0)), Sense::click());
+            let on = k == menu.sel && on_sugg.is_none();
+            // Nothing in it can be used now (status, recasts, MP / TP): greyed, still opens as retail's.
+            let off = !magic::command_ready(w, c);
+            let face = if on {
+                "controls/list_row_selected"
+            } else if resp.hovered() {
+                "controls/list_row_hover"
+            } else if off {
+                "controls/list_row_disabled"
+            } else {
+                "controls/list_row_normal"
+            };
+            let painter = ui.painter();
+            super::rows::face(painter, m, r, face, Color32::WHITE);
+            let (label, icon) = command(c);
+            // Disengage reads Call for Help once swapped (DAT_10578174).
+            let (label, icon) = if c == 3 && menu.call_help { command(2) } else { (label, icon) };
+            if let Some(s) = m.art.sprite(icon) {
+                painter.add(paint::image(
+                    &s,
+                    pos2(r.min.x + 20.0, r.center().y - 12.0),
+                    24.0,
+                    if off { m.theme.color("dim") } else { Color32::WHITE },
+                ));
+            }
+            let font = FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into()));
+            let ink = super::rows::label_colour(m, on, off);
+            if columns > 1 {
+                // A column's label is cut to its room (the mark's too, where the command has one).
+                let room = r.width() - 52.0 - if has_right(c) { 32.0 } else { 8.0 };
+                let label = super::one_line(painter, label, font, ink, room.max(0.0));
+                painter.galley(pos2(r.min.x + 52.0, r.center().y - label.size().y / 2.0), label, Color32::WHITE);
+            } else {
+                painter.text(pos2(r.min.x + 52.0, r.center().y), Align2::LEFT_CENTER, label, font, ink);
+            }
+            let mut on_arrow = false;
+            if has_right(c) {
+                let a = super::rows::more_mark(painter, m, r, on);
+                on_arrow = resp.hover_pos().is_some_and(|p| a.expand(4.0).contains(p));
+            }
+            if resp.clicked() {
+                if on_arrow { arrow = Some(k) } else { clicked = Some(k) }
+            }
+            ui.add_space(2.0);
+        };
+        if columns > 1 {
+            // Down the first column, then down the next, as the keys walk the commands.
+            let per = menu.items.len().div_ceil(columns).max(1);
+            ui.columns(columns, |cols| {
+                for (k, &c) in menu.items.iter().enumerate() {
+                    command_row(&mut cols[k / per], k, c);
+                }
+            });
+        } else {
+            for (k, &c) in menu.items.iter().enumerate() {
+                command_row(ui, k, c);
+            }
+        }
+    });
     // The open family's spells beside the panel, level with their row: icon, name, MP.
     let mut sub_click = None;
     if let (Some((k, c)), Some(row), Some(panel)) = (sub, sub_row, panel)

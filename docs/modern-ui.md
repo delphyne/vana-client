@@ -564,6 +564,15 @@ Milestone 1:
   the macro bar when the location is a line (`default_place`, `PLACES_LOOK`). Saved places are kept. `modern-shot
   --skin <mod>` draws a skin's. The macro
   bar is a panel too now ("macro bar"), on the vitals strip or the chat window, moved and docked as any other.
+- The menus' properties (2026-12-11, combat.rs, command.rs, hud.rs `PROPS`): a skin sets the battle menu's and
+  the main menu's `width`, `title` (false: no title row), the battle menu's `suggestions` (the most rows of a mod's it
+  shows; `suggest::refresh_root` cuts the slot's value, so the cursor never reaches the rest) and `columns` (1 to 4, the rows laid down one column, then the next, with `Ui::columns`; the suggestions and a submenu
+  beside the main menu stay one column). Up and Down walk the rows in their order as before; Left and Right move to the column at that side
+  (`column_step`) and keep their own work (a category opened or left, a command's Right) for the menu's edge. The battle
+  menu's rows now take the skin's `rows` and `target` (they were 34 and 46 points whatever the skin said); a
+  suggestion's two lines grow only to `target`. A suggestion a mod gives no reason is one line, a command's
+  height. With nothing set both menus are as they were. Not drawn by
+  `modern-shot` (it draws samples of its own), and not seen in a running client yet.
 - Controller badges (2026-12-07, kit.rs `pad_badge`, `pad_arrows`): while a controller is connected the cursor's
   control carries the confirm button's badge (A) on its ring's corner (`kit::ring`, the cursor's row of `kit::list`),
   a setting the cursor is on the d-pad's left and right, and the narrow windows' back buttons the cancel button's

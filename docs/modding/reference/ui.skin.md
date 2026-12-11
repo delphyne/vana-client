@@ -406,15 +406,23 @@ properties of the same panel stay, and where two mods set the same one the newes
 | `vitals` | `shown` | boolean | `false` | Your HP, MP and TP as a strip of three bars over the chat window, as well as your row. |
 | `macro bar` | `shown` | boolean | `false` | The macro bar: both macro palettes of the open set kept up over the chat window (Ctrl's row over Alt's), a click or tap running the macro as its key does. A held palette takes its place. |
 | `macro bar` | `held` | boolean | `false` | A held macro palette (Ctrl, Alt, a controller's triggers) drawn as the macro bar's one row, in place of over the chat window. |
+| `combat` | `width` | number, 160 to 600 | 270 (360 with suggestions) | The battle menu's width in points. |
+| `combat` | `title` | boolean | `true` | The title row ("Battle" or "Commands", and the target's name). |
+| `combat` | `suggestions` | number, 0 to 16 | all | The most rows of a mod's (the `battle_rows` slot of [ui.native](ui.native.md), the Battle Suggestions mod's) the menu shows above its commands: the first ones are kept, and 0 shows none. |
+| `combat` | `columns` | number, 1 to 4 | 1 | How many columns the commands stand in: down the first, then down the next. A label is cut to its column. The suggestions keep the menu's whole width. Up and Down walk the commands in their order as before; Left and Right move to the column at that side, and Right does a command's own (Magic's list, Disengage's swap) only from the last column. |
+| `command` | `width` | number, 160 to 600 | 250 | The main menu's width in points. |
+| `command` | `title` | boolean | `true` | The title row. Without it, on a narrow screen, the row that goes back names the open category. |
+| `command` | `columns` | number, 1 to 4 | 1 | How many columns the rows stand in: down the first, then down the next. Up and Down walk them in their order as before; Left and Right move to the column at that side, and open a category or go back only at the menu's edge. A submenu beside the menu stays one column. |
 
-The party properties reach the alliance windows too. Where a panel stands is not a property: see
+The battle menu's rows take the `rows` and `target` metrics ([`ui.skin.metric`](#uiskinmetric)), as the main
+menu's do. The party properties reach the alliance windows too. Where a panel stands is not a property: see
 [`ui.skin.place`](#uiskinplace).
 
 **Parameters**
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `panel` | `string` | yes | `"party"`, `"target"`, `"where"`, `"network"`, `"status"`, `"vitals"` or `"macro bar"`. |
+| `panel` | `string` | yes | `"party"`, `"target"`, `"where"`, `"network"`, `"status"`, `"vitals"`, `"macro bar"`, `"combat"` or `"command"`. |
 | `properties` | `table` or `false` | yes | The properties to set; `false` gives them all back. |
 
 **Returns** nothing.

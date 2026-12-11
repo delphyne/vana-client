@@ -948,6 +948,17 @@ pub struct HudLook {
     pub macro_bar: bool,
     /// A held macro palette drawn as the macro bar's one row.
     pub palette_row: bool,
+    /// The battle menu (combat.rs): its width (none: the client's own, wider with suggestions), whether it has
+    /// its title row, how many of a mod's rows it shows above its commands (none: all of them), and how many
+    /// columns its commands stand in.
+    pub combat_width: Option<f32>,
+    pub combat_title: bool,
+    pub combat_suggestions: Option<usize>,
+    pub combat_columns: usize,
+    /// The main menu (command.rs): its width, whether it has its title row, and its rows' columns.
+    pub command_width: f32,
+    pub command_title: bool,
+    pub command_columns: usize,
 }
 
 impl Default for HudLook {
@@ -969,6 +980,13 @@ impl Default for HudLook {
             vitals: false,
             macro_bar: false,
             palette_row: false,
+            combat_width: None,
+            combat_title: true,
+            combat_suggestions: None,
+            combat_columns: 1,
+            command_width: 250.0,
+            command_title: true,
+            command_columns: 1,
         }
     }
 }
@@ -1007,6 +1025,13 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("vitals", "shown", Prop::Flag, "your HP, MP and TP as a strip over the chat window as well (false)"),
     ("macro bar", "shown", Prop::Flag, "both macro palettes kept up, to click or tap (false)"),
     ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
+    ("combat", "width", Prop::Num(160.0, 600.0), "the battle menu's width in points (270; 360 with suggestions)"),
+    ("combat", "title", Prop::Flag, "the title row (true)"),
+    ("combat", "suggestions", Prop::Num(0.0, 16.0), "the most rows of a mod's it shows above its commands (all)"),
+    ("combat", "columns", Prop::Num(1.0, 4.0), "how many columns its commands stand in (1)"),
+    ("command", "width", Prop::Num(160.0, 600.0), "the main menu's width in points (250)"),
+    ("command", "title", Prop::Flag, "the title row (true)"),
+    ("command", "columns", Prop::Num(1.0, 4.0), "how many columns its rows stand in (1)"),
 ];
 
 impl HudLook {
@@ -1039,6 +1064,13 @@ impl HudLook {
             vitals: flag("vitals.shown", d.vitals),
             macro_bar: flag("macro bar.shown", d.macro_bar),
             palette_row: flag("macro bar.held", d.palette_row),
+            combat_width: num("combat.width"),
+            combat_title: flag("combat.title", d.combat_title),
+            combat_suggestions: num("combat.suggestions").map(|n| n.round().clamp(0.0, 16.0) as usize),
+            combat_columns: num("combat.columns").map_or(d.combat_columns, |n| n.round().clamp(1.0, 4.0) as usize),
+            command_width: num("command.width").unwrap_or(d.command_width),
+            command_title: flag("command.title", d.command_title),
+            command_columns: num("command.columns").map_or(d.command_columns, |n| n.round().clamp(1.0, 4.0) as usize),
         }
     }
 }
@@ -2118,4 +2150,38 @@ fn target_view(w: &World, gu: Option<&super::super::game_ui::GameUi>) -> Option<
         cast: target_cast(w, id),
         distance: w.lua.slot_num("target_distance").map(|d| d as f32),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The menus' properties: the client's own with nothing set, a skin's where one is, the columns a whole number
+    /// in range.
+    #[test]
+    fn menu_props() {
+        let own = HudLook::from_props(|_| None);
+        assert_eq!(own, HudLook::default());
+        assert_eq!((own.combat_width, own.combat_title, own.combat_columns), (None, true, 1));
+        assert_eq!(own.combat_suggestions, None);
+        assert_eq!((own.command_width, own.command_title, own.command_columns), (250.0, true, 1));
+        let skin = HudLook::from_props(|k| match k {
+            "combat.width" => Some(PropValue::Num(300.0)),
+            "combat.title" => Some(PropValue::Flag(false)),
+            "combat.suggestions" => Some(PropValue::Num(2.0)),
+            "combat.columns" => Some(PropValue::Num(2.4)),
+            "command.width" => Some(PropValue::Num(320.0)),
+            "command.title" => Some(PropValue::Flag(true)),
+            "command.columns" => Some(PropValue::Num(9.0)),
+            _ => None,
+        });
+        assert_eq!((skin.combat_width, skin.combat_title, skin.combat_columns), (Some(300.0), false, 2));
+        assert_eq!(skin.combat_suggestions, Some(2));
+        assert_eq!((skin.command_width, skin.command_title, skin.command_columns), (320.0, true, 4));
+        for panel in ["combat", "command"] {
+            for prop in ["width", "title", "columns"] {
+                assert!(PROPS.iter().any(|p| p.0 == panel && p.1 == prop), "{panel}.{prop}");
+            }
+        }
+    }
 }
