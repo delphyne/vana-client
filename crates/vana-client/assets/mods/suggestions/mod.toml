@@ -1,5 +1,5 @@
 name = "Battle Suggestions"
-version = "2.0.1"
+version = "2.1.0"
 description = "Rows at the top of the modern battle menu naming a spell, ability or weapon skill worth using now, and why."
 permissions = ["ui.native"]
 
@@ -8,3 +8,9 @@ type = "bool"
 default = true
 label = "Battle Suggestions"
 help = "In the modern UI, the battle menu shows a spell, ability or weapon skill worth using now at its top, and why. It never acts by itself."
+
+[settings.reasons]
+type = "bool"
+default = true
+label = "Show Reasons"
+help = "Under each suggestion, a line saying why. Off, the menu is given the suggestions without them."
