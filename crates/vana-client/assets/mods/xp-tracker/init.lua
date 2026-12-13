@@ -1,11 +1,19 @@
 -- Experience, limit and capacity points with their rates per hour (the point-watch add-ons), in an edge window.
--- Gains come from game.stats and game.job_points once a second: a level, merit or job point taken in counts the
--- points that rolled over; losses (a death, merits or job points spent) count nothing.
+-- Experience comes from game.stats once a second: a level taken in counts the points that rolled over; a loss (a
+-- death) counts nothing. Limit and capacity points come from the battle messages that give them, as PointWatch
+-- counts them: the server sends their totals (s2c 0x063) when they are spent and at a zone, not with each gain, so
+-- game.stats and game.job_points stand still in between. The window shows the last totals sent plus what the
+-- messages gave since.
 
 local LIMIT_PER_MERIT, CAPACITY_PER_JP = 10000, 30000
+local MOST_JP = 500
+-- The messages of a gain (param1 the points): limit points and their chain, capacity points and their chain.
+local GAIN = { [371] = "limit", [372] = "limit", [718] = "capacity", [735] = "capacity" }
+local PER = { limit = LIMIT_PER_MERIT, capacity = CAPACITY_PER_JP }
 
 local last       -- the last reading
 local gained     -- kind -> {total, since}
+local held = {}  -- kind -> the totals the server last sent (sent_points, sent_banked) and ours since (points, banked)
 
 local function reset()
   gained = { exp = { total = 0 }, limit = { total = 0 }, capacity = { total = 0 } }
@@ -28,15 +36,42 @@ local function rate(kind)
   return commas(r) .. "/h"
 end
 
+-- A kind's totals as the window shows them: the server's, taken anew whenever it sends other ones than last time
+-- (`fresh`), else ours.
+local function hold(kind, points, banked)
+  local h = held[kind]
+  if h and h.sent_points == points and h.sent_banked == banked then return h, false end
+  h = { sent_points = points, sent_banked = banked, points = points, banked = banked }
+  held[kind] = h
+  return h, true
+end
+
+-- The totals sent for a kind: points, the merits or job points banked, and the most that can be.
+local function sent(kind)
+  local s, p = game.stats(), game.player()
+  if kind == "limit" then
+    if s and s.limit_points then return s.limit_points, s.merit_points, s.merit_max end
+  elseif p and p.main_job then
+    local jp = (game.job_points() or {})[p.main_job]
+    if jp then return jp.capacity, jp.points, MOST_JP end
+  end
+end
+
 local function reading()
   local s, p = game.stats(), game.player()
   if not s or not p or not p.main_job then return nil end
-  local jp = (game.job_points() or {})[p.main_job]
-  return {
-    job = p.main_job, level = p.main_level, exp = s.exp, exp_next = s.exp_next,
-    limit = s.limit_points, merits = s.merit_points, merit_max = s.merit_max,
-    capacity = jp and jp.capacity, jp = jp and jp.points, jp_spent = jp and jp.spent,
-  }
+  local r = { job = p.main_job, level = p.main_level, exp = s.exp, exp_next = s.exp_next, merit_max = s.merit_max }
+  local points, banked = sent("limit")
+  if points then
+    local h = hold("limit", points, banked)
+    r.limit, r.merits = h.points, h.banked
+  end
+  points, banked = sent("capacity")
+  if points then
+    local h = hold("capacity", points, banked)
+    r.capacity, r.jp = h.points, h.banked
+  end
+  return r
 end
 
 local function add(kind, n)
@@ -46,19 +81,31 @@ local function add(kind, n)
   g.total = g.total + n
 end
 
--- What came in since the last reading, by kind.
+-- A gain's message: it counts, and goes on our totals unless the server's new ones came with it. Points past a
+-- merit or job point bank it; with the most banked they stop one short, as the game holds them.
+local function gain(kind, n)
+  add(kind, n)
+  local points, banked, most = sent(kind)
+  if not points then return end
+  local h, fresh = hold(kind, points, banked)
+  if fresh then return end
+  local per = PER[kind]
+  h.points = h.points + n
+  if h.points >= per and h.banked < (most or 0) then
+    h.banked = math.min(h.banked + math.floor(h.points / per), most)
+    h.points = h.points % per
+  else
+    h.points = math.min(h.points, per - 1)
+  end
+end
+
+-- The experience that came in since the last reading.
 local function count(a, b)
   if a.job ~= b.job then return end
   if b.level == a.level then
     add("exp", b.exp - a.exp)
   elseif b.level == a.level + 1 then
     add("exp", (a.exp_next - a.exp) + b.exp)
-  end
-  if a.limit and b.limit then
-    add("limit", (b.merits - a.merits) * LIMIT_PER_MERIT + b.limit - a.limit)
-  end
-  if a.capacity and b.capacity then
-    add("capacity", ((b.jp + b.jp_spent) - (a.jp + a.jp_spent)) * CAPACITY_PER_JP + b.capacity - a.capacity)
   end
 end
 
@@ -105,7 +152,14 @@ local function tick()
 end
 
 timer.every(1, tick)
-events.on("job_change", function() last = nil end)
+events.on("job_change", function()
+  last = nil
+  held.capacity = nil
+end)
+events.on("battle_message", function(_, _, message, points)
+  local kind = GAIN[message]
+  if kind and points and points > 0 then gain(kind, points) end
+end)
 events.on("settings_changed", tick)
 
 commands.register("xp", function(cmd)
