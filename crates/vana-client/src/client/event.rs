@@ -22,6 +22,10 @@ const TAU: f32 = std::f32::consts::TAU;
 pub const TALK_RANGE: f32 = 6.0;
 /// FUN_100ad2a0: unanswered 0x016 requests go again after 120 ticks.
 const ASK_AGAIN: f32 = 120.0;
+/// Ours (`actors_ready`): the send queue slots an event's asks leave free, and the datagrams that must have gone
+/// out since an ask before it is repeated.
+const ASK_SPARE: usize = 4;
+const ASK_ROUNDS: u32 = 3;
 /// FUN_1008b680: an actor is turning while its drawn rotation is more than 16/4096 of a turn off.
 const TURN_GAP: f32 = TAU * 16.0 / 4096.0;
 
@@ -724,6 +728,12 @@ pub struct Waiting {
     /// DAT_104755d8: indexes already asked for with 0x016, and the re-send timer DAT_10475ce8.
     asked: HashSet<u16>,
     timer: f32,
+    /// The datagrams that went out since the last ask (`actors_ready`), counted from NetStats::sent as it grows.
+    sent_seen: u64,
+    datagrams: u32,
+    /// The queue's published count when the last asks went: until it moves the net thread has not taken them, and
+    /// the room is not known.
+    asked_at: Option<u32>,
     /// Actors that took part already (+0x120 bit 8), exempt from the hide flags.
     pub joined: HashSet<u32>,
     since: Instant,
@@ -908,12 +918,14 @@ impl LiveHost<'_> {
         };
         if model_npc && sub == 0 {
             let source = super::Source::Npc(NpcLook::Model(v(0)));
+            self.w.event_dressed.insert(id);
             if cur.is_none_or(|c| format!("{c:?}") != format!("{source:?}")) {
                 remake_look(self.w, id, source);
             }
             return;
         }
         if model_npc && sub == 1 {
+            self.w.event_dressed.insert(id);
             if let Some(e) = self.w.entities.get_mut(&id) {
                 e.race = (v(0) != 0).then_some(v(0) as u8);
             }
@@ -975,6 +987,8 @@ impl LiveHost<'_> {
             }
             _ => return,
         };
+        // A repeated server look does not undo this while the event runs (`server_look_repeats`).
+        self.w.event_dressed.insert(id);
         if cur.is_none_or(|c| format!("{c:?}") != format!("{source:?}")) {
             remake_look(self.w, id, source);
         }
@@ -2634,6 +2648,9 @@ pub fn queue(w: &mut World, s: EventStart) {
         blocks: None,
         asked: HashSet::new(),
         timer: ASK_AGAIN,
+        sent_seen: 0,
+        datagrams: 0,
+        asked_at: None,
         joined: HashSet::new(),
         since: Instant::now(),
         cancel: false,
@@ -2723,9 +2740,24 @@ fn actors_ready(w: &World, wt: &mut Waiting, ticks: f32, queued: &HashSet<u32>) 
     // Not retail, which asks for the first missing actor and waits for it: every missing one is asked for at
     // once. With LSB answering only the client's 400 ms datagrams, the San d'Oria opening (29 actors across the
     // city) otherwise froze the player for 12 s before the event began.
+    //
+    // Ours with it: only as many as the send queue has room for now (less ASK_SPARE, left for the game's own
+    // sends), the others on a later frame. Retail's one ask never fills the queue; a dozen on top of a zone-in's
+    // own packets did, and FUN_100fc3c0 refuses what does not fit: those asks were dropped unsent until the timer
+    // asked again, and an 0x01A after them was dropped too (zone 258 event 0x161).
+    let sent = w.net.stats.sent.load(std::sync::atomic::Ordering::Relaxed);
+    if sent != wt.sent_seen {
+        (wt.sent_seen, wt.datagrams) = (sent, wt.datagrams.saturating_add(1));
+    }
+    let taken = w.net.stats.waiting.load(std::sync::atomic::Ordering::Relaxed);
+    let room = match wt.asked_at {
+        Some(at) if at == taken => 0,
+        _ => super::net::queue_free(&w.net.stats).saturating_sub(ASK_SPARE),
+    };
     let mut asked = 0;
     for b in blocks.iter().filter(|b| bound_block(b, ev)) {
-        if let Some((id, index)) = resolve((w.my_id, w.my_index), b.actor)
+        if asked < room
+            && let Some((id, index)) = resolve((w.my_id, w.my_index), b.actor)
             && !present(id)
             && wt.asked.insert(index)
         {
@@ -2734,13 +2766,17 @@ fn actors_ready(w: &World, wt: &mut Waiting, ticks: f32, queued: &HashSet<u32>) 
         }
     }
     if asked > 0 {
-        wt.timer = ASK_AGAIN;
+        (wt.timer, wt.datagrams, wt.asked_at) = (ASK_AGAIN, 0, Some(taken));
         log::info!("event {ev:#x}: asking for {asked} actors after {:.2} s", wt.since.elapsed().as_secs_f32());
     }
     let ready = waiting.is_none();
     if !ready {
         wt.timer -= ticks;
-        if wt.timer < 0.0 {
+        // Ours: the list is not cleared before ASK_ROUNDS datagrams have gone out since the last ask. An ask
+        // leaves in the next datagram and its answer comes after the one that follows, so at the 2000 ms interval
+        // after a zone-in the 120 ticks pass first, and the second ask's answer then came after the event had
+        // started. At the settled 400 ms interval the three datagrams take less than the 120 ticks.
+        if wt.timer < 0.0 && wt.datagrams >= ASK_ROUNDS {
             wt.asked.clear();
             wt.timer = ASK_AGAIN;
         }
@@ -3346,6 +3382,7 @@ fn finish(w: &mut World, mut live: Box<Live>, cancelled: bool) {
     // The mods' event_end (ours, not retail's). `cancelled`: the c2s 0x05B went with option 0x40000000, which retail
     // sends under DAT_104881e4 (FUN_100a0660), or it is our idle ending's.
     w.lua.event_end(live.st.start.event, live.st.start.zone, cancelled);
+    w.event_dressed.clear();
     w.screen.release_black();
     // FUN_100ae960: the credits roll closes with the event.
     w.credits = None;

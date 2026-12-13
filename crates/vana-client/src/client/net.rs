@@ -1401,6 +1401,12 @@ fn queue_room(id: u16, waiting: usize) -> bool {
     waiting < if matches!(id, 0x00C | 0x0F2) { QUEUE_SLOTS - 1 } else { QUEUE_SLOTS - QUEUE_KEPT + 1 }
 }
 
+/// The sends of an ordinary id `queue_room` would still give a slot, by the slots the net thread last published
+/// (NetStats::waiting, which counts the next packet's own place).
+pub fn queue_free(stats: &NetStats) -> usize {
+    (QUEUE_SLOTS - QUEUE_KEPT + 1).saturating_sub(stats.waiting.load(Relaxed) as usize)
+}
+
 const QUEUE_SLOTS: usize = 30;
 const QUEUE_KEPT: usize = 10;
 
