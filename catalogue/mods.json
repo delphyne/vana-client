@@ -3680,13 +3680,13 @@
       "files": [
         {
           "path": "init.lua",
-          "sha256": "86544029c2a427f5a84c42d8d8e4e2368ef590d9a6d17ed903440bd089d34160",
-          "size": 3611,
+          "sha256": "4383b680785c1d000657869e2e893a9ba9e89d0870ad6bfe71e7e1375d896ec6",
+          "size": 5845,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/xp-tracker/init.lua"
         },
         {
           "path": "mod.toml",
-          "sha256": "dc160174931af172ee4db6fa9af362eb407f16cc1d1ba703cfe9706626055eb4",
+          "sha256": "1ab2912f40ac7f725c3dc1dc4e0ed46097de0587f1e9712a1f1b22fc061f27f4",
           "size": 501,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/xp-tracker/mod.toml"
         }
@@ -3694,7 +3694,7 @@
       "id": "xp-tracker",
       "kind": "lua",
       "name": "XP Tracker",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     {
       "authors": [],
