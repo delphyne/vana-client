@@ -731,9 +731,8 @@ pub struct Waiting {
     /// The datagrams that went out since the last ask (`actors_ready`), counted from NetStats::sent as it grows.
     sent_seen: u64,
     datagrams: u32,
-    /// The queue's published count when the last asks went: until it moves the net thread has not taken them, and
-    /// the room is not known.
-    asked_at: Option<u32>,
+    /// Asks went since the last datagram: the net thread may not have counted them yet, so the room is not known.
+    asked_now: bool,
     /// Actors that took part already (+0x120 bit 8), exempt from the hide flags.
     pub joined: HashSet<u32>,
     since: Instant,
@@ -2650,7 +2649,7 @@ pub fn queue(w: &mut World, s: EventStart) {
         timer: ASK_AGAIN,
         sent_seen: 0,
         datagrams: 0,
-        asked_at: None,
+        asked_now: false,
         joined: HashSet::new(),
         since: Instant::now(),
         cancel: false,
@@ -2747,13 +2746,10 @@ fn actors_ready(w: &World, wt: &mut Waiting, ticks: f32, queued: &HashSet<u32>) 
     // asked again, and an 0x01A after them was dropped too (zone 258 event 0x161).
     let sent = w.net.stats.sent.load(std::sync::atomic::Ordering::Relaxed);
     if sent != wt.sent_seen {
-        (wt.sent_seen, wt.datagrams) = (sent, wt.datagrams.saturating_add(1));
+        (wt.sent_seen, wt.datagrams, wt.asked_now) = (sent, wt.datagrams.saturating_add(1), false);
     }
-    let taken = w.net.stats.waiting.load(std::sync::atomic::Ordering::Relaxed);
-    let room = match wt.asked_at {
-        Some(at) if at == taken => 0,
-        _ => super::net::queue_free(&w.net.stats).saturating_sub(ASK_SPARE),
-    };
+    // One batch a datagram: by the next one the net thread has counted the batch's slots.
+    let room = if wt.asked_now { 0 } else { super::net::queue_free(&w.net.stats).saturating_sub(ASK_SPARE) };
     let mut asked = 0;
     for b in blocks.iter().filter(|b| bound_block(b, ev)) {
         if asked < room
@@ -2766,7 +2762,7 @@ fn actors_ready(w: &World, wt: &mut Waiting, ticks: f32, queued: &HashSet<u32>) 
         }
     }
     if asked > 0 {
-        (wt.timer, wt.datagrams, wt.asked_at) = (ASK_AGAIN, 0, Some(taken));
+        (wt.timer, wt.datagrams, wt.asked_now) = (ASK_AGAIN, 0, true);
         log::info!("event {ev:#x}: asking for {asked} actors after {:.2} s", wt.since.elapsed().as_secs_f32());
     }
     let ready = waiting.is_none();
