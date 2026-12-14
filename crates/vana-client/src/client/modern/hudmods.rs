@@ -5,7 +5,7 @@
 
 use super::super::World;
 use super::super::game_ui::{GameUi, HudFace};
-use super::super::lua::hud::{Elem, Kind};
+use super::super::lua::hud::{Elem, Kind, Picture};
 use super::{Modern, paint};
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 
@@ -178,11 +178,26 @@ fn element(
             }
             r
         }
-        Kind::Image { key, img, w: iw, h: ih, tint } => {
+        Kind::Image { pic, w: iw, h: ih, tint } => {
             let r = Rect::from_min_size(at, vec2(pt(*iw), pt(*ih)));
-            let t = m.texture(ctx, key, || {
-                Some(egui::ColorImage::from_rgba_unmultiplied([img.0 as usize, img.1 as usize], &img.2))
-            });
+            let t = match pic {
+                Picture::File { key, img } => m.texture(ctx, key, || {
+                    Some(egui::ColorImage::from_rgba_unmultiplied([img.0 as usize, img.1 as usize], &img.2))
+                }),
+                // The painter here cannot draw the game's cells, so the sprite is a texture of what they do to
+                // the frame (render::ui::sprite_premultiplied), made at the size it is drawn at and again for
+                // another window style.
+                Picture::Game { lib, index } => {
+                    let (nw, nh) = gu.game_sprite_size(lib, *index).unwrap_or((1.0, 1.0));
+                    let scale = (iw / nw).max(ih / nh).ceil().clamp(1.0, 8.0) as u32;
+                    let name = lib.trim_end().to_ascii_lowercase();
+                    let key = format!("hud game sprite {name}#{index}#{}x{scale}", gu.window_style());
+                    m.texture(ctx, &key, || {
+                        let (w, h, px) = gu.game_sprite_premultiplied(lib, *index, scale)?;
+                        Some(egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], &px))
+                    })
+                }
+            };
             if let Some(t) = t {
                 painter.image(t, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), rgba(*tint));
             }

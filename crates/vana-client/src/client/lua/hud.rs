@@ -39,10 +39,9 @@ pub(in crate::client) enum Kind {
         icon: super::window::Icon,
         size: f32,
     },
-    /// A PNG from the mod's folder: its texture key, pixels (w, h, RGBA), drawn size and tint.
+    /// A picture (a PNG of the mod's folder or a sprite of the game's), its drawn size and tint.
     Image {
-        key: String,
-        img: std::sync::Arc<(u32, u32, Vec<u8>)>,
+        pic: Picture,
         w: f32,
         h: f32,
         tint: [u8; 4],
@@ -622,43 +621,46 @@ pub(super) fn load_png(
     Ok((format!("lua image {mod_id}/{path}#{:016x}", h.finish()), std::sync::Arc::new(img)))
 }
 
-/// Ours (not retail): a sprite of the game's own menu art as an image's picture, read from the player's game files
-/// as the client has them loaded: `lib` a sprite library's name ("menu    keytops3"), `index` the sprite in it.
-/// The name is taken as the game's files pad it too ("menu    frames  ", 16 bytes) and in any case (UiFile::lib).
-/// Every mod's copy of one sprite shares a texture. The key has the pixels' hash, as a PNG's has its file's: a sprite
-/// drawn from a window style's textures (GameUi::set_style) is other pixels after the style changes.
-fn load_game(lua: &Lua, lib: &str, index: usize) -> mlua::Result<(String, std::sync::Arc<(u32, u32, Vec<u8>)>)> {
-    let img = super::api::gu(lua)?
-        .sprite_rgba(lib, index)
+/// What an image shows.
+#[derive(Clone)]
+pub(in crate::client) enum Picture {
+    /// A PNG of the mod's folder: its texture key and pixels (w, h, RGBA).
+    File { key: String, img: std::sync::Arc<(u32, u32, Vec<u8>)> },
+    /// Ours (not retail): a sprite of the game's own menu art by library and index, drawn each frame from the
+    /// player's game files as the client has them loaded (GameUi::game_sprite), not copied into a texture: its cells
+    /// keep their own corners and blends, and a window style's pieces are those of the style in use.
+    Game { lib: String, index: usize },
+}
+
+/// A game sprite as an image's picture, with its size: `lib` a sprite library's name ("menu    keytops3", as the
+/// game's files pad it too and in either case: UiFile::lib), `index` the sprite in it.
+fn load_game(lua: &Lua, lib: &str, index: usize) -> mlua::Result<(Picture, (f32, f32))> {
+    let size = super::api::gu(lua)?
+        .game_sprite_size(lib, index)
         .ok_or_else(|| mlua::Error::runtime(format!("no game sprite {index} in {lib:?}")))?;
-    Ok((game_key(lib, index, &img), std::sync::Arc::new(img)))
+    Ok((Picture::Game { lib: lib.to_string(), index }, size))
 }
 
-/// A game sprite's texture key: its library and index, then its pixels' hash. The library's name goes in as
-/// UiFile::lib compares it (trailing blanks dropped, lower case), so every spelling of one name shares a texture.
-pub(super) fn game_key(lib: &str, index: usize, img: &(u32, u32, Vec<u8>)) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    img.hash(&mut h);
-    format!("lua game sprite {}#{index}#{:016x}", lib.trim_end().to_ascii_lowercase(), h.finish())
-}
-
-/// An image's picture from its fields: `path` (a PNG of the mod's folder) or `game` with `index` (`load_game`);
-/// none when the fields name neither. `index` without `game` is an error, not a field passed over: hud.set with it
-/// alone would leave the picture as it was and say nothing.
+/// An image's picture and that picture's size from its fields: `path` (a PNG of the mod's folder) or `game` with
+/// `index` (`load_game`); none when the fields name neither. `index` without `game` is an error, not a field passed
+/// over: hud.set with it alone would leave the picture as it was and say nothing.
 fn picture(
     lua: &Lua,
     src: &super::vm::Source,
     mod_id: &str,
     fields: &Table,
-) -> mlua::Result<Option<(String, std::sync::Arc<(u32, u32, Vec<u8>)>)>> {
+) -> mlua::Result<Option<(Picture, (f32, f32))>> {
     let index = fields.get::<Option<usize>>("index")?;
     match (fields.get::<Option<String>>("path")?, fields.get::<Option<String>>("game")?) {
         (Some(_), Some(_)) => Err(mlua::Error::runtime("an image takes path or game, not both")),
         (_, None) if index.is_some() => {
             Err(mlua::Error::runtime("index needs game: the sprite library the number is in"))
         }
-        (Some(p), None) => load_png(src, mod_id, &p).map(Some),
+        (Some(p), None) => {
+            let (key, img) = load_png(src, mod_id, &p)?;
+            let size = (img.0 as f32, img.1 as f32);
+            Ok(Some((Picture::File { key, img }, size)))
+        }
         (None, Some(lib)) => {
             let index =
                 index.ok_or_else(|| mlua::Error::runtime("game needs index: the sprite's number in the library"))?;
@@ -693,10 +695,9 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
     t.set(
         "image",
         lua.create_function(move |lua, (id, spec): (String, Table)| {
-            let (key, img) = picture(lua, &src, &mod_id, &spec)?
+            let (pic, (iw, ih)) = picture(lua, &src, &mod_id, &spec)?
                 .ok_or_else(|| mlua::Error::runtime("an image needs path (a PNG) or game and index (a game sprite)"))?;
-            let (iw, ih) = (img.0 as f32, img.1 as f32);
-            put(lua, id, Kind::Image { key, img, w: iw, h: ih, tint: [255; 4] }, spec)
+            put(lua, id, Kind::Image { pic, w: iw, h: ih, tint: [255; 4] }, spec)
         })?,
     )?;
     let (src2, mod2) = (vm.src.clone(), vm.manifest.id.clone());
@@ -832,12 +833,12 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
                 .find(|x| x.id == id)
                 .ok_or_else(|| mlua::Error::runtime(format!("no HUD element {id:?}")))?;
             // A new picture: its size unless the fields give one.
-            if let Some((k, i)) = png {
-                let Kind::Image { key, img, w, h, .. } = &mut e.kind else {
+            if let Some((new, size)) = png {
+                let Kind::Image { pic, w, h, .. } = &mut e.kind else {
                     return Err(mlua::Error::runtime("path and game are an image's fields"));
                 };
-                (*w, *h) = (i.0 as f32, i.1 as f32);
-                (*key, *img) = (k, i);
+                (*w, *h) = size;
+                *pic = new;
             }
             apply(e, &fields)
         })?,
@@ -1114,12 +1115,19 @@ pub(super) fn draw(gu: &mut super::super::game_ui::GameUi, w: &World, top: bool)
                 }
                 [x, y, mw, mh]
             }
-            Kind::Image { key, img, w: iw, h: ih, tint } => {
-                if !gu.has_image(key) {
-                    gu.image(key, img.0, img.1, img.2.clone());
-                }
+            Kind::Image { pic, w: iw, h: ih, tint } => {
                 let (iw, ih) = (iw * k.0, ih * k.1);
-                gu.image_rect(key, x, y, iw, ih, tint.map(|c| c as f32 / 255.0));
+                match pic {
+                    Picture::File { key, img } => {
+                        if !gu.has_image(key) {
+                            gu.image(key, img.0, img.1, img.2.clone());
+                        }
+                        gu.image_rect(key, x, y, iw, ih, tint.map(|c| c as f32 / 255.0));
+                    }
+                    Picture::Game { lib, index } => {
+                        gu.game_sprite(lib, *index, [x, y, iw, ih], *tint);
+                    }
+                }
                 [x, y, iw, ih]
             }
             Kind::Icon { icon, size } => {

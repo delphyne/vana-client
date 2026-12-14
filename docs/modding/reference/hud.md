@@ -365,12 +365,23 @@ art (`game` and `index`). Either is read when you call this, so a missing or bro
 not have, is an error at once.
 
 A game sprite is read from the player's own game files as the client has them loaded (the in-game menus' sprite
-libraries), so a mod can draw the game's art without carrying a copy of it.
+libraries), so a mod can draw the game's art without carrying a copy of it. It is drawn from the sprite's own
+pieces each frame, not copied when you call this: pieces the game turns on their corner, and ones it adds to or
+takes from what is behind them (glows, shadows), show as they do in the game's windows. Its size is the extent of
+its pieces; `w` and `h` stretch it.
+
+Sprites of the window style library (`"menu    win00"`), and ones that use the style's textures, are those of the
+window style the player has chosen, and change when the player changes it. A sprite number that one style has and
+another lacks draws nothing under the style without it.
+
+In the modern interface the image is painted from a copy of the sprite made for the size it is drawn at. The copy
+differs from the classic interface's drawing in one case: a piece that takes its colour away from what is behind
+the image (a shadow that reaches past the sprite's other pieces) darkens what is behind it instead.
 
 A game sprite can only be set in the mod phase: while the mod loads, in an event handler, a command handler or a
-coroutine. Code the client runs inline has no UI data to read it from (a chat, battle or typed-line filter, a packet
-hook, an input filter or a bind's function, a `when_done` callback), and `game` raises there, as `res.status_info`
-and `game.map` do. From such a place, note what to show and make the image in the next `frame` event, or make it
+coroutine or a bind's function. Code the client runs inline has no UI data to read it from (a chat, battle or
+typed-line filter, a packet hook, an input filter, a `when_done` callback), and `game` raises there, as
+`res.status_info` and `game.map` do. From such a place, note what to show and make the image in the next `frame` event, or make it
 up front and switch `visible`. A `path` works anywhere.
 
 **Parameters**
@@ -399,7 +410,7 @@ up front and switch `visible`. A `path` works anywhere.
 - Both: `an image takes path or game, not both`.
 - `game` without `index`: `game needs index: the sprite's number in the library`.
 - `index` without `game`: `index needs game: the sprite library the number is in`.
-- A library or sprite the game's menus do not have: `no game sprite N in "..."`.
+- A library or sprite the game's menus do not have, or a sprite with no pieces: `no game sprite N in "..."`.
 - `game` outside the mod phase (a filter, a packet hook, an input filter, a `when_done` callback): `the game's UI data is not available here (only in the mod phase)`.
 - A path that would leave the mod's folder: `"...": outside the mod's folder`.
 - A file that cannot be read: the path and the system's reason.

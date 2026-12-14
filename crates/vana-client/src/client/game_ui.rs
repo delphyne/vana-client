@@ -105,6 +105,13 @@ fn va_str(ffximain: &[u8], va: u32) -> String {
     crate::dat::font::decode_sjis(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())])
 }
 
+/// The library a mod's game sprite is drawn from: the window style in use when the name is the style library's
+/// (`style`, which `GameUi::set_style` swaps: the styles' pieces differ in their cells, and `lobby` keeps the first
+/// style's), else the menus' by name (`UiFile::lib`: padded or in another case too).
+fn mod_lib<'a>(lobby: &'a UiFile, style: &'a SpriteLib, name: &str) -> Option<&'a SpriteLib> {
+    if name.trim_end().eq_ignore_ascii_case(&style.name) { Some(style) } else { lobby.lib(name) }
+}
+
 impl GameUiData {
     pub fn load(index: &DatIndex, ffximain: &[u8]) -> Result<Self> {
         Self::load_with(index, ffximain, Quality::Compressed)
@@ -1882,11 +1889,10 @@ impl GameUi {
 
     /// Uploads an RGBA image under `name` once (item icons). A mod's image (lua::hud::load_png, "<file>#<hash of its
     /// bytes>") marks the same file's older contents stale, so editing and reloading a mod doesn't pile textures up;
-    /// render frees a stale one only when its batch doesn't draw it (two versions shown at once both stay). A mod's
-    /// game sprite (lua::hud::load_game, "<library>#<index>#<hash of its pixels>") does the same.
+    /// render frees a stale one only when its batch doesn't draw it (two versions shown at once both stay).
     pub fn image(&mut self, name: &str, w: u32, h: u32, rgba: Vec<u8>) {
         if self.images.insert(name.to_string()) {
-            if (name.starts_with("lua image ") || name.starts_with("lua game sprite "))
+            if name.starts_with("lua image ")
                 && let Some((file, _)) = name.rsplit_once('#')
             {
                 self.stale.retain(|n| n != name);
@@ -2319,6 +2325,36 @@ impl GameUi {
             self.image(&name, w, h, rgba);
         }
         Some(name)
+    }
+
+    /// Ours (a mod's hud.image with `game`): the size of sprite `index` of `lib` over its cells' bounds, at least 1
+    /// each way. None for a library or sprite the game's files do not have, or a sprite with no cells.
+    pub fn game_sprite_size(&self, lib: &str, index: usize) -> Option<(f32, f32)> {
+        let [x0, y0, x1, y1] =
+            crate::render::ui::sprite_bounds(mod_lib(&self.data.lobby, &self.data.style, lib)?, index)?;
+        Some(((x1 - x0).max(1.0), (y1 - y0).max(1.0)))
+    }
+
+    /// Ours (a mod's hud.image with `game`): sprite `index` of `lib` drawn to fill `rect` (x, y, w, h) with the
+    /// game's own cells, so rotated cells, additive and subtractive ones and the player's window style all show
+    /// as in the game's windows; `tint` is straight RGBA, 255 = as drawn. False when there is nothing to draw.
+    pub fn game_sprite(&mut self, lib: &str, index: usize, rect: [f32; 4], tint: [u8; 4]) -> bool {
+        let Some(l) = mod_lib(&self.data.lobby, &self.data.style, lib) else { return false };
+        // The cells' tint is ARGB with 0x80 = 1.0.
+        let [r, g, b, a] = tint.map(|c| (c as u32 * 0x80 + 127) / 255);
+        self.batch.push_sprite_fit(&self.data.lobby, l, index, rect, a << 24 | r << 16 | g << 8 | b)
+    }
+
+    /// Ours (a mod's hud.image with `game` in the modern UI): the sprite as a premultiplied texture of what its
+    /// cells do to the frame (render::ui::sprite_premultiplied), at `scale` pixels to a sprite unit.
+    pub fn game_sprite_premultiplied(&self, lib: &str, index: usize, scale: u32) -> Option<(u32, u32, Vec<u8>)> {
+        let l = mod_lib(&self.data.lobby, &self.data.style, lib)?;
+        crate::render::ui::sprite_premultiplied(&self.data.lobby, l, index, scale)
+    }
+
+    /// The window style in use (config 0x12), 0 for the first.
+    pub fn window_style(&self) -> usize {
+        self.style_index
     }
 
     /// A menu sprite as straight RGBA, for the modern layer's textures.
@@ -3127,6 +3163,27 @@ fn faq_hand_frame(frames: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{Focus, faq_hand_frame};
+
+    /// A mod's game sprite comes from the window style in use when it names the style library (padded and in another
+    /// case too), and from the menus' libraries otherwise.
+    #[test]
+    fn mod_sprite_library_is_the_style_in_use() {
+        use crate::dat::ui::{Sprite, SpriteLib, UiFile};
+        let lib = |name: &str, n: usize| SpriteLib {
+            name: name.into(),
+            textures: Vec::new(),
+            sprites: vec![Sprite::default(); n],
+        };
+        // The menus hold the first style's copy of the library (1 sprite here); the style in use has 2.
+        let lobby = UiFile { libs: vec![lib("menu    win00", 1), lib("menu    keytops3", 3)], ..Default::default() };
+        let style = lib("menu    win00", 2);
+        let n = |name: &str| super::mod_lib(&lobby, &style, name).map(|l| l.sprites.len());
+        assert_eq!(n("menu    win00"), Some(2));
+        assert_eq!(n("menu    win00   "), Some(2));
+        assert_eq!(n("MENU    Win00"), Some(2));
+        assert_eq!(n("menu    keytops3"), Some(3));
+        assert_eq!(n("menu    nothing"), None);
+    }
 
     /// Registry flag 0x200000 (FUN_1015f920 at 0x1015fa80 -> FUN_1011a580) puts a window's last child in state 0x10.
     /// In every layout that child is the caption: it has no cursor link, and no window with the flag ends in a row.

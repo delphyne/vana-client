@@ -115,6 +115,135 @@ impl UiBatch {
     }
 }
 
+/// The blend a cell draws with: the draw call's word, else the cell's own.
+fn cell_blend(cell: &Cell, blend_word: u32) -> Blend {
+    if blend_word != 0 {
+        Blend::from_word(blend_word)
+    } else if cell.blend[0] != 0 {
+        Blend::from_ps2(cell.blend[1], cell.blend[2], cell.blend[3])
+    } else {
+        // Byte 0 is the blend enable: 0 draws opaque (FUN_1011f300, ALPHABLENDENABLE FALSE), cut only by the alpha
+        // test (the Equipment window's element balls, gauges, icons).
+        Blend::Replace
+    }
+}
+
+/// Ours (not retail's; a mod's hud.image in the modern UI, whose painter is egui's and cannot draw cells): what a
+/// sprite's cells do to the frame behind them, as premultiplied RGBA at `scale` pixels to a sprite unit (1..8)
+/// over the sprite's bounds. Each cell is drawn as `cell_quad` draws it: the quad of its four corners in two
+/// triangles, its texture sampled between texels and repeating, its corner colours, the shader's clamp and alpha
+/// test, and its own blend. Per pixel that leaves a colour to add and a share of the frame to keep, which is what
+/// premultiplied RGBA holds (colour, 1 - share), so drawn over anything with premultiplied blending it gives what
+/// the cells give: alpha, additive (colour with no alpha), opaque and replacing cells exactly.
+/// A subtractive cell is exact over the sprite's own cells (a caption's shadow on its button); over the frame
+/// behind the image it cannot be held in a texture, and darkens by its strongest channel instead.
+pub fn sprite_premultiplied(ui: &UiFile, lib: &SpriteLib, index: usize, scale: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let [x0, y0, x1, y1] = sprite_bounds(lib, index)?;
+    let k = scale.clamp(1, 8) as f32;
+    let (w, h) = (((x1 - x0).max(1.0) * k) as usize, ((y1 - y0).max(1.0) * k) as usize);
+    // Per pixel: the colour added, and the share of the frame kept.
+    let mut px = vec![[0f32, 0.0, 0.0, 1.0]; w * h];
+    let edge = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    for cell in &lib.sprites[index].cells {
+        let image = ui.images.get(&cell.texture);
+        let p = cell.corners.map(|c| [(c[0] as f32 - x0) * k, (c[1] as f32 - y0) * k]);
+        let (mut u0, mut u1) = (cell.uv[0] as f32, (cell.uv[0] + cell.size[0]) as f32);
+        let (mut v0, mut v1) = (cell.uv[1] as f32, (cell.uv[1] + cell.size[1]) as f32);
+        if cell.flip & 1 != 0 {
+            std::mem::swap(&mut u0, &mut u1);
+        }
+        if cell.flip & 2 != 0 {
+            std::mem::swap(&mut v0, &mut v1);
+        }
+        let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+        let col = cell.colors.map(|c| c.map(ps2));
+        let blend = cell_blend(cell, 0);
+        // The two triangles of push_quad. A pixel centre on the edge they share is the first one's.
+        for (n, tri) in [[0usize, 1, 2], [1, 3, 2]].into_iter().enumerate() {
+            let [a, b, c] = tri.map(|i| p[i]);
+            let area = edge(a, b, c);
+            if area == 0.0 {
+                continue;
+            }
+            let span = |i: usize, max: usize| {
+                let (lo, hi) = (a[i].min(b[i]).min(c[i]), a[i].max(b[i]).max(c[i]));
+                (lo.floor().max(0.0) as usize)..(hi.ceil().max(0.0) as usize).min(max)
+            };
+            for y in span(1, h) {
+                for x in span(0, w) {
+                    let q = [x as f32 + 0.5, y as f32 + 0.5];
+                    let wt = [edge(b, c, q) / area, edge(c, a, q) / area, edge(a, b, q) / area];
+                    // The second triangle's vertex off the shared edge is its corner 3 (wt[1]).
+                    if wt.iter().any(|&v| v < 0.0) || (n == 1 && wt[1] <= 0.0) {
+                        continue;
+                    }
+                    let mix = |f: &dyn Fn(usize) -> f32| wt[0] * f(tri[0]) + wt[1] * f(tri[1]) + wt[2] * f(tri[2]);
+                    let texel = image.map_or([1.0; 4], |img| sample(img, mix(&|i| uv[i][0]), mix(&|i| uv[i][1])));
+                    let s: [f32; 4] = std::array::from_fn(|ch| (texel[ch] * mix(&|i| col[i][ch])).clamp(0.0, 1.0));
+                    // ALPHAFUNC GREATER, ALPHAREF 0, as the shader.
+                    if s[3] <= 0.0 {
+                        continue;
+                    }
+                    let o = &mut px[y * w + x];
+                    let rgb = |o: &mut [f32; 4], f: &dyn Fn(f32, f32) -> f32| {
+                        for ch in 0..3 {
+                            o[ch] = f(o[ch], s[ch]).clamp(0.0, 1.0);
+                        }
+                    };
+                    match blend {
+                        Blend::Alpha => {
+                            rgb(o, &|d, c| c * s[3] + d * (1.0 - s[3]));
+                            o[3] *= 1.0 - s[3];
+                        }
+                        Blend::Add | Blend::Glyph => rgb(o, &|d, c| d + c * s[3]),
+                        Blend::Subtract => {
+                            rgb(o, &|d, c| d - c * s[3]);
+                            o[3] *= 1.0 - s[3] * s[0].max(s[1]).max(s[2]);
+                        }
+                        Blend::Opaque => {
+                            rgb(o, &|_, c| c * s[3]);
+                            o[3] = 0.0;
+                        }
+                        Blend::Replace => {
+                            rgb(o, &|_, c| c);
+                            o[3] = 0.0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let out = px.iter().flat_map(|o| [byte(o[0]), byte(o[1]), byte(o[2]), byte(1.0 - o[3])]).collect();
+    Some((w as u32, h as u32, out))
+}
+
+/// A texture's colour at (u, v) in texels, straight RGBA 0..1, as the UI's sampler reads it: between the four
+/// texels around the point, the texture repeating.
+fn sample(img: &crate::dat::ui::UiImage, u: f32, v: f32) -> [f32; 4] {
+    let (w, h) = (img.width as i64, img.height as i64);
+    if w == 0 || h == 0 || img.rgba.len() < (w * h * 4) as usize {
+        return [0.0; 4];
+    }
+    let (u, v) = (u - 0.5, v - 0.5);
+    let (fu, fv) = (u - u.floor(), v - v.floor());
+    let at = |x: i64, y: i64| {
+        let i = ((y.rem_euclid(h) * w + x.rem_euclid(w)) * 4) as usize;
+        [0, 1, 2, 3].map(|ch| img.rgba[i + ch] as f32 / 255.0)
+    };
+    let (x, y) = (u.floor() as i64, v.floor() as i64);
+    let (a, b, c, d) = (at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1));
+    std::array::from_fn(|ch| (a[ch] * (1.0 - fu) + b[ch] * fu) * (1.0 - fv) + (c[ch] * (1.0 - fu) + d[ch] * fu) * fv)
+}
+
+/// A sprite's extent in sprite space, over every corner of its cells: [x0, y0, x1, y1]. None for a sprite with no
+/// cells or an index the library does not have.
+pub fn sprite_bounds(lib: &SpriteLib, index: usize) -> Option<[f32; 4]> {
+    let pts = || lib.sprites.get(index).into_iter().flat_map(|s| &s.cells).flat_map(|c| c.corners.iter());
+    let (xs, ys) = (pts().map(|p| p[0]), pts().map(|p| p[1]));
+    Some([xs.clone().min()? as f32, ys.clone().min()? as f32, xs.max()? as f32, ys.max()? as f32])
+}
+
 /// The margin between a retail window's rect and the modern frame's border, as a share of the frame's corner.
 const MODERN_PAD: f32 = 0.2;
 
@@ -720,16 +849,7 @@ impl UiBatch {
         let t = [(tint >> 16) as u8, (tint >> 8) as u8, tint as u8, (tint >> 24) as u8];
         // FUN_1011c9c0: channel * tint >> 7, clamped to 255.
         let colors = cell.colors.map(|c| [0, 1, 2, 3].map(|i| ps2(((c[i] as u32 * t[i] as u32) >> 7).min(255) as u8)));
-        let blend = if blend_word != 0 {
-            Blend::from_word(blend_word)
-        } else if cell.blend[0] != 0 {
-            Blend::from_ps2(cell.blend[1], cell.blend[2], cell.blend[3])
-        } else {
-            // Byte 0 is the blend enable: 0 draws opaque (FUN_1011f300, ALPHABLENDENABLE FALSE), cut only by the alpha
-            // test (the Equipment window's element balls, gauges, icons).
-            Blend::Replace
-        };
-        self.push_quad(image.map(|_| cell.texture.as_str()), blend, corners, uvs, colors);
+        self.push_quad(image.map(|_| cell.texture.as_str()), cell_blend(cell, blend_word), corners, uvs, colors);
     }
 
     /// The cells of a sprite from `skip` on (FUN_1011c590; its last argument skips cells).
@@ -779,6 +899,16 @@ impl UiBatch {
                 self.push_cell(ui, c, x, y, sx, sy, tint, blend_word);
             }
         }
+    }
+
+    /// Ours (not retail's; a mod's hud.image): a sprite drawn to fill `rect` (x, y, w, h), its cells' bounds scaled
+    /// onto it, through the same cells as the game draws it with (each cell's own corners and blend). False for a
+    /// sprite with no cells or none at that index.
+    pub fn push_sprite_fit(&mut self, ui: &UiFile, lib: &SpriteLib, index: usize, rect: [f32; 4], tint: u32) -> bool {
+        let Some([x0, y0, x1, y1]) = sprite_bounds(lib, index) else { return false };
+        let (sx, sy) = (rect[2] / (x1 - x0).max(1.0), rect[3] / (y1 - y0).max(1.0));
+        self.push_sprite(ui, lib, index, rect[0] - x0 * sx, rect[1] - y0 * sy, sx, sy, tint, 0);
+        true
     }
 
     pub fn push_corners(&mut self, corners: [[f32; 2]; 4], rgba: [[f32; 4]; 4]) {
@@ -1459,4 +1589,134 @@ pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -
     enc.set_color(png::ColorType::Rgba);
     enc.write_header()?.write_image_data(rgba)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dat::ui::{Sprite, UiImage};
+
+    const ALPHA: [u8; 4] = [1, 0, 1, 1];
+    const ADD: [u8; 4] = [1, 0, 2, 1];
+    const SUBTRACT: [u8; 4] = [1, 2, 0, 1];
+
+    /// A cell of the 4 x 4 texture "t" over these corners (TL, TR, BL, BR), every corner in one colour.
+    fn cell(corners: [[i16; 2]; 4], colour: [u8; 4], blend: [u8; 4]) -> Cell {
+        Cell { corners, size: [4, 4], uv: [0, 0], flip: 0, colors: [colour; 4], blend, texture: "t".into() }
+    }
+
+    fn upright(x: i16, y: i16, w: i16, h: i16) -> [[i16; 2]; 4] {
+        [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]
+    }
+
+    /// A file with the white texture "t" and one library of these sprites.
+    fn file(sprites: Vec<Vec<Cell>>) -> (UiFile, SpriteLib) {
+        let mut ui = UiFile::default();
+        ui.images.insert("t".into(), UiImage { width: 4, height: 4, rgba: vec![255; 64] });
+        let sprites = sprites.into_iter().map(|cells| Sprite { cells }).collect();
+        (ui, SpriteLib { name: "menu    test".into(), textures: vec!["t".into()], sprites })
+    }
+
+    /// keytops3 516's one cell (the home point marker): a square turned on its corner.
+    const TURNED: [[i16; 2]; 4] = [[0, 5], [9, -2], [7, 14], [16, 7]];
+
+    /// A sprite is fitted to its rect by its cells' bounds, each cell keeping its four corners (a turned cell stays
+    /// turned) and its blend.
+    #[test]
+    fn sprite_fit_keeps_corners_and_blends() {
+        let grey = [0x40, 0x40, 0x40, 0x80];
+        let (ui, lib) = file(vec![vec![cell(TURNED, [0x80; 4], ALPHA), cell(upright(4, 2, 8, 8), grey, ADD)], vec![]]);
+        assert_eq!(sprite_bounds(&lib, 0), Some([0.0, -2.0, 16.0, 14.0]));
+        assert_eq!(sprite_bounds(&lib, 1), None);
+        assert_eq!(sprite_bounds(&lib, 2), None);
+        let mut b = UiBatch::default();
+        assert!(!b.push_sprite_fit(&ui, &lib, 1, [0.0; 4], 0x8080_8080));
+        // 16 x 16 units onto 32 x 48 at (100, 200): x doubles, y trebles, and y = -2 is the rect's top.
+        assert!(b.push_sprite_fit(&ui, &lib, 0, [100.0, 200.0, 32.0, 48.0], 0x8080_8080));
+        let pos: Vec<[f32; 2]> = b.vertices.iter().map(|v| v.pos).collect();
+        let (tl, tr, bl, br) = ([100.0, 221.0], [118.0, 200.0], [114.0, 248.0], [132.0, 227.0]);
+        assert_eq!(pos[..6], [tl, tr, bl, tr, br, bl]);
+        assert_eq!(pos[6], [108.0, 212.0]);
+        assert_eq!(b.runs.iter().map(|r| (r.blend, r.count)).collect::<Vec<_>>(), [(Blend::Alpha, 6), (Blend::Add, 6)]);
+        assert_eq!(b.vertices[6].color, [0.5, 0.5, 0.5, 1.0]);
+    }
+
+    /// The copy for the modern UI draws a turned cell over its whole quad, not as an upright strip between its first
+    /// and last corner (which for this cell is 16 x 2).
+    #[test]
+    fn premultiplied_sprite_fills_a_turned_cell() {
+        let (ui, lib) = file(vec![vec![cell(TURNED, [0x80; 4], ALPHA)]]);
+        let (w, h, px) = sprite_premultiplied(&ui, &lib, 0, 1).unwrap();
+        assert_eq!((w, h), (16, 16));
+        let at = |x: usize, y: usize| <[u8; 4]>::try_from(&px[(y * 16 + x) * 4..][..4]).unwrap();
+        let rows = (0..16).filter(|&y| (0..16).any(|x| at(x, y)[3] != 0)).count();
+        assert_eq!(rows, 16);
+        // The quad's middle is drawn, the bounds' corners (outside the turned square) are not.
+        assert_eq!(at(8, 8), [255; 4]);
+        for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
+            assert_eq!(at(x, y), [0; 4]);
+        }
+        // About the quad's area (130 of the 256), each pixel once: the triangles' shared edge is not drawn twice.
+        let n = (0..256).filter(|i| px[i * 4 + 3] != 0).count();
+        assert!((120..=140).contains(&n), "{n}");
+        // Twice the scale is twice the size.
+        assert_eq!(sprite_premultiplied(&ui, &lib, 0, 2).map(|(w, h, _)| (w, h)), Some((32, 32)));
+    }
+
+    /// Each blend's mark on the copy: what it adds and how much of the frame behind it stays (255 - alpha).
+    #[test]
+    fn premultiplied_sprite_keeps_each_blend() {
+        let half = [0x40, 0x40, 0x40, 0x80];
+        let quarter = [0x20, 0x20, 0x20, 0x80];
+        let (ui, lib) = file(vec![
+            // 0: a grey face, then an additive and a subtractive cell on it and beside it.
+            vec![
+                cell(upright(0, 0, 4, 4), half, ALPHA),
+                cell(upright(0, 0, 2, 2), quarter, ADD),
+                cell(upright(2, 2, 2, 2), quarter, SUBTRACT),
+                cell(upright(4, 0, 2, 2), quarter, ADD),
+                cell(upright(4, 2, 2, 2), quarter, SUBTRACT),
+            ],
+            // 1: half alpha; blending off (the colour as it is, the frame gone).
+            vec![cell(upright(0, 0, 2, 2), [0x80, 0x80, 0x80, 0x40], ALPHA), cell(upright(2, 0, 2, 2), half, [0; 4])],
+            // 2: an alpha of 0 is not drawn, with blending off too.
+            vec![cell(upright(0, 0, 2, 2), [0x80, 0x80, 0x80, 0], [0; 4])],
+        ]);
+        let px = |i: usize, x: usize, y: usize| {
+            let (w, _, p) = sprite_premultiplied(&ui, &lib, i, 1).unwrap();
+            <[u8; 4]>::try_from(&p[(y * w as usize + x) * 4..][..4]).unwrap()
+        };
+        assert_eq!(px(0, 3, 0), [128, 128, 128, 255]);
+        assert_eq!(px(0, 0, 0), [191, 191, 191, 255]);
+        assert_eq!(px(0, 3, 3), [64, 64, 64, 255]);
+        // Additive over the frame: colour and no alpha, so the frame shows through brighter.
+        assert_eq!(px(0, 5, 0), [64, 64, 64, 0]);
+        // Subtractive over the frame: no colour, and the frame darkened by the cell's strongest channel.
+        assert_eq!(px(0, 5, 3), [0, 0, 0, 64]);
+        assert_eq!(px(1, 0, 0), [128, 128, 128, 128]);
+        assert_eq!(px(1, 3, 0), [128, 128, 128, 255]);
+        assert_eq!(px(2, 0, 0), [0; 4]);
+    }
+
+    /// Needs the installed game; skipped without it. keytops3 516 (the home point marker of the hud.md example) is
+    /// one turned cell: the copy covers most of its rows, where the upright reading gave a strip two rows high.
+    #[test]
+    fn home_point_marker_is_drawn_whole() {
+        let Ok(index) = crate::dat::DatIndex::open(&crate::config::Config::load().ffxi_dir()) else { return };
+        let Ok(file) = index.read(crate::dat::ui::MENU_US) else { return };
+        let ui = UiFile::parse(&file).unwrap();
+        let lib = ui.lib("menu    keytops3").unwrap();
+        let [x0, y0, x1, y1] = sprite_bounds(lib, 516).unwrap();
+        assert_eq!((x1 - x0, y1 - y0), (16.0, 16.0));
+        let (w, h, px) = sprite_premultiplied(&ui, lib, 516, 1).unwrap();
+        let rows = (0..h).filter(|y| (0..w).any(|x| px[((y * w + x) * 4 + 3) as usize] != 0)).count();
+        assert!(rows >= 12, "{rows} rows of {h}");
+        let mut b = UiBatch::default();
+        assert!(b.push_sprite_fit(&ui, lib, 516, [0.0, 0.0, 16.0, 16.0], 0x8080_8080));
+        let ys: Vec<f32> = b.vertices.iter().map(|v| v.pos[1]).collect();
+        assert_eq!(
+            (ys.iter().cloned().fold(f32::MAX, f32::min), ys.iter().cloned().fold(f32::MIN, f32::max)),
+            (0.0, 16.0)
+        );
+    }
 }

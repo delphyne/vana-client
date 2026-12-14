@@ -496,7 +496,7 @@ function hud.portrait(id, spec) end
 ---@param spec table 
 function hud.map(id, spec) end
 
---- Creates or replaces an image from a PNG in the mod's folder (path), or from a sprite of the game's own menu art read from the player's game files (game: a sprite library's name, e.g. 'menu    keytops3', with index: the sprite's number in it; in place of path; only in the mod phase, not in a filter, a packet hook or an input filter): x, y, w and h (window pixels; default the image's size), colour (a tint).
+--- Creates or replaces an image from a PNG in the mod's folder (path), or from a sprite of the game's own menu art, drawn from the player's game files as the game draws it (game: a sprite library's name, e.g. 'menu    keytops3', with index: the sprite's number in it; in place of path; only in the mod phase, not in a filter, a packet hook or an input filter): x, y, w and h (window pixels; default the image's size), colour (a tint).
 ---@param id string 
 ---@param spec table 
 function hud.image(id, spec) end
