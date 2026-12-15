@@ -51,6 +51,20 @@ pub fn follow(ctx: &egui::Context, art: &mut Option<Art>, style: usize, src: Sou
         );
         textures.insert(c.texture.clone(), (t, [img.width as f32, img.height as f32]));
     }
+    // The window backgrounds' images again with their texels solid (ours, not retail's: `GROUND`).
+    for c in [0, 9].iter().filter_map(|&k| pieces.get(k)).flatten() {
+        let key = format!("{}{GROUND}", c.texture);
+        let Some(img) = images.get(&c.texture).filter(|_| !textures.contains_key(&key)) else { continue };
+        let mut rgba = img.rgba.clone();
+        rgba.chunks_mut(4).for_each(|p| p[3] = 255);
+        let opts = egui::TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..egui::TextureOptions::LINEAR };
+        let t = ctx.load_texture(
+            format!("retro {style} {key}"),
+            egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &rgba),
+            opts,
+        );
+        textures.insert(key, (t, [img.width as f32, img.height as f32]));
+    }
     *art = Some(Art { style, textures, pieces, hand });
 }
 
@@ -63,10 +77,37 @@ struct Tint {
 
 const PLAIN: Tint = Tint { rgb: [1.0; 3], a: 1.0 };
 
+/// Ours, not retail's: a window's background is drawn solid, so the panels' opacity (Settings' Panel Opacity) alone
+/// says how see-through it is. The game's styles make most backgrounds partly clear (style 1's cell is 49 of 128 at
+/// its top) and the game draws them so; under that, Panel Opacity at 100% still showed the world through a window.
+/// The key suffix of a background image's copy with solid texels (`follow`); `quad`'s `ground` draws a cell from it
+/// with its cell alpha left out.
+const GROUND: &str = " (solid)";
+
 /// One cell drawn over `r` from texel `uv0`, `span` texels across (tiling past its image), as the game blends it:
 /// alpha blended, added (PS2 blend (Cs - 0) As + Cd) or opaque.
 fn quad(v: &mut Vec<Shape>, art: &Art, c: &Cell, r: Rect, span: [f32; 2], t: Tint) {
-    let Some((tex, size)) = art.textures.get(&c.texture) else { return };
+    quad_as(v, art, c, r, span, t, false);
+}
+
+/// Corner `k`'s vertex colour of cell `c` tinted `t`: its colour (0x80 is 1.0, FUN_1011c9c0, clamped as the shader
+/// clamps) and its alpha, none for blending off or a window's background drawn solid (`ground`, ours: `GROUND`), and
+/// no coverage for an added cell (PS2 blend (Cs - 0) As + Cd).
+fn vertex(c: &Cell, k: usize, t: Tint, ground: bool) -> Color32 {
+    let add = c.blend[0] != 0 && c.blend[3] == 1 && c.blend[2] == 2;
+    let opaque = c.blend[0] == 0 || ground;
+    let p = c.colors[k];
+    let ch = |i: usize| (p[i] as f32 / 128.0 * t.rgb[i]).min(1.0);
+    let a = if opaque { t.a } else { (p[3] as f32 / 128.0).min(1.0) * t.a };
+    let (r, g, b) = (ch(0) * a, ch(1) * a, ch(2) * a);
+    let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgba_premultiplied(q(r), q(g), q(b), if add { 0 } else { q(a) })
+}
+
+/// `quad`; `ground`: a window's background, from its solid copy and with no alpha but `t`'s (`GROUND`).
+fn quad_as(v: &mut Vec<Shape>, art: &Art, c: &Cell, r: Rect, span: [f32; 2], t: Tint, ground: bool) {
+    let solid = ground.then(|| art.textures.get(&format!("{}{GROUND}", c.texture))).flatten();
+    let Some((tex, size)) = solid.or_else(|| art.textures.get(&c.texture)) else { return };
     let (mut u0, mut u1) = (c.uv[0] as f32, c.uv[0] as f32 + span[0]);
     let (mut v0, mut v1) = (c.uv[1] as f32, c.uv[1] as f32 + span[1]);
     if c.flip & 1 != 0 {
@@ -75,17 +116,7 @@ fn quad(v: &mut Vec<Shape>, art: &Art, c: &Cell, r: Rect, span: [f32; 2], t: Tin
     if c.flip & 2 != 0 {
         std::mem::swap(&mut v0, &mut v1);
     }
-    let add = c.blend[0] != 0 && c.blend[3] == 1 && c.blend[2] == 2;
-    let opaque = c.blend[0] == 0;
-    // 0x80 is 1.0 (FUN_1011c9c0), clamped as the shader clamps.
-    let colour = |k: usize| {
-        let p = c.colors[k];
-        let ch = |i: usize| (p[i] as f32 / 128.0 * t.rgb[i]).min(1.0);
-        let a = if opaque { t.a } else { (p[3] as f32 / 128.0).min(1.0) * t.a };
-        let (r, g, b) = (ch(0) * a, ch(1) * a, ch(2) * a);
-        let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-        Color32::from_rgba_premultiplied(q(r), q(g), q(b), if add { 0 } else { q(a) })
-    };
+    let colour = |k: usize| vertex(c, k, t, ground);
     let mut m = Mesh::with_texture(tex.id());
     let corners: [(Pos2, [f32; 2]); 4] = [
         (r.left_top(), [u0, v0]),
@@ -102,30 +133,31 @@ fn quad(v: &mut Vec<Shape>, art: &Art, c: &Cell, r: Rect, span: [f32; 2], t: Tin
 }
 
 /// The style frame over `r` at `k` points per game pixel (FUN_1022a290's pieces): the background (the other one when
-/// `alt`) tinted `back`, the edges and corners at `edge` strength.
-fn frame(art: &Art, r: Rect, k: f32, alt: bool, back: Tint, edge: f32) -> Vec<Shape> {
+/// `alt`) tinted `back`, the edges and corners at `edge` strength. `solid`: the background drawn solid (`GROUND`), for
+/// a window; a control keeps the game's.
+fn frame(art: &Art, r: Rect, k: f32, alt: bool, back: Tint, edge: f32, solid: bool) -> Vec<Shape> {
     let mut v = Vec::new();
     let px = |x: f32| x * k;
     let (w, h) = (r.width() / k, r.height() / k);
-    let piece = |v: &mut Vec<Shape>, i: usize, ox: f32, oy: f32, pw: f32, ph: f32, t: Tint| {
+    let piece = |v: &mut Vec<Shape>, i: usize, ox: f32, oy: f32, pw: f32, ph: f32, t: Tint, ground: bool| {
         if let Some(Some(c)) = art.pieces.get(i) {
             let at = Rect::from_min_size(r.min + vec2(px(ox), px(oy)), vec2(px(pw), px(ph)));
-            quad(v, art, c, at, [pw, ph], t);
+            quad_as(v, art, c, at, [pw, ph], t, ground);
         }
     };
-    piece(&mut v, if alt { 9 } else { 0 }, 0.0, 0.0, w, h, back);
+    piece(&mut v, if alt { 9 } else { 0 }, 0.0, 0.0, w, h, back, solid);
     let e = Tint { rgb: [edge; 3], a: back.a.min(1.0) };
     let (cw, ch) = (24.0f32.min(w / 2.0), 24.0f32.min(h / 2.0));
-    piece(&mut v, 2, cw, 0.0, w - 2.0 * cw, 5.0, e);
-    piece(&mut v, 7, cw, h - 5.0, w - 2.0 * cw, 5.0, e);
+    piece(&mut v, 2, cw, 0.0, w - 2.0 * cw, 5.0, e, false);
+    piece(&mut v, 7, cw, h - 5.0, w - 2.0 * cw, 5.0, e, false);
     if h > 2.0 * ch {
-        piece(&mut v, 4, 0.0, ch, 5.0, h - 2.0 * ch, e);
-        piece(&mut v, 5, w - 5.0, ch, 5.0, h - 2.0 * ch, e);
+        piece(&mut v, 4, 0.0, ch, 5.0, h - 2.0 * ch, e, false);
+        piece(&mut v, 5, w - 5.0, ch, 5.0, h - 2.0 * ch, e, false);
     }
-    piece(&mut v, 1, 0.0, 0.0, cw, ch, e);
-    piece(&mut v, 3, w - cw, 0.0, cw, ch, e);
-    piece(&mut v, 6, 0.0, h - ch, cw, ch, e);
-    piece(&mut v, 8, w - cw, h - ch, cw, ch, e);
+    piece(&mut v, 1, 0.0, 0.0, cw, ch, e, false);
+    piece(&mut v, 3, w - cw, 0.0, cw, ch, e, false);
+    piece(&mut v, 6, 0.0, h - ch, cw, ch, e, false);
+    piece(&mut v, 8, w - cw, h - ch, cw, ch, e, false);
     v
 }
 
@@ -144,7 +176,7 @@ pub fn window(m: &Modern, frame_name: &str, r: Rect) -> Option<Shape> {
         "window_inactive" => 0.6,
         _ => 1.0,
     };
-    Some(Shape::Vec(frame(art, r, 1.0, false, back, edge)))
+    Some(Shape::Vec(frame(art, r, 1.0, false, back, edge, true)))
 }
 
 /// A control by the pack's name ("controls/button_normal" ...) as a small style frame: lit ones on the other
@@ -173,7 +205,7 @@ pub fn control(p: &egui::Painter, m: &Modern, name: &str, r: Rect) -> bool {
         "item_slot_drop_valid" | "drag_outline_drop_valid" => (false, tinted(m.theme.color("valid")), 1.2),
         _ => return false,
     };
-    p.add(Shape::Vec(frame(art, r, k, alt, back, edge)));
+    p.add(Shape::Vec(frame(art, r, k, alt, back, edge, false)));
     true
 }
 
@@ -206,4 +238,29 @@ pub fn hand(p: &egui::Painter, m: &Modern, at: Pos2, h: f32, frame_no: usize) ->
     }
     p.add(Shape::Vec(v));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window's background is as see-through as Panel Opacity says and no more: window style 1's background cell
+    /// (49 of 128 at its top) drawn solid at 100%, and at the setting's opacity below it. Other cells keep their own.
+    #[test]
+    fn a_window_background_follows_panel_opacity_alone() {
+        let c = Cell {
+            corners: [[0, 0], [8, 0], [0, 8], [8, 8]],
+            size: [8, 8],
+            uv: [0, 0],
+            flip: 0,
+            colors: [[0x80, 0x80, 0x80, 49]; 4],
+            blend: [1, 0, 1, 0],
+            texture: "t".into(),
+        };
+        let full = Tint { a: 1.0, ..PLAIN };
+        assert_eq!(vertex(&c, 0, full, true).a(), 255);
+        assert_eq!(vertex(&c, 0, Tint { a: 0.85, ..PLAIN }, true).a(), 217);
+        // The game's own alpha where the piece is not a window's background (an edge, a control).
+        assert_eq!(vertex(&c, 0, full, false).a(), 98);
+    }
 }
