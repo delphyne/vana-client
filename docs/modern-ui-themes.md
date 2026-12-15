@@ -79,7 +79,7 @@ Text sizes in points: `ui` (body), `title`, `small`.
 | `rows` | Menu rows: `framed`, `hairline`, `soft`, `gilt`, `bevel`, `neon`, `retail` |
 | `controls` | Buttons, fields, item slots, tabs: `pack`, `neon` or `retail` |
 | `gauges` | HP / MP / TP and the other bars: `pack` or `neon` |
-| `radius` | Corner radius of the drawn styles (0 .. 24) |
+| `radius` | Corner radius of the drawn styles (0 .. 24): every window's and an edge window's free corners; not the `retail` style's |
 | `glow` | Glow strength (0 .. 2) |
 | `border` | Border width (0 .. 4) |
 | `anim` | Open animations and the neon light: 0 off, 1 normal, 2 twice as fast |
