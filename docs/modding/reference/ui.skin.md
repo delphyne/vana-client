@@ -26,7 +26,7 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 | [`ui.skin.sprite(name, path)`](#uiskinsprite) | Replaces a sprite with a PNG from your mod's folder. |
 | [`ui.skin.colour(name, colour)`](#uiskincolour) | Sets a palette colour. |
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
-| [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, or the room inside a window. |
+| [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, the room inside a window, or the rows'. |
 | [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame and metric you can change. |
 | [`ui.skin.reset()`](#uiskinreset) | Gives back everything your mod changed. |
 
@@ -161,6 +161,8 @@ large text can crowd a window.
 | `title` | 18 | 6 to 64 | Window titles and headings. |
 | `small` | 14.5 | 6 to 64 | Small print: buttons, notes, tooltips. |
 | `pad` | 1 | 0 to 3 | The room between a window's frame and its contents, as a share of the standard room. |
+| `rows` | 1 | 0.6 to 2 | List rows', buttons' and tabs' heights, as a share of the ones their windows were drawn for. |
+| `target` | 0 | 0 to 64 | The least height of anything pressed, in points; 0 is none. A thin row (a bar, a rule) is at most doubled. |
 
 The standard value is Bronze's; a theme may set its own. These are sizes inside the interface: the player's Interface
 Size setting still scales everything. The sizes stay when the player picks another theme.
@@ -188,6 +190,10 @@ ui.skin.metric("ui", 14)
 ui.skin.metric("title", 15.5)
 ui.skin.metric("small", 12.5)
 ui.skin.metric("pad", 0.6)
+
+-- Rows and buttons a finger hits surely.
+ui.skin.metric("rows", 1.5)
+ui.skin.metric("target", 44)
 ```
 
 ## `ui.skin.list`

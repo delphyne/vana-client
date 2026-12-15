@@ -821,6 +821,8 @@ pub struct Opts {
     pub edit: bool,
     /// The windows' background opacity.
     pub opacity: f32,
+    /// A finger pointing, with a touch layout's sizes (rows 1.5, target 44).
+    pub touch: bool,
     /// A panel of the kit's controls.
     pub kit: bool,
     /// The UI Modes editor.
@@ -870,6 +872,10 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
         m.set_theme(&ctx, name);
     }
     m.set_opacity(opts.opacity);
+    if opts.touch {
+        m.theme.set_metrics(&std::collections::HashMap::from([("rows".into(), 1.5), ("target".into(), 44.0)]));
+        m.theme.set_finger(true);
+    }
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);
     }

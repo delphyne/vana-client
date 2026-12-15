@@ -76,10 +76,10 @@ pub(super) fn column(ui: &mut Ui, m: &super::Modern, gu: &GameUi, v: &MenuWin, f
         // A column taller than the room left above the screen's bottom (the panel's bottom margin and frame below it)
         // scrolls, its rows narrowed by the bar so the column keeps its width; the cursor's row is brought into view
         // when it moves and when the window opens (not drawn the pass before).
-        let room = (ui.ctx().content_rect().max.y - ui.cursor().top() - 40.0).max(ROW * 4.0);
+        let room = (ui.ctx().content_rect().max.y - ui.cursor().top() - 40.0).max(m.theme.row(ROW) * 4.0);
         let sc = &ui.spacing().scroll;
         let bar = sc.bar_width + sc.bar_inner_margin + sc.bar_outer_margin;
-        let row_w = if rows.len() as f32 * (ROW + 2.0) > room { COL_W - bar } else { COL_W };
+        let row_w = if rows.len() as f32 * (m.theme.row(ROW) + 2.0) > room { COL_W - bar } else { COL_W };
         let seen = egui::Id::unique(("menu column sel", v.name));
         let pass = ui.ctx().cumulative_pass_nr();
         let last = ui.ctx().data(|d| d.get_temp::<(u16, u64)>(seen));
@@ -89,8 +89,10 @@ pub(super) fn column(ui: &mut Ui, m: &super::Modern, gu: &GameUi, v: &MenuWin, f
             ui,
             |ui| {
                 for (id, name) in rows {
-                    let (r, resp) =
-                        ui.allocate_exact_size(vec2(row_w, ROW), if focused { Sense::click() } else { Sense::hover() });
+                    let (r, resp) = ui.allocate_exact_size(
+                        vec2(row_w, m.theme.row(ROW)),
+                        if focused { Sense::click() } else { Sense::hover() },
+                    );
                     let off = v.off.contains(&id);
                     let face = match () {
                         _ if id == v.sel && focused => "controls/list_row_selected",
@@ -174,7 +176,7 @@ fn area_column(ui: &mut Ui, m: &super::Modern, gu: &GameUi, a: &arealist::AreaLi
         let seen = egui::Id::unique("area cursor seen");
         let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(a.cursor);
         ui.ctx().data_mut(|d| d.insert_temp(seen, a.cursor));
-        let tall = 12.0 * (ROW + 2.0);
+        let tall = 12.0 * (m.theme.row(ROW) + 2.0);
         egui::ScrollArea::vertical()
             .id_salt("area rows")
             .max_height(tall)
@@ -183,7 +185,7 @@ fn area_column(ui: &mut Ui, m: &super::Modern, gu: &GameUi, a: &arealist::AreaLi
             .show(ui, |ui| {
                 for (k, r) in a.rows.iter().enumerate() {
                     let (rr, resp) = ui.allocate_exact_size(
-                        vec2(AREA_W - 14.0, ROW),
+                        vec2(AREA_W - 14.0, m.theme.row(ROW)),
                         if focused { Sense::click() } else { Sense::hover() },
                     );
                     let face = match () {
@@ -450,16 +452,16 @@ fn people(p: &mut Panels, v: People, found: &mut Option<super::lists::Found>) ->
                 let seen = egui::Id::unique(("people cursor seen", v.id));
                 let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(v.cursor);
                 ui.ctx().data_mut(|d| d.insert_temp(seen, v.cursor));
-                let tall = RES_ROWS * (RES_ROW + 2.0);
+                let tall = RES_ROWS * (m.theme.row(RES_ROW) + 2.0);
                 egui::ScrollArea::vertical()
                     .id_salt(("people rows", v.id))
                     .max_height(tall)
-                    .min_scrolled_height(tall.min((v.rows.len() + first) as f32 * (RES_ROW + 2.0)))
+                    .min_scrolled_height(tall.min((v.rows.len() + first) as f32 * (m.theme.row(RES_ROW) + 2.0)))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         for k in 0..v.rows.len() + first {
                             let (r, resp) = ui.allocate_exact_size(
-                                vec2(RES_W - 14.0, RES_ROW),
+                                vec2(RES_W - 14.0, m.theme.row(RES_ROW)),
                                 if v.focused { Sense::click() } else { Sense::hover() },
                             );
                             let face = match () {
@@ -545,9 +547,9 @@ fn people(p: &mut Panels, v: People, found: &mut Option<super::lists::Found>) ->
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
                     ui.set_width(COL_W);
-                    ui.add_space(RES_ROW * (v.cursor as f32).min(RES_ROWS - v.opts.len() as f32).max(0.0));
+                    ui.add_space(m.theme.row(RES_ROW) * (v.cursor as f32).min(RES_ROWS - v.opts.len() as f32).max(0.0));
                     for (c, name, on) in &v.opts {
-                        let (r, resp) = ui.allocate_exact_size(vec2(COL_W, ROW), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(COL_W, m.theme.row(ROW)), Sense::click());
                         let face = match () {
                             _ if v.opt_sel == Some(*c) => "controls/list_row_selected",
                             _ if !on => "controls/list_row_disabled",
@@ -1020,7 +1022,7 @@ fn help_page(p: &mut Panels, v: &helpdesk::PageView) -> Option<i32> {
                                 let font = FontId::proportional(m.theme.small);
                                 let tc = if *on { m.theme.color("text") } else { m.theme.color("muted") };
                                 let galley = ui.fonts_mut(|f| f.layout(text.clone(), font.clone(), tc, W - 40.0));
-                                let h = galley.size().y.max(ROW - 10.0) + 10.0;
+                                let h = galley.size().y.max(m.theme.row(ROW) - 10.0) + 10.0;
                                 let (r, resp) = ui.allocate_exact_size(
                                     vec2(W, h),
                                     if v.focused { Sense::click() } else { Sense::hover() },
@@ -1473,11 +1475,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                         let follow = m.moved("linkshell rows", cursor);
                         egui::ScrollArea::vertical()
                             .id_salt("ls rows")
-                            .max_height(10.0 * (ROW + 2.0))
-                            .min_scrolled_height(10.0 * (ROW + 2.0))
+                            .max_height(10.0 * (m.theme.row(ROW) + 2.0))
+                            .min_scrolled_height(10.0 * (m.theme.row(ROW) + 2.0))
                             .show(ui, |ui| {
                                 for (k, (r, name, t)) in rows.iter().enumerate() {
-                                    let (rr, resp) = ui.allocate_exact_size(vec2(LS_W, ROW), Sense::click());
+                                    let (rr, resp) =
+                                        ui.allocate_exact_size(vec2(LS_W, m.theme.row(ROW)), Sense::click());
                                     if k == cursor && follow {
                                         ui.scroll_to_rect(rr, None);
                                     }

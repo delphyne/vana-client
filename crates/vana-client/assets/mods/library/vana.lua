@@ -633,7 +633,7 @@ function ui.skin.colour(name, colour) end
 ---@param frame {path: string?, top: table?, bottom: table?}|false 
 function ui.skin.frame(name, frame) end
 
---- Sets one of the modern UI's sizes while the mod is loaded, over the theme's [sizes]: ui, title and small (the point sizes of body text, titles and small print) and pad (the room inside a window's frame, 1 the standard). ui.skin.list().metrics gives each one's standard value and range. false gives the theme's back. Needs ui.native.
+--- Sets one of the modern UI's sizes while the mod is loaded, over the theme's [sizes]: ui, title and small (the point sizes of body text, titles and small print) pad (the room inside a window's frame, 1 the standard), rows (rows', buttons' and tabs' heights as a share of their own) and target (the least height of anything pressed, in points). ui.skin.list().metrics gives each one's standard value and range. false gives the theme's back. Needs ui.native.
 ---@param name string 'text', 'title', 'small' or 'pad'
 ---@param value number|false 
 function ui.skin.metric(name, value) end

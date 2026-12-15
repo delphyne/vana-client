@@ -164,6 +164,10 @@ pub struct Modern {
     log_found: std::cell::RefCell<Option<((usize, usize, u64, String, u8, bool), std::rc::Rc<Vec<usize>>)>>,
     /// Status tooltips' name and description by (status id, small set), read once (hud.rs).
     pub status_tips: std::cell::RefCell<HashMap<(u16, bool), std::rc::Rc<(String, String)>>>,
+    /// The touch sizes' picked status icon (hud.rs `status_card`): its place among our effects.
+    status_pick: std::cell::Cell<Option<usize>>,
+    /// The picked status's Cancel was tapped: its id, for hud.rs `draw` to cancel.
+    status_cancel: std::cell::Cell<Option<u16>>,
     /// Macro lines and the spell or ability each names (textcmd::line_action), for greying the macro keys.
     macro_acts: std::cell::RefCell<HashMap<String, Option<(super::magic::Kind, u16)>>>,
     /// The grid text ("(E-8)") and when it was made: rebuilt every half second, as retail's every 30 ticks.
@@ -193,6 +197,8 @@ pub struct Modern {
     captions: std::cell::RefCell<HashMap<(String, usize), Option<String>>>,
     /// The full log's wheel, in rows not yet scrolled.
     wheel: std::cell::Cell<f32>,
+    /// A finger dragged the chat window's lines down (the touch sizes): the full log opens, which scrolls.
+    open_log: std::cell::Cell<bool>,
     /// Where charlnk opens (beside the full log at the clicked line).
     charlnk_at: std::cell::Cell<Option<Pos2>>,
     /// The Status page's currencies: only those held.
@@ -283,6 +289,8 @@ impl Modern {
             images_pruned: Default::default(),
             log_found: Default::default(),
             status_tips: Default::default(),
+            status_pick: Default::default(),
+            status_cancel: Default::default(),
             macro_acts: Default::default(),
             grid: Default::default(),
             marquee: Default::default(),
@@ -301,6 +309,7 @@ impl Modern {
             captions: Default::default(),
             held_only: Default::default(),
             wheel: Default::default(),
+            open_log: Default::default(),
             charlnk_at: Default::default(),
             journal_seen: Default::default(),
             journal_rows: Default::default(),
@@ -505,6 +514,12 @@ impl Modern {
         self.now.set(ctx.input(|i| i.time));
         self.new_frame();
         let zoom = self.theme.zoom(window[1] as f32, cfg.modern_scale);
+        // A finger or a mouse, by what pressed last (egui tells a touch from a pointer's button).
+        match ctx.input(|i| (i.any_touches(), i.pointer.any_pressed())) {
+            (true, _) => self.theme.set_finger(true),
+            (false, true) => self.theme.set_finger(false),
+            _ => {}
+        }
         if (zoom - self.zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
             self.zoom = zoom;
@@ -1166,11 +1181,11 @@ fn log_list(
         ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
         egui::ScrollArea::vertical()
             .id_salt((id, "rows"))
-            .max_height(8.0 * (ROW + 2.0))
+            .max_height(8.0 * (m.theme.row(ROW) + 2.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (k, (text, base)) in rows.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(vec2(W - 58.0, ROW), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(vec2(W - 58.0, m.theme.row(ROW)), Sense::click());
                     let face = match () {
                         _ if k == cursor => "controls/list_row_selected",
                         _ if resp.hovered() => "controls/list_row_hover",
@@ -2484,7 +2499,7 @@ mod panel_tests {
                     ui.label("heading");
                     if !folded {
                         let h = 26.0;
-                        let max = kit::list_height(ui, h, 5);
+                        let max = kit::list_height(ui, &m, h, 5);
                         kit::list(
                             ui,
                             &m,

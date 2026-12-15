@@ -184,9 +184,18 @@ pub struct Look {
 
 /// The sizes a theme's `[sizes]` names, and a mod may set over it (ui.skin.metric): name, the standard value, and
 /// the least and most. `ui`, `title` and `small` are the point sizes of body text, titles and small print; `pad` is
-/// the room between a window's frame and its contents, as a share of the standard room (ours, not retail's).
-pub const SIZES: [(&str, f32, f32, f32); 4] =
-    [("ui", 16.0, 6.0, 64.0), ("title", 18.0, 6.0, 64.0), ("small", 14.5, 6.0, 64.0), ("pad", 1.0, 0.0, 3.0)];
+/// the room between a window's frame and its contents, as a share of the standard room; `rows` every list row's,
+/// button's and tab's height as a share of the one its window was drawn for, and `target` the least height of
+/// anything pressed, in the interface's points (0: none). A touch screen's layout gives rows of 1.5 and a target of
+/// 44, the least a finger hits surely. Ours, not retail's.
+pub const SIZES: [(&str, f32, f32, f32); 6] = [
+    ("ui", 16.0, 6.0, 64.0),
+    ("title", 18.0, 6.0, 64.0),
+    ("small", 14.5, 6.0, 64.0),
+    ("pad", 1.0, 0.0, 3.0),
+    ("rows", 1.0, 0.6, 2.0),
+    ("target", 0.0, 0.0, 64.0),
+];
 
 /// The standard room between a window's frame and its contents, and a window's with a grip under them.
 const MARGIN: egui::Margin = egui::Margin { left: 22, right: 22, top: 16, bottom: 18 };
@@ -203,8 +212,14 @@ pub struct Theme {
     pub small: f32,
     /// The room inside a window's frame, as a share of the standard room.
     pub pad: f32,
+    /// Rows' and controls' heights as a share of their windows' (`Theme::row`), and the least height of anything
+    /// pressed (`Theme::control`).
+    pub rows: f32,
+    pub target: f32,
+    /// Whether a finger is what points now (`Theme::touch`).
+    finger: std::cell::Cell<bool>,
     /// The theme's own sizes (`SIZES` order), under the mods' (ui.skin.metric).
-    own: [f32; 4],
+    own: [f32; 6],
     /// The sizes mods set, by name.
     metrics: HashMap<String, f32>,
     pub look: Look,
@@ -382,6 +397,9 @@ impl Theme {
             title: size("title", 18.0),
             small: size("small", 14.5),
             pad: size("pad", 1.0),
+            rows: size("rows", 1.0),
+            target: size("target", 0.0),
+            finger: Default::default(),
             own: SIZES.map(|(k, d, ..)| size(k, d)),
             metrics: HashMap::new(),
             look,
@@ -401,6 +419,7 @@ impl Theme {
     pub fn carry_skin(&mut self, from: &Theme) {
         *self.skin.borrow_mut() = from.skin.borrow().clone();
         self.set_metrics(&from.metrics);
+        self.finger.set(from.finger.get());
     }
 
     /// The sizes mods set (ui.skin.metric) over the theme's: every size not named is the theme's again, and one out
@@ -413,9 +432,35 @@ impl Theme {
                 "ui" => self.ui = v,
                 "title" => self.title = v,
                 "small" => self.small = v,
-                _ => self.pad = v,
+                "pad" => self.pad = v,
+                "rows" => self.rows = v,
+                _ => self.target = v,
             }
         }
+    }
+
+    /// Whether a finger is what points now, as the client last saw (modern/mod.rs `ui`): a touch, and not a mouse
+    /// button since. Not a setting and not a theme's: it is what the pointer is.
+    pub fn set_finger(&self, on: bool) {
+        self.finger.set(on);
+    }
+
+    /// Whether a finger points: its drag scrolls a list as a wheel does, and its tap on a status icon shows what the
+    /// icon is. The sizes are a separate matter, the theme's and the mods' (`rows`, `target`).
+    pub fn touch(&self) -> bool {
+        self.finger.get()
+    }
+
+    /// A row's, button's or tab's height from the `h` its window was drawn for: `h` itself with `rows` 1 and no
+    /// `target`. A thin row (a bar, a rule) is at most doubled by the target.
+    pub fn row(&self, h: f32) -> f32 {
+        (h * self.rows).max(self.target.min(h * 2.0))
+    }
+
+    /// A small control's height (a chip, a tab, a stepper's arrow) from its `h`: the `target` at least, and no
+    /// taller, so a strip of them does not grow as the rows do. `h` itself with no target.
+    pub fn control(&self, h: f32) -> f32 {
+        h.max(self.target)
     }
 
     /// The room between a window's frame and its contents (`pad` of the standard room).
@@ -1065,6 +1110,24 @@ mod tests {
         assert_eq!((b2.ui, b2.pad), (14.0, 0.5));
         t.set_metrics(&HashMap::new());
         assert_eq!((t.ui, t.small, t.pad), (16.0, 13.0, 2.0));
+    }
+
+    /// With no `rows` or `target` every height is its window's own; a touch layout's rows are a finger tall, and a
+    /// thin row (a bar, a rule) is not blown up to one.
+    #[test]
+    fn rows_and_target_size_rows() {
+        let mut t = Theme::load();
+        for h in [20.0, 26.0, 28.0, 34.0, 60.0] {
+            assert_eq!((t.row(h), t.control(h)), (h, h));
+        }
+        t.set_metrics(&HashMap::from([("rows".into(), 1.5), ("target".into(), 44.0)]));
+        assert_eq!((t.row(28.0), t.row(34.0), t.row(60.0), t.row(8.0)), (44.0, 51.0, 90.0, 16.0));
+        assert_eq!((t.control(20.0), t.control(52.0)), (44.0, 52.0));
+        t.set_metrics(&HashMap::new());
+        assert_eq!(t.row(28.0), 28.0);
+        assert!(!t.touch());
+        t.set_finger(true);
+        assert!(t.touch());
     }
 
     /// The game UI's copy of a sprite is its 2x atlas cell.

@@ -507,7 +507,7 @@ fn toolbar(
             ];
             for (k, label, lit) in buttons {
                 let wdt = super::tabs::width(ui, label, &font, 90.0) + 12.0;
-                let (r, resp) = ui.allocate_exact_size(vec2(wdt, 30.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(vec2(wdt, m.theme.row(30.0)), Sense::click());
                 let st = kit::Btn { lit, cursor: false, off: false };
                 kit::paint_button(ui.painter(), m, r, label, &font, st, resp.hovered());
                 if resp.clicked() {
