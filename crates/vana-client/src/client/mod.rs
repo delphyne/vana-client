@@ -6227,6 +6227,27 @@ impl Default for NationShow {
     }
 }
 
+/// An 0x00E's look is the one this entity's last 0x00E had, and the running event has dressed the actor since (op
+/// 0xb6): the update leaves the event's look alone. Every look the packet carries is remembered for the next one.
+///
+/// *(Ours, on purpose not retail's.)* FUN_1009b0d0 (the 0x00E look, build 30261204_0) compares each part with the
+/// entity's fields (+0xef, +0xfc..+0x10c), the same ones op 0xb6 writes (FUN_100b1240), and only an actor reserved
+/// by op 0xac 2 (+0x138 bit 31) is spared: retail would put the server's look back. Ours asks for an event's missing
+/// actors all at once and again every 120 ticks (`event::actors_ready`), so the answer to a second ask can come
+/// after the event has started and dressed the actor, with the look the first answer had. That undid the costume
+/// in the middle of the scene, and the scene's motions, made for the costume's skeleton, then stretched the
+/// server's placeholder model (zone 258 event 0x161: three actors, MODLOG "Event looks: a repeated 0x00E look").
+/// A look that differs from the last one still replaces the event's, as retail's does.
+fn server_look_repeats(w: &mut World, e: &net::EntityUpdate) -> bool {
+    if e.look.is_none() && e.npc.is_none() {
+        return false;
+    }
+    let look = format!("{:?} {:?}", e.look, e.npc);
+    let same = w.server_looks.get(&e.id) == Some(&look);
+    w.server_looks.insert(e.id, look);
+    same && w.event_dressed.contains(&e.id)
+}
+
 /// `s` (an actor's drawn source) as the look before the mods' (render.look): a player look is its look_base.
 fn base_source(w: &World, id: u32, s: Source) -> Source {
     match s {
@@ -7854,6 +7875,10 @@ struct World {
     event_voices: bool,
     /// Looks set by event op 0xb6 (and the riding animals, ride.rs), for the model loader.
     event_looks: Vec<(u32, Source)>,
+    /// The look each entity's last 0x00E carried, and the actors the running event has given a look (op 0xb6):
+    /// see `server_look_repeats`.
+    server_looks: HashMap<u32, String>,
+    event_dressed: HashSet<u32>,
     /// The actors whose model FUN_10095900 freed for an unload mark, and the look each is made from again
     /// (event::unload_models).
     unloaded: HashMap<u32, Option<Source>>,
@@ -8901,6 +8926,7 @@ impl World {
         {
             self.entity_index.remove(&e.index);
         }
+        self.server_looks.remove(&id);
     }
 
     /// We stand in the zone and scene that are loaded (a Mog House keeps the zone number but loads another scene, so
@@ -11085,6 +11111,8 @@ impl App {
                             carriers: Default::default(),
                             event_voices: false,
                             event_looks: Vec::new(),
+                            server_looks: HashMap::new(),
+                            event_dressed: HashSet::new(),
                             unloaded: HashMap::new(),
                             unload_marks: HashSet::new(),
                             fx_models: HashMap::new(),
@@ -12412,6 +12440,8 @@ impl App {
                     zone_walk(world);
                     world.entities.clear();
                     world.entity_index.clear();
+                    world.server_looks.clear();
+                    world.event_dressed.clear();
                     world.new_challenge = false;
                     // FUN_10093b10: the 0x077 list goes with the zone.
                     world.vis_list.clear();
@@ -12532,11 +12562,12 @@ impl App {
                     }
                     let hold = world.entities.get(&e.id).is_some_and(|x| x.keep_event_pos);
                     let e = if reserved { e.reserved(hold) } else { e };
-                    if let Some(tbl) = e.look {
+                    let repeats = server_look_repeats(world, &e);
+                    if let Some(tbl) = e.look.filter(|_| !repeats) {
                         let tbl = if e.id != world.my_id && world.game.get(0xa5) != 0 { hide_armour(tbl) } else { tbl };
                         looks.push((e.id, look_source(tbl)));
                     }
-                    if let Some(npc) = e.npc {
+                    if let Some(npc) = e.npc.filter(|_| !repeats) {
                         looks.push((e.id, Source::Npc(npc)));
                     }
                     if let Some(c) = e.costume.filter(|_| e.id != world.my_id) {
