@@ -26,6 +26,7 @@ mod vm;
 pub(super) mod window;
 
 pub(in crate::client) use input::combo_label;
+pub(in crate::client) use skin::GAME_KEY;
 pub(in crate::client) use state::Placed;
 
 use super::World;
@@ -3547,6 +3548,21 @@ mod tests {
             assert!(run(&a, bad).is_err(), "{bad}");
         }
         assert!(run(&c, r#"ui.native.place("party", {})"#).unwrap_err().to_string().contains("ui.native"));
+        // A sprite table: path or game and index, a tint and a slice in their ranges.
+        for (bad, says) in [
+            (r#"{path = "a.png", game = "menu    windowps", index = 1}"#, "path or game, not both"),
+            (r#"{path = "a.png", index = 1}"#, "index needs game"),
+            (r#"{game = "menu    windowps"}"#, "game needs index"),
+            (r#"{game = "menu    windowps", index = -1}"#, "game needs index"),
+            (r#"{game = "menu    windowps", index = 1, tint = {1, 9, 1}}"#, "tint is"),
+            (r#"{}"#, "path (a PNG) or game and index"),
+        ] {
+            let e = run(&a, &format!(r#"ui.skin.sprite("gauges/hp_full", {bad})"#)).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        // No game UI here (before a character is in): a game sprite is refused, and nothing changes.
+        assert!(run(&a, r#"ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 38})"#).is_err());
+        assert!(host.info.borrow().skin.sprites.is_empty());
         run(
             &a,
             r#"ui.native.hide("focus"); ui.skin.colour("gold", {255, 0, 0}); ui.skin.sprite("gauges/hp_full", false)"#,
