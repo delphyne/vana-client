@@ -33,20 +33,39 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 
 ```lua
 ui.skin.sprite(name, path)
+ui.skin.sprite(name, {path = ..., slice = ...})
+ui.skin.sprite(name, {game = ..., index = ..., tint = ..., slice = ...})
 ```
 
-Replaces one of the modern UI's sprites with a PNG from your mod's folder. The sprite keeps its size on screen and its
+Replaces one of the modern UI's sprites with a PNG from your mod's folder, or with a sprite of the game's own
+interface art read from the player's game files. The sprite keeps its size on screen and its
 nine-slice insets (the borders of a sprite that stretches, such as a bar or a row), so the PNG only has to be drawn at
 the sprite's proportions: `ui.skin.list().sprites[name]` gives its size in logical pixels, and the pack's art is
 twice that. A bar is drawn as two sprites, `gauges/<kind>_empty` and `gauges/<kind>_full` (the full one cut at the
 bar's value).
+
+A table gives the picture and how it stretches:
+
+- `path`: a PNG in your mod's folder, as the string form.
+- `game` and `index`: sprite `index` of the game's sprite library `game` (such as `"menu    windowps"`), as
+  [`hud.image`](hud.md) takes them, read from the player's game files as one picture. Its cells are drawn where the
+  game puts them, so a sprite of several pieces, or of a piece turned on its side, comes out whole. Game art is drawn
+  unfiltered, its pixels kept square. Like `hud.image`'s `game`, it can only be set
+  [in the mod phase](hud.md) with a character in the world (while the mod loads, in an event, command or bind
+  handler, or a coroutine); in the lobby, or in a filter or packet hook, it raises. A skin that loads in the lobby
+  sets it on the `login` event. A sprite of the window style's library is the style in use when you call it.
+- `tint`: `{red, green, blue}`, each 0 to 4, multiplying the game sprite's colours (1 leaves a channel as it is).
+  The game draws one piece of art in several colours this way.
+- `slice`: `{left, top, right, bottom}` in the sprite's logical pixels, its own nine-slice insets in place of the
+  pack's: the parts at the ends that keep their size while the middle stretches. The game's pieces are not cut as
+  the pack's, so a game sprite that stretches usually needs one.
 
 **Parameters**
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | yes | The sprite's name, such as `"gauges/hp_full"`, `"jobs/war"` or `"controls/list_row_selected"`. |
-| `path` | `string` or `false` | yes | A PNG in your mod's folder; `false` gives the sprite back. |
+| `path` | `string`, `table` or `false` | yes | A PNG in your mod's folder, a table (above), or `false` to give the sprite back. |
 
 **Returns** nothing.
 
@@ -55,6 +74,11 @@ bar's value).
 **Errors**
 - An unknown name: `no sprite "..." (ui.skin.list() names them)`.
 - A file outside your mod's folder, missing, or not a PNG: the file's error.
+- A table with both `path` and `game`, `index` without `game`, `game` without an `index` of 0 or more, or neither:
+  what it is missing.
+- A `tint` not three numbers from 0 to 4, a `slice` not four numbers of 0 or more.
+- A game sprite outside the mod phase: `the game's UI data is not available here (only in the mod phase)`; one the
+  library does not have: `no game sprite N in "..."`.
 
 **Example**
 
@@ -63,6 +87,14 @@ bar's value).
 for _, job in ipairs({"war", "mnk", "whm", "blm", "rdm", "thf"}) do
   ui.skin.sprite("jobs/" .. job, "jobs/" .. job .. ".png")
 end
+
+-- The game's own HP bar: its trough (72 pixels with caps of 4 that do not stretch; the bar is 192 logical pixels
+-- long) and its fill, red as the game draws it.
+events.on("login", function()
+  local cap = 4 * 192 / 72
+  ui.skin.sprite("gauges/hp_empty", {game = "menu    windowps", index = 38, slice = {cap, 0, cap, 0}})
+  ui.skin.sprite("gauges/hp_full", {game = "menu    windowps", index = 97})
+end)
 ```
 
 ## `ui.skin.colour`

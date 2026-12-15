@@ -516,8 +516,11 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.skin",
         name: "sprite",
-        doc: "Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder while the mod is loaded, the newest mod's winning. It keeps the sprite's size and nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). false gives it back. Needs ui.native.",
-        params: &[("name", "string", "e.g. 'gauges/hp_full'"), ("path", "string|false", "a PNG in the mod's folder")],
+        doc: "Replaces one of the modern UI's sprites (gauges, icons, job icons, controls ...; ui.skin.list names them) with a PNG from the mod's folder, or a table: {path, slice} or {game, index, tint, slice}, a sprite of the game's interface art from the player's files (in the mod phase, with a character in the world), tint {r, g, b} 0 to 4 multiplying it, slice {left, top, right, bottom} its own nine-slice insets in logical pixels. While the mod is loaded, the newest mod's winning. It keeps the sprite's size and (without slice) its nine-slice insets: draw the PNG at the pack's proportions, any resolution (twice the logical size is the pack's). false gives it back. Needs ui.native.",
+        params: &[
+            ("name", "string", "e.g. 'gauges/hp_full'"),
+            ("path", "string|table|false", "a PNG in the mod's folder, or {path | game, index, tint, slice}"),
+        ],
         ret: "",
     },
     Func {

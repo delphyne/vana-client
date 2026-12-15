@@ -137,6 +137,71 @@ pub struct BakedSprite {
     pub cells: Vec<BakedCell>,
 }
 
+impl BakedSprite {
+    /// The whole sprite as one straight-RGBA image, a pixel per sprite pixel, for a mod's skin sprite (ours, not
+    /// retail's: the game never flattens a sprite, it draws each cell into what is under it). Each cell, in order,
+    /// covers the parallelogram its first three corners span, sampled nearest from its baked texels at the uv there,
+    /// and is blended onto the cells before it: an over cell by plain alpha; a subtractive cell as `darken_rgba`'s
+    /// black overlay (as `hudmods::game_sprite` draws it); an additive cell by adding its colour times its alpha,
+    /// its brightest channel standing as its cover where there is nothing under it (a flat image has nothing of the
+    /// screen to add to). For the gauge sprites read (windowps 38 and 97: upright cells over and blend-off) this
+    /// is the cells' texels exactly.
+    pub fn flatten(&self) -> (u32, u32, Vec<u8>) {
+        let (w, h) = (self.size[0].ceil().max(1.0) as usize, self.size[1].ceil().max(1.0) as usize);
+        // Premultiplied, 0..1.
+        let mut px = vec![[0.0f32; 4]; w * h];
+        for c in &self.cells {
+            let dark = (c.blend == CellBlend::Subtract).then(|| c.darken_rgba());
+            let texels = dark.as_deref().unwrap_or(&c.rgba);
+            let [o, a, b] = [c.corners[0], c.corners[1], c.corners[2]];
+            let (ex, ey) = ([a[0] - o[0], a[1] - o[1]], [b[0] - o[0], b[1] - o[1]]);
+            let det = ex[0] * ey[1] - ex[1] * ey[0];
+            if det.abs() < 1e-6 {
+                continue;
+            }
+            let (cw, ch) = (c.size[0] as usize, c.size[1] as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    // Where this pixel's centre falls along the cell's two edges (0..1 inside).
+                    let (dx, dy) = (x as f32 + 0.5 - o[0], y as f32 + 0.5 - o[1]);
+                    let s = (dx * ey[1] - dy * ey[0]) / det;
+                    let t = (ex[0] * dy - ex[1] * dx) / det;
+                    if !(0.0..1.0).contains(&s) || !(0.0..1.0).contains(&t) {
+                        continue;
+                    }
+                    let uv = |i: usize| c.uv[0][i] + s * (c.uv[1][i] - c.uv[0][i]) + t * (c.uv[2][i] - c.uv[0][i]);
+                    let tx = ((uv(0) * cw as f32) as usize).min(cw - 1);
+                    let ty = ((uv(1) * ch as f32) as usize).min(ch - 1);
+                    let at = (ty * cw + tx) * 4;
+                    let sa = texels[at + 3] as f32 / 255.0;
+                    let rgb = if dark.is_some() { [0.0; 3] } else { [0, 1, 2].map(|i| texels[at + i] as f32 / 255.0) };
+                    let d = &mut px[y * w + x];
+                    if c.blend == CellBlend::Add {
+                        for i in 0..3 {
+                            d[i] = (d[i] + rgb[i] * sa).min(1.0);
+                        }
+                        d[3] = d[3].max(d[0]).max(d[1]).max(d[2]);
+                    } else {
+                        for i in 0..3 {
+                            d[i] = rgb[i] * sa + d[i] * (1.0 - sa);
+                        }
+                        d[3] = sa + d[3] * (1.0 - sa);
+                    }
+                }
+            }
+        }
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let rgba = px
+            .iter()
+            .flat_map(|p| {
+                let un = |v: f32| if p[3] > 0.0 { v / p[3] } else { 0.0 };
+                [q(un(p[0])), q(un(p[1])), q(un(p[2])), q(p[3])]
+            })
+            .collect();
+        (w as u32, h as u32, rgba)
+    }
+}
+
 /// A cell's blend as its (enable, A, B, D) picks it (render::ui::Blend; FUN_10120880 in 30261204_0 sets the D3D blend
 /// states from them, and blending off when the enable byte is 0 or for (0, 2, 0)).
 #[derive(Clone, Copy, PartialEq)]
@@ -670,6 +735,33 @@ mod tests {
     }
 
     /// Texels past the image wrap (ADDRESSU WRAP); turned corners are placed from the cells' top-left.
+    /// A flattened sprite: each cell where its corners put it (a turned one too), blended onto the ones before.
+    #[test]
+    fn flatten_places_and_blends_cells() {
+        const ALPHA: [u8; 4] = [1, 0, 1, 0];
+        let flat = |cells: Vec<Cell>, texels: &[u8]| {
+            let img = UiImage { width: (texels.len() / 4) as u32, height: 1, rgba: texels.to_vec() };
+            Sprite { cells }.bake(&HashMap::from([("t".to_string(), img)])).unwrap().flatten()
+        };
+        let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+        let rg: Vec<u8> = [red, green].concat();
+        // Upright: the texels as they are.
+        assert_eq!(flat(vec![cell(ALPHA, WHITE, 0)], &rg), (2, 1, rg.clone()));
+        // Turned a quarter: its top edge runs up the left side, so its first texel is at the bottom.
+        let mut turned = cell(ALPHA, WHITE, 0);
+        turned.corners = [[0, 2], [0, 0], [1, 2], [1, 0]];
+        assert_eq!(flat(vec![turned], &rg), (1, 2, [green, red].concat()));
+        // A subtractive white cell over an opaque one: its black overlay of full luminance.
+        let sub = cell([1, 2, 0, 1], WHITE, 0);
+        let white = [255u8; 8];
+        assert_eq!(flat(vec![cell(ALPHA, WHITE, 0), sub], &white), (2, 1, [0, 0, 0, 255, 0, 0, 0, 255].to_vec()));
+        // An additive cell on nothing: its light, as bright as its brightest channel.
+        let half_red = [200u8, 0, 0, 128, 200, 0, 0, 128];
+        let (_, _, px) = flat(vec![cell([1, 0, 2, 1], WHITE, 0)], &half_red);
+        assert_eq!((px[0], px[1], px[2]), (255, 0, 0));
+        assert!((95..=105).contains(&px[3]), "{px:?}");
+    }
+
     #[test]
     fn bake_wraps_and_places_turned_cells() {
         let mut c = cell([1, 0, 1, 0], WHITE, 0);
@@ -769,6 +861,29 @@ mod tests {
         // top row, not the tip (the hairline beside it at 8x when it wrapped).
         let top = &c.rgba[..c.size[0] as usize * 4];
         assert!(top.as_chunks::<4>().0.iter().all(|p| p[3] == 0), "{top:?}");
+    }
+
+    /// The game's gauge art as a skin takes it (`ui.skin.sprite {game}`): windowps 38, the trough, is a 72 x 8 image of
+    /// two blend-off caps 4 wide round a translucent middle; 97, the fill, one tinted 64 x 6 cell. Needs the installed
+    /// game; skipped without it.
+    #[test]
+    fn gauge_sprites_flatten() {
+        let Ok(index) = crate::dat::DatIndex::open(&crate::config::Config::load().ffxi_dir()) else { return };
+        let Ok(file) = index.read(LOBBY_US) else { return };
+        let mut ui = UiFile::parse(&file).unwrap();
+        for &c in companions(LOBBY_US) {
+            ui.absorb(UiFile::parse(&index.read(c).unwrap()).unwrap(), true);
+        }
+        let lib = ui.lib("menu    windowps").unwrap();
+        let (w, h, trough) = lib.sprites[38].bake(&ui.images).unwrap().flatten();
+        let (fw, fh, fill) = lib.sprites[97].bake(&ui.images).unwrap().flatten();
+        assert_eq!(((w, h), (fw, fh)), ((72, 8), (64, 6)));
+        let a = |px: &[u8], x: u32, y: u32, w: u32| px[((y * w + x) * 4 + 3) as usize];
+        // Where the caps' texels show they are whole (blending off); the middle is the cell's alpha, 49 of 128.
+        let middle = a(&trough, 36, 4, w);
+        assert!((90..=110).contains(&middle), "{middle}");
+        assert!((0..h).any(|y| a(&trough, 1, y, w) == 255), "{trough:?}");
+        assert!((0..fh).any(|y| a(&fill, 32, y, fw) > 0));
     }
 
     /// A library is found by its name as the files pad it (16 bytes) and in any case, and through lang_lib's

@@ -700,13 +700,24 @@ impl Art {
     /// Mods' sprites and frames (ui.skin) in place of the pack's: a sprite keeps the pack's logical size and insets
     /// (its PNG's pixels spread over them); a frame keeps the pack's size, corners and inset, with the mod's border and
     /// interior colours (or the pack's where it gives none).
-    pub fn set_skin(&self, ctx: &Context, sprites: &[(String, SkinImage)], frames: &[SkinFrame]) {
+    ///
+    /// `slices` are the sprites' own nine-slice insets where a mod gives them, in place of the pack's (the game's
+    /// pieces are not cut as the pack's). A texture made from the game's art (its key starts with
+    /// `lua::GAME_KEY`) is drawn unfiltered, as the game draws its pixel art.
+    pub fn set_skin(
+        &self,
+        ctx: &Context,
+        sprites: &[(String, SkinImage)],
+        slices: &HashMap<String, [f32; 4]>,
+        frames: &[SkinFrame],
+    ) {
         let mut textures = Vec::new();
         let mut load = |key: &str, img: &(u32, u32, Vec<u8>)| {
+            let game = key.starts_with(crate::client::lua::GAME_KEY);
             let t = ctx.load_texture(
                 key,
                 ColorImage::from_rgba_unmultiplied([img.0 as usize, img.1 as usize], &img.2),
-                TextureOptions::LINEAR,
+                if game { TextureOptions::NEAREST } else { TextureOptions::LINEAR },
             );
             textures.push(t.clone());
             t
@@ -723,6 +734,7 @@ impl Art {
                     uv: full,
                     px: img.0 as f32 / base.size.x.max(1.0),
                     atlas: vec2(img.0 as f32, img.1 as f32),
+                    margins: slices.get(name).copied().or(base.margins),
                     ..*base
                 },
             );
