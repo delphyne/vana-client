@@ -496,7 +496,8 @@ impl Modern {
                     })
                 })
                 .collect();
-            self.art.set_skin(ctx, &sprites, &frames);
+            let slices = s.slices.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect();
+            self.art.set_skin(ctx, &sprites, &slices, &frames);
             // egui's widget colours come from the palette.
             self.styled = false;
         }
@@ -3304,17 +3305,26 @@ mod panel_tests {
         let base = m.art.sprite("gauges/hp_full").unwrap();
         let img = std::sync::Arc::new((64u32, 8u32, vec![255u8; 64 * 8 * 4]));
         let red = egui::Color32::from_rgb(200, 0, 0);
+        // A sprite with its own insets (a skin's `slice`) keeps the pack's size and takes them.
+        let empty = m.art.sprite("gauges/hp_empty").unwrap();
+        let cut = [10.0, 0.0, 10.0, 0.0];
         m.art.set_skin(
             &ctx,
-            &[("gauges/hp_full".into(), ("test hp".into(), img))],
+            &[
+                ("gauges/hp_full".into(), ("test hp".into(), img.clone())),
+                ("gauges/hp_empty".into(), (format!("{}test trough", crate::client::lua::GAME_KEY), img)),
+            ],
+            &HashMap::from([("gauges/hp_empty".to_string(), cut)]),
             &[("window_normal".into(), None, Some(red), None)],
         );
         let s = m.art.sprite("gauges/hp_full").unwrap();
         assert_ne!(s.tex, base.tex);
         assert_eq!((s.size, s.margins), (base.size, base.margins));
         assert_eq!(s.px, 64.0 / base.size.x);
+        let e = m.art.sprite("gauges/hp_empty").unwrap();
+        assert_eq!((e.size, e.margins), (empty.size, Some(cut)));
         assert_eq!(m.art.frame("window_normal").unwrap().gradient[0], red);
-        m.art.set_skin(&ctx, &[], &[]);
+        m.art.set_skin(&ctx, &[], &HashMap::new(), &[]);
         assert_eq!(m.art.sprite("gauges/hp_full").unwrap().tex, base.tex);
         m.theme.set_skin(HashMap::from([("gold".to_string(), red)]));
         assert_eq!(m.theme.color("gold"), red);

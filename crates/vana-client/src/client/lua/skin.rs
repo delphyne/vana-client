@@ -13,6 +13,29 @@ pub struct Image {
     pub img: Arc<(u32, u32, Vec<u8>)>,
 }
 
+/// The start of a texture key made from the game's art: Art::set_skin draws these unfiltered, as the game's pixel art.
+pub const GAME_KEY: &str = "game art ";
+
+/// A sprite of the game's interface art for a skin (ours, not retail's): game sprite `index` of library `lib`, as
+/// the client has it loaded in the current window style (GameUi::hud_sprite, the cells `hud.image` draws), flattened
+/// into one image (BakedSprite::flatten). `tint` multiplies its red, green and blue (1 leaves a channel): the game
+/// draws one piece of art in several colours this way (its HP, MP and TP bars are one sprite).
+fn game_sprite(lua: &Lua, lib: &str, index: usize, tint: Option<[f32; 3]>) -> mlua::Result<Image> {
+    let s = super::api::gu(lua)?
+        .hud_sprite(lib, index)
+        .ok_or_else(|| mlua::Error::runtime(format!("no game sprite {index} in {lib:?}")))?;
+    let (w, h, mut rgba) = s.baked.flatten();
+    if let Some(t) = tint {
+        for p in rgba.chunks_mut(4) {
+            for c in 0..3 {
+                p[c] = (p[c] as f32 * t[c]).round().min(255.0) as u8;
+            }
+        }
+    }
+    let lib = lib.trim_end().to_ascii_lowercase();
+    Ok(Image { key: format!("{GAME_KEY}{lib}#{index} style {} x {tint:?}", s.style), img: Arc::new((w, h, rgba)) })
+}
+
 /// A window frame: a new border (transparent inside, laid out as the pack's) and the interior's top and bottom colours.
 #[derive(Clone, Default)]
 pub struct Frame {
@@ -29,6 +52,8 @@ pub struct Skin {
     pub sprites: BTreeMap<String, Vec<(String, Image)>>,
     pub colours: BTreeMap<String, Vec<(String, [u8; 4])>>,
     pub frames: BTreeMap<String, Vec<(String, Frame)>>,
+    /// A replaced sprite's own nine-slice insets (ui.skin.sprite's `slice`), in the sprite's logical pixels.
+    pub slices: BTreeMap<String, Vec<(String, [f32; 4])>>,
 }
 
 impl Skin {
@@ -37,6 +62,7 @@ impl Skin {
         let mut changed = forget_map(&mut self.sprites, m);
         changed |= forget_map(&mut self.colours, m);
         changed |= forget_map(&mut self.frames, m);
+        changed |= forget_map(&mut self.slices, m);
         if changed {
             self.ver += 1;
         }
@@ -99,21 +125,62 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
             if !pack::sprites().contains_key(&name) {
                 return Err(unknown("sprite", &name));
             }
-            let img = match path {
-                Value::String(p) => {
-                    let (key, img) = super::hud::load_png(&src, &me, &p.to_string_lossy())?;
-                    Some(Image { key, img })
+            let png = |p: &str| -> mlua::Result<Image> {
+                let (key, img) = super::hud::load_png(&src, &me, p)?;
+                Ok(Image { key, img })
+            };
+            let (img, slice) = match path {
+                Value::String(p) => (Some(png(&p.to_string_lossy())?), None),
+                // A table: a PNG or a sprite of the game's own interface art, and its own nine-slice insets.
+                Value::Table(t) => {
+                    let index = t.get::<Option<i64>>("index")?;
+                    let img = match (t.get::<Option<String>>("path")?, t.get::<Option<String>>("game")?) {
+                        (Some(_), Some(_)) => {
+                            return Err(mlua::Error::runtime("a sprite takes path or game, not both"));
+                        }
+                        (Some(_), None) if index.is_some() => {
+                            return Err(mlua::Error::runtime("index needs game: the sprite library the number is in"));
+                        }
+                        (Some(p), None) => png(&p)?,
+                        (None, Some(lib)) => {
+                            let index = index.and_then(|i| usize::try_from(i).ok()).ok_or_else(|| {
+                                mlua::Error::runtime("game needs index: the sprite's number, 0 or more")
+                            })?;
+                            let tint = match t.get::<Option<Vec<f32>>>("tint")? {
+                                Some(c) if c.len() == 3 && c.iter().all(|v| (0.0..=4.0).contains(v)) => {
+                                    Some([c[0], c[1], c[2]])
+                                }
+                                Some(_) => return Err(mlua::Error::runtime("tint is {red, green, blue}, each 0 to 4")),
+                                None => None,
+                            };
+                            game_sprite(lua, &lib, index, tint)?
+                        }
+                        (None, None) => {
+                            return Err(mlua::Error::runtime(
+                                "a sprite table has path (a PNG) or game and index (a game sprite)",
+                            ));
+                        }
+                    };
+                    let slice = match t.get::<Option<Vec<f32>>>("slice")? {
+                        Some(s) if s.len() == 4 && s.iter().all(|v| v.is_finite() && *v >= 0.0) => {
+                            Some([s[0], s[1], s[2], s[3]])
+                        }
+                        Some(_) => return Err(mlua::Error::runtime("slice is {left, top, right, bottom}, 0 or more")),
+                        None => None,
+                    };
+                    (Some(img), slice)
                 }
-                Value::Nil | Value::Boolean(false) => None,
+                Value::Nil | Value::Boolean(false) => (None, None),
                 _ => {
                     return Err(mlua::Error::runtime(
-                        "a sprite is a PNG path in the mod's folder, or false to give it back",
+                        "a sprite is a PNG path in the mod's folder, a table, or false to give it back",
                     ));
                 }
             };
             let f = info(lua);
             let mut f = f.borrow_mut();
-            if put(&mut f.skin.sprites, name, &me, img) {
+            let moved = put(&mut f.skin.slices, name.clone(), &me, slice);
+            if put(&mut f.skin.sprites, name, &me, img) || moved {
                 f.skin.ver += 1;
             }
             Ok(())
