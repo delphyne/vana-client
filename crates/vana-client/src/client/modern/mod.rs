@@ -942,6 +942,24 @@ fn focus_panel(w: &World) -> Option<&'static str> {
     })
 }
 
+/// Two columns `gap` apart for a screen that may be narrower than they were drawn for: the widths themselves when
+/// they fit beside the window's frame, else the first shrunk to `min` at least and then the second, as far as the
+/// screen asks (a window still too wide slides sideways, `Panels::show`).
+pub(super) fn squeeze(ctx: &Context, m: &Modern, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
+    squeeze_into(ctx.content_rect().width() - m.theme.margin().sum().x, first, second, gap, min)
+}
+
+/// `squeeze` for `room` inside the frame.
+fn squeeze_into(room: f32, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
+    let over = first + gap + second - room;
+    if over <= 0.0 {
+        return (first, second);
+    }
+    let a = (first - over).max(min.0.min(first));
+    let b = (second - (over - (first - a))).max(min.1.min(second));
+    (a, b)
+}
+
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
 /// The right edge's column (the main menu, its submenu and the windows it opens): the panels placed from the right
@@ -1699,7 +1717,14 @@ impl<'a> Panels<'a> {
         let (m, ctx) = (self.m, self.ctx);
         let screen = ctx.content_rect();
         let mut place = self.place(key);
-        let room = if o.resizable { self.room(key, o.size) } else { o.size };
+        // A resizable panel is never wider than the screen: a width saved on a larger one (or at another size of
+        // the interface) would put its right edge, and its grip, where nothing reaches them.
+        let room = if o.resizable {
+            let r = self.room(key, o.size);
+            vec2(r.x.min(screen.width()), r.y)
+        } else {
+            o.size
+        };
         let h = o.height.or_else(|| m.rects.borrow().get(key).map(|r| r.height())).unwrap_or(0.0);
         // A mod's top left (window pixels, negative from the right or bottom edge) makes it a panel at a fixed point:
         // the player's drag no longer moves it, and its place stays saved.
@@ -1824,7 +1849,12 @@ impl<'a> Panels<'a> {
                     ui.spacing_mut().item_spacing.y = keep;
                 }
                 let inner = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
-                    ui.set_width(room.x - margin.sum().x);
+                    // A window drawn wider than the screen (a small window, a phone) is held to the screen and its
+                    // contents slide sideways under the title, instead of standing partly off the screen where
+                    // nothing reaches them.
+                    let (inside, fits) = (room.x - margin.sum().x, screen.width() - margin.sum().x);
+                    let pans = !o.resizable && at.is_none() && inside > fits;
+                    ui.set_width(if pans { fits } else { inside });
                     ui.visuals_mut().override_text_color = Some(m.theme.color("text"));
                     if tabs.len() > 1 {
                         let titles = m.titles.borrow();
@@ -1848,7 +1878,18 @@ impl<'a> Panels<'a> {
                         title_row(ui, m, t);
                         ui.add_space(6.0);
                     }
-                    add(ui, room);
+                    if pans {
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("modern pan", id))
+                            .max_width(fits)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_width(inside);
+                                add(ui, room);
+                            });
+                    } else {
+                        add(ui, room);
+                    }
                 });
                 let r = inner.response.rect;
                 let showing = Rect::from_min_max(pos2(r.min.x, r.max.y - r.height() * fold), r.max);
@@ -2389,6 +2430,16 @@ pub(super) fn one_line(
 #[cfg(test)]
 mod layout_tests {
     use super::{display_key, layout_of, name_lines};
+
+    /// Columns that fit are left alone; too wide, the first gives way to its least width, then the second.
+    #[test]
+    fn squeeze_narrows_the_first_column_first() {
+        use super::squeeze_into;
+        assert_eq!(squeeze_into(700.0, 190.0, 400.0, 18.0, (150.0, 300.0)), (190.0, 400.0));
+        assert_eq!(squeeze_into(582.0, 190.0, 400.0, 18.0, (150.0, 300.0)), (164.0, 400.0));
+        assert_eq!(squeeze_into(582.0, 230.0, 430.0, 18.0, (150.0, 320.0)), (150.0, 414.0));
+        assert_eq!(squeeze_into(300.0, 230.0, 430.0, 18.0, (150.0, 320.0)), (150.0, 320.0));
+    }
 
     #[test]
     fn long_names_break_like_the_target_window() {
