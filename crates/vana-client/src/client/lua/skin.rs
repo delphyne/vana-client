@@ -31,15 +31,41 @@ pub struct Skin {
     pub frames: BTreeMap<String, Vec<(String, Frame)>>,
     /// Sizes (ui.skin.metric), as the mod gave them: the UI keeps each in its range.
     pub metrics: BTreeMap<String, Vec<(String, f32)>>,
+    /// The styles a skin picks by name (ui.skin.style): "corners".
+    pub styles: BTreeMap<String, Vec<(String, String)>>,
+    /// The places a skin gives the modern panels in place of the client's own (ui.skin.place), by panel.
+    pub places: BTreeMap<String, Vec<(String, crate::config::ModernPlace)>>,
+    /// The HUD panels' properties a skin sets (ui.skin.panel), by "panel.property".
+    pub panels: BTreeMap<String, Vec<(String, crate::client::modern::PanelProp)>>,
 }
 
 impl Skin {
+    /// Another mod's changes over these, as if it had loaded after (modern-shot with more than one --skin).
+    pub fn absorb(&mut self, o: Skin) {
+        fn over<T>(a: &mut BTreeMap<String, Vec<(String, T)>>, b: BTreeMap<String, Vec<(String, T)>>) {
+            for (k, v) in b {
+                a.entry(k).or_default().extend(v);
+            }
+        }
+        over(&mut self.sprites, o.sprites);
+        over(&mut self.colours, o.colours);
+        over(&mut self.frames, o.frames);
+        over(&mut self.metrics, o.metrics);
+        over(&mut self.styles, o.styles);
+        over(&mut self.places, o.places);
+        over(&mut self.panels, o.panels);
+        self.ver += o.ver + 1;
+    }
+
     /// Drops a mod's changes (it unloaded).
     pub fn forget(&mut self, m: &str) {
         let mut changed = forget_map(&mut self.sprites, m);
         changed |= forget_map(&mut self.colours, m);
         changed |= forget_map(&mut self.frames, m);
         changed |= forget_map(&mut self.metrics, m);
+        changed |= forget_map(&mut self.styles, m);
+        changed |= forget_map(&mut self.places, m);
+        changed |= forget_map(&mut self.panels, m);
         if changed {
             self.ver += 1;
         }
@@ -85,6 +111,29 @@ fn put<T>(map: &mut BTreeMap<String, Vec<(String, T)>>, name: String, me: &str, 
             removed
         }
     }
+}
+
+/// A place's `anchor` (ui.skin.place) as the layout editor saves one: `to` the panel it is held to, `from` the point
+/// on this panel and `at` the point on that one (each {x, y} as shares of the panel's size, 0 to 1), `off` the
+/// points between them ({x, y}).
+fn anchor(a: &Table) -> mlua::Result<crate::config::ModernAnchor> {
+    let to: String = a.get::<Option<String>>("to")?.ok_or_else(|| mlua::Error::runtime("an anchor needs to"))?;
+    if !super::native::docks(&to) {
+        return Err(unknown("panel to hold to", &to));
+    }
+    let pair = |key: &str, share: bool| -> mlua::Result<[f32; 2]> {
+        let v = match a.get::<Option<Vec<f32>>>(key)? {
+            None => return Ok([0.0; 2]),
+            Some(v) => v,
+        };
+        let ok = v.len() == 2 && v.iter().all(|x| x.is_finite() && (!share || (0.0..=1.0).contains(x)));
+        if !ok {
+            let what = if share { "two shares of the panel, 0 to 1" } else { "two numbers of points" };
+            return Err(mlua::Error::runtime(format!("anchor {key} is {{x, y}}, {what}")));
+        }
+        Ok([v[0], v[1]])
+    };
+    Ok(crate::config::ModernAnchor { to, from: pair("from", true)?, at: pair("at", true)?, off: pair("off", false)? })
 }
 
 fn unknown(what: &str, name: &str) -> mlua::Error {
@@ -200,6 +249,157 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
     )?;
     let me = vm.manifest.id.clone();
     t.set(
+        "style",
+        lua.create_function(move |lua, (what, name): (String, Value)| {
+            need(lua, "ui.native")?;
+            let Some((_, names)) = pack::styles().iter().find(|s| s.0 == what) else {
+                return Err(unknown("style", &what));
+            };
+            let name = match name {
+                Value::String(n) => {
+                    let n = n.to_string_lossy();
+                    if !names.contains(&n.as_str()) {
+                        return Err(mlua::Error::runtime(format!("{what} are {}, not {n:?}", names.join(", "))));
+                    }
+                    Some(n)
+                }
+                Value::Nil | Value::Boolean(false) => None,
+                _ => return Err(mlua::Error::runtime("a style is its name, or false to give it back")),
+            };
+            let f = info(lua);
+            let mut f = f.borrow_mut();
+            if put(&mut f.skin.styles, what, &me, name) {
+                f.skin.ver += 1;
+            }
+            Ok(())
+        })?,
+    )?;
+    let me = vm.manifest.id.clone();
+    t.set(
+        "place",
+        lua.create_function(move |lua, (panel, place): (String, Value)| {
+            need(lua, "ui.native")?;
+            if !super::native::places(&panel) {
+                return Err(unknown("panel to place", &panel));
+            }
+            let place = match place {
+                Value::Table(t) => {
+                    let frac = |key: &str, min: f32| -> mlua::Result<Option<f32>> {
+                        match t.get::<Option<f32>>(key)? {
+                            Some(v) if !(min..=1.0).contains(&v) => Err(mlua::Error::runtime(format!(
+                                "{key} is a share of the screen, {min} to 1, not {v}"
+                            ))),
+                            v => Ok(v),
+                        }
+                    };
+                    let anchor = match (t.get::<Option<Table>>("anchor")?, t.get::<Option<String>>("on")?) {
+                        (Some(_), Some(_)) => return Err(mlua::Error::runtime("a place takes anchor or on, not both")),
+                        (Some(a), None) => Some(anchor(&a)?),
+                        // On another panel: upstream's stacking anchor, its bottom left `gap` over the other's top
+                        // left, `dx` to the right.
+                        (None, Some(to)) => {
+                            if !super::native::docks(&to) {
+                                return Err(unknown("panel to stand on", &to));
+                            }
+                            let (gap, dx) = (
+                                t.get::<Option<f32>>("gap")?.unwrap_or(4.0),
+                                t.get::<Option<f32>>("dx")?.unwrap_or(0.0),
+                            );
+                            Some(crate::config::ModernAnchor::on(&to, gap, dx))
+                        }
+                        (None, None) => None,
+                    };
+                    Some(crate::config::ModernPlace {
+                        x: frac("x", -1.0)?.unwrap_or(0.0),
+                        y: frac("y", 0.0)?.unwrap_or(0.0),
+                        b: frac("bottom", 0.0)?.unwrap_or(0.0),
+                        anchor,
+                        ..Default::default()
+                    })
+                }
+                Value::Nil | Value::Boolean(false) => None,
+                _ => return Err(mlua::Error::runtime("a place is a table, or false to give it back")),
+            };
+            let f = info(lua);
+            let mut f = f.borrow_mut();
+            if put(&mut f.skin.places, panel, &me, place) {
+                f.skin.ver += 1;
+            }
+            Ok(())
+        })?,
+    )?;
+    let me = vm.manifest.id.clone();
+    t.set(
+        "panel",
+        lua.create_function(move |lua, (panel, props): (String, Value)| {
+            use crate::client::modern::{PanelKind, PanelProp};
+            need(lua, "ui.native")?;
+            let own: Vec<_> = pack::panel_props().iter().filter(|p| p.0 == panel).collect();
+            if own.is_empty() {
+                return Err(unknown("panel with properties", &panel));
+            }
+            let table = match props {
+                Value::Table(t) => Some(t),
+                Value::Nil | Value::Boolean(false) => None,
+                _ => return Err(mlua::Error::runtime("a panel's properties are a table, or false to give them back")),
+            };
+            // Every property of the panel: the table's value, and one the table leaves out is given back.
+            let mut set = Vec::new();
+            if let Some(t) = &table {
+                for pair in t.pairs::<String, Value>() {
+                    let (key, _) = pair?;
+                    if !own.iter().any(|p| p.1 == key) {
+                        let names: Vec<&str> = own.iter().map(|p| p.1).collect();
+                        return Err(mlua::Error::runtime(format!(
+                            "{panel} has no property {key:?} ({})",
+                            names.join(", ")
+                        )));
+                    }
+                }
+            }
+            for (_, prop, kind, _) in own {
+                let v = match &table {
+                    Some(t) => t.get::<Value>(*prop)?,
+                    None => Value::Nil,
+                };
+                let v = match (kind, v) {
+                    (_, Value::Nil) => None,
+                    (PanelKind::Flag, Value::Boolean(b)) => Some(PanelProp::Flag(b)),
+                    (PanelKind::Num(min, max), Value::Integer(n)) if (*min..=*max).contains(&(n as f32)) => {
+                        Some(PanelProp::Num(n as f32))
+                    }
+                    (PanelKind::Num(min, max), Value::Number(n)) if (*min..=*max).contains(&(n as f32)) => {
+                        Some(PanelProp::Num(n as f32))
+                    }
+                    (PanelKind::Form(names), Value::String(n)) if names.contains(&&*n.to_string_lossy()) => {
+                        Some(PanelProp::Form(n.to_string_lossy()))
+                    }
+                    (PanelKind::Flag, _) => {
+                        return Err(mlua::Error::runtime(format!("{panel}.{prop} is true or false")));
+                    }
+                    (PanelKind::Num(min, max), _) => {
+                        return Err(mlua::Error::runtime(format!("{panel}.{prop} is a number, {min} to {max}")));
+                    }
+                    (PanelKind::Form(names), _) => {
+                        return Err(mlua::Error::runtime(format!("{panel}.{prop} is one of {}", names.join(", "))));
+                    }
+                };
+                set.push((format!("{panel}.{prop}"), v));
+            }
+            let f = info(lua);
+            let mut f = f.borrow_mut();
+            let mut changed = false;
+            for (key, v) in set {
+                changed |= put(&mut f.skin.panels, key, &me, v);
+            }
+            if changed {
+                f.skin.ver += 1;
+            }
+            Ok(())
+        })?,
+    )?;
+    let me = vm.manifest.id.clone();
+    t.set(
         "reset",
         lua.create_function(move |lua, ()| {
             info(lua).borrow_mut().skin.forget(&me);
@@ -236,6 +436,39 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                 metrics.set(*name, s)?;
             }
             out.set("metrics", metrics)?;
+            let styles = lua.create_table()?;
+            for (what, names) in pack::styles() {
+                styles.set(*what, names.to_vec())?;
+            }
+            out.set("styles", styles)?;
+            // The panels' properties: panel -> property -> what it takes and is.
+            let panels = lua.create_table()?;
+            for (panel, prop, kind, what) in pack::panel_props() {
+                let of: Table = match panels.get::<Option<Table>>(*panel)? {
+                    Some(t) => t,
+                    None => {
+                        let t = lua.create_table()?;
+                        panels.set(*panel, t.clone())?;
+                        t
+                    }
+                };
+                let p = lua.create_table()?;
+                match kind {
+                    crate::client::modern::PanelKind::Flag => p.set("type", "boolean")?,
+                    crate::client::modern::PanelKind::Num(min, max) => {
+                        p.set("type", "number")?;
+                        p.set("min", *min)?;
+                        p.set("max", *max)?;
+                    }
+                    crate::client::modern::PanelKind::Form(names) => {
+                        p.set("type", "form")?;
+                        p.set("forms", names.to_vec())?;
+                    }
+                }
+                p.set("what", *what)?;
+                of.set(*prop, p)?;
+            }
+            out.set("panels", panels)?;
             Ok(out)
         })?,
     )?;

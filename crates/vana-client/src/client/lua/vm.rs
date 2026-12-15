@@ -185,6 +185,11 @@ pub(super) struct ModState {
 }
 
 impl ModState {
+    /// The newest error's text, if the mod has raised any.
+    pub fn last_error(&self) -> Option<&str> {
+        self.reported_order.back().map(String::as_str)
+    }
+
     /// An error: reported once per distinct message, counted toward suspension.
     pub fn record(&mut self, name: &str, e: &mlua::Error) {
         let text = clean(e);

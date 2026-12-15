@@ -210,6 +210,8 @@ pub struct Theme {
     pub ui: f32,
     pub title: f32,
     pub small: f32,
+    /// The screen's corner radius the panels keep out of (`set_corner`): 0 unless a skin asks.
+    corner: std::cell::Cell<f32>,
     /// The room inside a window's frame, as a share of the standard room.
     pub pad: f32,
     /// Rows' and controls' heights as a share of their windows' (`Theme::row`), and the least height of anything
@@ -400,6 +402,7 @@ impl Theme {
             rows: size("rows", 1.0),
             target: size("target", 0.0),
             finger: Default::default(),
+            corner: Default::default(),
             own: SIZES.map(|(k, d, ..)| size(k, d)),
             metrics: HashMap::new(),
             look,
@@ -439,6 +442,16 @@ impl Theme {
         }
     }
 
+    /// The radius of the screen's rounded corners the panels are to keep out of, in points: the screen's own for a
+    /// skin that asks (`ui.skin.style("corners", "avoid")`), else 0.
+    pub fn set_corner(&self, radius: f32) {
+        self.corner.set(radius);
+    }
+
+    pub fn corner(&self) -> f32 {
+        self.corner.get()
+    }
+
     /// Whether a finger is what points now, as the client last saw (modern/mod.rs `ui`): a touch, and not a mouse
     /// button since. Not a setting and not a theme's: it is what the pointer is.
     pub fn set_finger(&self, on: bool) {
@@ -470,7 +483,9 @@ impl Theme {
 
     /// `margin` for a window with a grip under its contents (the chat window).
     pub fn room_margin(&self) -> egui::Margin {
-        self.padded(ROOM_MARGIN)
+        let m = self.padded(ROOM_MARGIN);
+        // More room under the chat window's contents on a round glass, for a skin that asks (corners.rs).
+        egui::Margin { bottom: m.bottom + super::corners::margin(self.corner.get()), ..m }
     }
 
     fn padded(&self, m: egui::Margin) -> egui::Margin {

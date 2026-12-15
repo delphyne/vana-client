@@ -292,6 +292,37 @@ impl Looks<'_> {
     }
 }
 
+/// What the mod in `dir` makes of the modern UI's look, run on its own with no game (modern-shot --skin): its
+/// entry file and its `load` handlers run in a VM of their own, with every permission it asks given and `set` in
+/// place of its settings' defaults, and what it changed through ui.skin comes back, with the HUD pieces it hides. A mod that waits for a login to
+/// apply its look changes nothing here.
+pub(in crate::client) fn skin_alone(
+    dir: &std::path::Path,
+    set: &[(String, serde_json::Value)],
+) -> Result<(Skin, Vec<String>), String> {
+    let m = manifest::read(dir).map_err(|e| format!("{e:#}"))?;
+    let host = Host::default();
+    let vm = Vm::new(m, dir.to_path_buf(), vm::Source::Dir(dir.to_path_buf())).map_err(|e| format!("{e:#}"))?;
+    {
+        let mut st = vm.st.borrow_mut();
+        st.granted = vm.manifest.permissions.clone();
+        st.settings = set.iter().cloned().collect();
+    }
+    vm.lua.set_app_data(host.input.clone());
+    vm.lua.set_app_data(host.dir.clone());
+    vm.lua.set_app_data(host.info.clone());
+    vm.lua.set_app_data(host.lobby.clone());
+    api::install(&vm.lua, &vm, (serde_json::Value::Null, serde_json::Value::Null)).map_err(|e| format!("{e}"))?;
+    vm.run_entry();
+    vm.emit("load", ());
+    if let Some(e) = vm.st.borrow().last_error() {
+        return Err(format!("{}: {e}", vm.manifest.id));
+    }
+    let skin = host.info.borrow().skin.clone();
+    let hidden = native::PIECES.iter().map(|p| p.0).filter(|p| host.hides(p)).map(str::to_string).collect();
+    Ok((skin, hidden))
+}
+
 /// The mods of this session.
 #[derive(Default)]
 pub struct Host {
@@ -3489,6 +3520,42 @@ mod tests {
         }
         host.info.borrow_mut().skin.forget("a");
         assert_eq!((host.info.borrow().skin.ver, host.info.borrow().skin.colours.len()), (2, 0));
+        // ui.skin.place in the layout editor's shape: shares of the screen, an anchor, or `on` for the stacking anchor.
+        run(&a, r#"ui.skin.place("party", {x = 0.004, bottom = 0.6})"#).unwrap();
+        run(&a, r#"ui.skin.place("cast", {anchor = {to = "target", from = {0, 0}, at = {0, 1}, off = {0, 6}}})"#)
+            .unwrap();
+        run(&a, r#"ui.skin.place("combat", {on = "chat", gap = 2})"#).unwrap();
+        {
+            let f = host.info.borrow();
+            let place = |k: &str| f.skin.places.get(k).and_then(|v| v.last()).map(|e| e.1.clone()).unwrap();
+            assert_eq!((place("party").x, place("party").b, place("party").anchor.is_none()), (0.004, 0.6, true));
+            let cast = place("cast").anchor.unwrap();
+            assert_eq!(
+                (cast.to.as_str(), cast.from, cast.at, cast.off),
+                ("target", [0.0, 0.0], [0.0, 1.0], [0.0, 6.0])
+            );
+            assert_eq!(place("combat").anchor, Some(crate::config::ModernAnchor::on("chat", 2.0, 0.0)));
+        }
+        for (bad, says) in [
+            (r#"{anchor = {to = "chat"}, on = "chat"}"#, "anchor or on, not both"),
+            (r#"{anchor = {from = {0, 1}}}"#, "an anchor needs to"),
+            (r#"{anchor = {to = "nope"}}"#, "no panel to hold to"),
+            (r#"{anchor = {to = "chat", from = {0, 2}}}"#, "anchor from is {x, y}"),
+            (r#"{anchor = {to = "chat", off = {1}}}"#, "anchor off is {x, y}"),
+            (r#"{x = 2}"#, "x is a share of the screen"),
+        ] {
+            let e = run(&a, &format!(r#"ui.skin.place("cast", {bad})"#)).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        // ui.skin.panel sets a panel's properties, one left out given back; ui.skin.style takes only the corners.
+        run(&a, r#"ui.skin.panel("target", {form = "plate", width = 300})"#).unwrap();
+        assert!(host.info.borrow().skin.panels.contains_key("target.form"));
+        assert!(run(&a, r#"ui.skin.panel("target", {colour = 1})"#).is_err());
+        run(&a, r#"ui.skin.style("corners", "avoid")"#).unwrap();
+        assert!(run(&a, r#"ui.skin.style("borders", "hairline")"#).is_err());
+        run(&a, "ui.skin.reset()").unwrap();
+        assert!(host.info.borrow().skin.places.is_empty() && host.info.borrow().skin.panels.is_empty());
+        host.info.borrow_mut().skin.forget("a");
         // A size is its mod's as a colour is: the newest in use, a release giving the one before it back.
         run(&a, r#"ui.skin.metric("ui", 14); ui.skin.metric("pad", 0.5)"#).unwrap();
         run(&b, r#"ui.skin.metric("ui", 20)"#).unwrap();

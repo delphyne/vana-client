@@ -85,6 +85,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     }
     let Some(gu) = p.gu else { return };
     held_palette(p, w);
+    macro_bar(p, w);
     let Some(v) = macroedit::view(w, gu) else {
         if let Some(sv) = esmenu::view(w) {
             equip_sets(p, w, gu, &sv);
@@ -375,7 +376,34 @@ fn keycap(
     cursor: Option<bool>,
     off: bool,
 ) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(KEY_W, KEY_H), Sense::click());
+    keycap_sized(ui, m, vec2(KEY_W, KEY_H), digit, title, cursor, off)
+}
+
+/// The room between a row's keys (egui's item spacing).
+const KEY_GAP: f32 = 8.0;
+
+/// A palette key's width for the screen: KEY_W, or what lets a row of ten fit beside the frame and `extra` (the
+/// macro bar's row label), 30 at least.
+fn palette_key(ctx: &egui::Context, extra: f32) -> f32 {
+    ((ctx.content_rect().width() - 44.0 - extra - 9.0 * KEY_GAP) / 10.0).floor().clamp(30.0, KEY_W)
+}
+
+/// A panel's width for a row of ten keys `key` wide, the frame's margins in.
+fn palette_width(key: f32) -> f32 {
+    10.0 * key + 9.0 * KEY_GAP + 44.0
+}
+
+/// `keycap` at `size` (the macro bar's keys go by the screen's width).
+fn keycap_sized(
+    ui: &mut Ui,
+    m: &super::Modern,
+    size: egui::Vec2,
+    digit: usize,
+    title: &str,
+    cursor: Option<bool>,
+    off: bool,
+) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     // A plain key: no corner ornaments (user, 2026-10-30), lighter under the pointer, ringed for the cursor.
     let fill = if resp.hovered() { m.theme.color("surface") } else { m.theme.color("charcoal") };
     let fill = if off { fill.gamma_multiply(0.6) } else { fill };
@@ -522,6 +550,10 @@ fn editor(ui: &mut Ui, m: &super::Modern, gu: &GameUi, e: &macroedit::EditorView
 
 /// The palette while Ctrl or Alt is held (FUN_101a3b20): its ten keys over the chat window, the cursor's cell lit.
 fn held_palette(p: &mut Panels, w: &World) {
+    // Beside the compact party window the held palette is the macro bar's one row (`macro_bar`).
+    if p.m.hud.get().palette_row {
+        return;
+    }
     // The layout editor shows the Ctrl palette while neither is held, so it can be placed.
     let pal = match w.palette.0 {
         0 if p.editing => 1,
@@ -530,7 +562,9 @@ fn held_palette(p: &mut Panels, w: &World) {
     let Some(mac) = w.macros.as_ref().filter(|_| pal != 0 && !w.lua.hides("palette")) else { return };
     let (m, ctx) = (p.m, p.ctx);
     let screen = ctx.content_rect();
-    let width = 10.0 * (KEY_W + 6.0) + 44.0;
+    // The keys at their own width, narrower when ten would not fit the screen.
+    let key = vec2(palette_key(ctx, 0.0), KEY_H);
+    let width = if key.x < KEY_W { palette_width(key.x) } else { 10.0 * (KEY_W + 6.0) + 44.0 };
     let h = m.rects.borrow().get("macro palette").map_or(120.0, |r| r.height());
     // On the chat window, else the screen's bottom (a faded chat window folds into the screen's edge), until the
     // player places it in the layout editor.
@@ -546,7 +580,7 @@ fn held_palette(p: &mut Panels, w: &World) {
     let keys = |ui: &mut Ui| {
         ui.horizontal(|ui| {
             for (k, t) in titles.iter().enumerate() {
-                keycap(ui, m, k, t, (k == cur).then_some(true), off[k]);
+                keycap_sized(ui, m, key, k, t, (k == cur).then_some(true), off[k]);
             }
         });
     };
@@ -561,6 +595,62 @@ fn held_palette(p: &mut Panels, w: &World) {
         None => {
             p.panel("macro palette", title, width, keys);
         }
+    }
+}
+
+/// Ours (not retail): the macro bar, both palettes of the open set kept up over the chat window, Ctrl's row over
+/// Alt's, for a mouse or a finger. Never up by itself: a skin asks for it (ui.skin.panel("macro bar", {shown =
+/// true})). A click runs the macro as its key does (through the same gate). Hidden while a
+/// held palette is up in its place. Its keys are a held palette's size, or what ten of them fit in on a narrow
+/// screen.
+fn macro_bar(p: &mut Panels, w: &mut World) {
+    const LABEL: f32 = 34.0;
+    let (m, ctx) = (p.m, p.ctx);
+    // A held palette (Ctrl, Alt, a controller's triggers) takes the bar's place; beside the compact party window it
+    // is drawn here, as the bar's one row with its cursor's key lit, whether the bar is shown or not.
+    let held = (w.palette.0 != 0).then(|| (w.palette.0 as usize - 1, w.palette.3[w.palette.0 as usize - 1]));
+    let look = m.hud.get();
+    let compact = look.palette_row;
+    if w.lua.hides("macro bar") || (held.is_some() && !compact) || (held.is_none() && !look.macro_bar) {
+        return;
+    }
+    let Some(mac) = w.macros.as_ref() else { return };
+    let key = vec2(palette_key(ctx, LABEL + KEY_GAP), m.theme.control(36.0));
+    // On the chat window by default, over the compact party window's strip when that is up (mod.rs
+    // `default_place`); moved and docked as any panel.
+    let width = palette_width(key.x) + LABEL + KEY_GAP;
+    let keys: Vec<(String, bool)> = (0..20).map(|n| (mac.recs[n].title(), m.macro_off(w, &mac.recs[n]))).collect();
+    let mut run = None;
+    p.panel("macro bar", None, width, |ui| {
+        for (pal, label) in ["Ctrl", "Alt"].into_iter().enumerate() {
+            if held.is_some_and(|h| h.0 != pal) {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(LABEL, key.y), Sense::hover());
+                ui.painter().text(
+                    pos2(r.min.x, r.center().y),
+                    Align2::LEFT_CENTER,
+                    label,
+                    FontId::proportional(m.theme.small - 2.0),
+                    m.theme.color("gold"),
+                );
+                for k in 0..10 {
+                    let (title, off) = &keys[pal * 10 + k];
+                    let cursor = held.filter(|h| h.1 == k).map(|_| true);
+                    if keycap_sized(ui, m, key, k, title, cursor, *off).clicked() && !off {
+                        run = Some(pal * 10 + k);
+                    }
+                }
+            });
+        }
+    });
+    if let Some(n) = run
+        && super::super::macro_gate(w)
+        && let Some(mac) = w.macros.as_mut()
+    {
+        w.sounds.push(crate::audio::Ui::Select as u32);
+        mac.start(n);
     }
 }
 

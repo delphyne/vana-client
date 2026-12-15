@@ -554,11 +554,58 @@ Milestone 1:
   (its drag scrolls a list as a wheel does, its tap on a status icon shows a card) goes by what pressed last, a touch
   or a mouse button (`Theme::touch`, `Modern::ui`), not by the sizes. Not sized by them: the HUD panels, and rows
   with no height constant of their own. A window's width is not changed.
+
+- Macro Bar (2026-12-07; a skin's since 2026-12-10, `ui.skin.panel("macro bar", {shown = true})`, the Macro Bar
+  setting and config modern_macro_bar are gone; modern/macros.rs `macro_bar`):
+  both macro palettes of the open set kept up over the chat window, Ctrl's row over Alt's, for a mouse or a finger.
+  A click runs the macro through the gate its key goes through. A held palette takes its place while Ctrl or Alt is
+  down. Its keys are the held palette's size, narrower when ten of them would not fit the screen. Not drawn by
+  `modern-shot` (it needs a macro book), and not seen in a running client yet.
+- A small screen's HUD (2026-12-07; per-panel properties since 2026-12-10, hud.rs `HudLook`, `PROPS`): nothing
+  here is a setting or a mode, and the client never takes any of it by itself. Each is a property of one panel
+  that a skin mod sets (`ui.skin.panel`), and each stands alone: the party window's `width`, `row`, `title`,
+  `rest`, `experience`, `frame` (false: each row a plate of its own), `numbers` (false: the job, the name and thin
+  bars; a member elsewhere has the zone's name where the bars would be) and `own` (our own row); the target's
+  `form` (plate) and `width`; the location's `form` (line); the network box's (meter); the status icons' (icons);
+  `vitals.shown` (our HP, MP and TP as a strip on the chat window, `own_strip`); the macro bar's `shown` and `held`.
+  One `party_panel` draws every combination (`slim_row` for rows without numbers). Where the panels stand is the
+  skin's too (`ui.skin.place`, in the place shape the layout editor saves: shares of the screen or an anchor),
+  except the places that follow a form:
+  the location line beside the network box, the status icons from the left of that row, and the action menu on
+  the macro bar when the location is a line (`default_place`, `PLACES_LOOK`). Saved places are kept. `modern-shot
+  --skin <mod>` draws a skin's. The macro
+  bar is a panel too now ("macro bar"), on the vitals strip or the chat window, moved and joined as any other.
+- The menus' properties (2026-12-11, combat.rs, command.rs, hud.rs `PROPS`): a skin sets the battle menu's and
+  the main menu's `width`, `title` (false: no title row), the battle menu's `suggestions` (the most rows of a mod's it
+  shows; `suggest::refresh_root` cuts the slot's value, so the cursor never reaches the rest) and `columns` (1 to 4, the rows laid down one column, then the next, with `Ui::columns`; the suggestions and a submenu
+  beside the main menu stay one column). Up and Down walk the rows in their order as before; Left and Right move to the column at that side
+  (`column_step`) and keep their own work (a category opened or left, a command's Right) for the menu's edge. The battle
+  menu's rows now take the skin's `rows` and `target` (they were 34 and 46 points whatever the skin said); a
+  suggestion's two lines grow only to `target`. A suggestion a mod gives no reason is one line, a command's
+  height. With nothing set both menus are as they were. Not drawn by
+  `modern-shot` (it draws samples of its own), and not seen in a running client yet.
+
 - Controller badges (2026-12-07, kit.rs `pad_badge`, `pad_arrows`): while a controller is connected the cursor's
   control carries the confirm button's badge (A) on its ring's corner (`kit::ring`, the cursor's row of `kit::list`),
   a setting the cursor is on the d-pad's left and right, and the narrow windows' back buttons the cancel button's
   (B). They stand in for the key help, which the narrow windows leave out. The letters are the default layout's;
   another layout set in the Controller window still shows them. `modern-shot --pad` draws them.
+- The compact top row (2026-12-08, topbar.rs, hud.rs `where_compact`, `status_panel`): beside the compact party
+  window the network box is its meter and percentage alone (92 wide, 36 high; no "Network" legend, no sent and
+  received figures), a plate of its own while no menu is up. The location line is a plate of the same height just
+  left of it (`TOP_ROW` tells `default_place` where, since the box is sized in points), and the status icons start
+  at the left of the same row, as many to a row as fit before the location line (two at least), the rest in rows
+  under. While a menu is up the top bar's title and help boxes take the row and both give way. `modern-shot --skin` with such a skin draws the row as it is with no menu up.
+- The compact target (2026-12-08, hud.rs `target_compact`): beside the compact party window the target is a plate
+  as the party's rows are, 330 wide at most: the name in its colour with the distance and the HP percent at the
+  line's right, a thin HP bar, and while it casts or readies something that name over a thinner bar. Locked on, the
+  plate's edge is red and "Locked" stands before the figures.
+- The action menu's categories and lists in place (2026-12-08, mod.rs `action_panel`, lists.rs, combat.rs): on a
+  screen under 700 points across the action menu, the category window it opens (Magic's or Abilities' types) and
+  the list that opens are one panel at one place, each standing in for the one before it, in place of a stack of
+  three. With the location as a line that place is the top right by default (`default_place`), clear of the party list
+  and the chat window; the list is as wide as leaves the party list showing. Escape (a controller's cancel) goes
+  back a step, as it did. Not drawn by `modern-shot`, and not seen in a running client yet.
 - The main menu's categories in place (2026-12-08, command.rs `draw`, mod.rs `narrow`): on a screen under 700
   points across a category (Social, Journal, Map, System) opens in the menu's own panel, its rows where the menu's
   were under a row that goes back (the cancel button's badge on it while a controller is connected), with the
