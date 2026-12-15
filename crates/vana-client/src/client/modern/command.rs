@@ -125,7 +125,8 @@ fn disabled(w: &World, e: &Entry) -> bool {
 }
 
 /// Up / Down move (wrapping, 0001), Right / Enter open a category (0002), Left / Escape go back (0003), Enter on a row
-/// runs it; Escape on the top level closes the menu.
+/// runs it; Escape on the top level closes the menu. Ours: where a skin stands the rows in columns, Left and Right
+/// move to the column at that side first, and do the above only at the menu's edge.
 pub fn key(w: &mut World, key: egui::Key) {
     use egui::Key as K;
     let mut c = w.cmd;
@@ -135,6 +136,22 @@ pub fn key(w: &mut World, key: egui::Key) {
         Kind::Sub(s) => Some(s),
         Kind::Row(..) | Kind::Roe | Kind::Gm => None,
     };
+    if matches!(key, K::ArrowLeft | K::ArrowRight) {
+        let right = key == K::ArrowRight;
+        let across = match c.sub {
+            None => super::column_step(c.top, top.len(), super::command_columns(false), right),
+            Some(k) => super::column_step(k, sub.map_or(1, |s| s.len()), super::command_columns(true), right),
+        };
+        if let Some(k) = across {
+            match c.sub {
+                None => c.top = k,
+                Some(_) => c.sub = Some(k),
+            }
+            w.sounds.push(Se::Cursor as u32);
+            w.cmd = c;
+            return;
+        }
+    }
     match (c.sub, key) {
         (None, K::ArrowDown | K::ArrowUp) => {
             let n = top.len();
@@ -220,9 +237,10 @@ fn rows(
     cursor: Option<usize>,
     open: Option<usize>,
     left: bool,
+    columns: usize,
 ) -> Option<usize> {
     let mut clicked = None;
-    for (k, e) in list.iter().enumerate() {
+    let mut one = |ui: &mut egui::Ui, k: usize, e: &Entry| {
         let on = cursor == Some(k) || open == Some(k);
         let resp = super::rows::menu_row(
             ui,
@@ -238,6 +256,20 @@ fn rows(
         if resp.clicked() {
             clicked = Some(k);
         }
+    };
+    if columns > 1 {
+        // Ours (not retail; a skin's, ui.skin.panel("command", {columns = n})): down the first column, then down
+        // the next, as the keys walk the rows (their order is the same whatever the columns).
+        let per = list.len().div_ceil(columns).max(1);
+        ui.columns(columns, |cols| {
+            for (k, e) in list.iter().enumerate() {
+                one(&mut cols[k / per], k, e);
+            }
+        });
+    } else {
+        for (k, e) in list.iter().enumerate() {
+            one(ui, k, e);
+        }
     }
     clicked
 }
@@ -251,13 +283,17 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         return;
     }
     let m = p.m;
+    // Ours (not retail): a skin may give the menu a width, leave out its title row and give columns for its rows
+    // (ui.skin.panel("command", ...)).
+    let look = m.hud.get();
+    let (width, titled, columns) = (look.command_width, look.command_title, look.command_columns.max(1));
     // On a screen with no room for the menu beside the window it opened (a phone), the window stands alone: the
     // menu drew over it, and nothing in the window could be reached. The menu is back when the window closes.
     // (Room for the window, the menu and a submenu: the submenu opens over the window's place.)
     if m.rects
         .borrow()
         .get("window")
-        .is_some_and(|r| r.width() + 2.0 * (SUB_GAP + 250.0) > p.ctx.content_rect().width())
+        .is_some_and(|r| r.width() + SUB_GAP + width + SUB_GAP + SUB_WIDTH > p.ctx.content_rect().width())
     {
         return;
     }
@@ -270,23 +306,24 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     if let (true, Kind::Sub(list), Some(sub)) = (super::narrow(p.ctx), &list_top[c.top].kind, c.sub) {
         let (cat, list) = (list_top[c.top], *list);
         let (mut back, mut sub_click) = (false, None);
-        p.panel(
-            "command",
-            Some(Title { icon: Some(cat.icon), text: cat.label, note: None, name: false }),
-            250.0,
-            |ui| {
-                let resp =
-                    super::rows::menu_row(ui, m, "controls/arrow_left", "Menu", false, false, false, false, false);
-                super::kit::pad_badge(
-                    ui.painter(),
-                    m,
-                    resp.rect.right_center() - egui::vec2(18.0, 0.0),
-                    super::kit::PAD_CANCEL,
-                );
-                back = resp.clicked();
-                sub_click = rows(ui, m, w, &list.iter().collect::<Vec<_>>(), Some(sub), None, false);
-            },
-        );
+        // Without its title row the row that goes back names the category.
+        let (title, back_label) = if titled {
+            (Some(Title { icon: Some(cat.icon), text: cat.label, note: None, name: false }), "Menu")
+        } else {
+            (None, cat.label)
+        };
+        p.panel("command", title, width, |ui| {
+            let resp =
+                super::rows::menu_row(ui, m, "controls/arrow_left", back_label, false, false, false, false, false);
+            super::kit::pad_badge(
+                ui.painter(),
+                m,
+                resp.rect.right_center() - egui::vec2(18.0, 0.0),
+                super::kit::PAD_CANCEL,
+            );
+            back = resp.clicked();
+            sub_click = rows(ui, m, w, &list.iter().collect::<Vec<_>>(), Some(sub), None, false, columns);
+        });
         if back {
             w.cmd.sub = None;
             w.sounds.push(Se::Cancel as u32);
@@ -299,8 +336,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         return;
     }
     let mut top_click = None;
-    let rect = p.panel("command", Some(Title { icon: None, text: "Menu", note: None, name: false }), 250.0, |ui| {
-        top_click = rows(ui, m, w, &list_top, c.sub.is_none().then_some(c.top), c.sub.map(|_| c.top), c.left);
+    let title = titled.then_some(Title { icon: None, text: "Menu", note: None, name: false });
+    let rect = p.panel("command", title, width, |ui| {
+        top_click = rows(ui, m, w, &list_top, c.sub.is_none().then_some(c.top), c.sub.map(|_| c.top), c.left, columns);
     });
     let mut c = w.cmd;
     // A click takes a row (a category opens beside the menu); hovering only lights it.
@@ -332,7 +370,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         SUB_WIDTH,
         egui::pos2(x, r.min.y),
         |ui| {
-            sub_click = rows(ui, m, w, &list.iter().collect::<Vec<_>>(), Some(sub), None, false);
+            sub_click = rows(ui, m, w, &list.iter().collect::<Vec<_>>(), Some(sub), None, false, 1);
         },
     );
     if let Some(k) = sub_click

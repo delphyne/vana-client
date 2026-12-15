@@ -47,14 +47,15 @@ impl Suggestion {
 }
 
 /// The battle menu's rows: the mod's (the battle_rows slot), modern UI only; the cursor and an open submenu dropped
-/// while the menu is not up. A row's open submenu stays on its spell when the mod regroups its family.
-pub fn refresh_root(w: &mut World) {
+/// while the menu is not up. A row's open submenu stays on its spell when the mod regroups its family. `most`
+/// is a skin's limit on the rows (the first ones are kept); none takes them all.
+pub fn refresh_root(w: &mut World, most: Option<usize>) {
     if !w.modern || w.action_menu.is_none() || w.prompt.is_some() {
         (w.suggest_sel, w.suggest_sub) = (None, None);
     } else if w.suggest_sel.is_none() {
         w.suggest_sub = None;
     }
-    let v = w.lua.slot("battle_rows").filter(|_| w.modern).unwrap_or_default();
+    let v = most_rows(w.lua.slot("battle_rows").filter(|_| w.modern).unwrap_or_default(), most);
     if v != w.battle_src {
         let on = w.suggest_sel.zip(w.suggest_sub).and_then(|(k, c)| w.battle_rows.get(k)?.group.get(c).copied());
         w.battle_rows = v.as_array().map(|a| a.iter().filter_map(Suggestion::from_row).collect()).unwrap_or_default();
@@ -66,6 +67,14 @@ pub fn refresh_root(w: &mut World) {
                 });
         }
     }
+}
+
+/// The slot's value cut to its first `most` rows (none: as it is).
+fn most_rows(mut v: serde_json::Value, most: Option<usize>) -> serde_json::Value {
+    if let (Some(n), Some(rows)) = (most, v.as_array_mut()) {
+        rows.truncate(n);
+    }
+    v
 }
 
 /// Where a family row's submenu opens: on the suggested spell.
@@ -106,4 +115,24 @@ pub fn family_key(w: &mut World, on: Option<usize>, key: egui::Key) -> bool {
         (Some(_), _) => {}
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A skin's limit keeps the slot's first rows; none, or a value that is no list, is left as it is.
+    #[test]
+    fn most_rows_keeps_the_first() {
+        let v =
+            serde_json::json!([{"kind": "spell", "id": 1}, {"kind": "spell", "id": 2}, {"kind": "ability", "id": 3}]);
+        assert_eq!(most_rows(v.clone(), None), v);
+        assert_eq!(most_rows(v.clone(), Some(8)), v);
+        assert_eq!(
+            most_rows(v.clone(), Some(2)),
+            serde_json::json!([{"kind": "spell", "id": 1}, {"kind": "spell", "id": 2}])
+        );
+        assert_eq!(most_rows(v, Some(0)), serde_json::json!([]));
+        assert_eq!(most_rows(serde_json::Value::Null, Some(2)), serde_json::Value::Null);
+    }
 }
