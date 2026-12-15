@@ -2927,14 +2927,14 @@
         },
         {
           "path": "init.lua",
-          "sha256": "960e87be27027c10bd17d4355f79d2bcaeb02e43884ff523106f16dcbf4c1308",
-          "size": 3306,
+          "sha256": "19f0f20e761ab56639779e5d0bb391c25a25dd78ec3080353b160c75ef79c185",
+          "size": 3582,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/suggestions/init.lua"
         },
         {
           "path": "mod.toml",
-          "sha256": "f12a5c4f4e32da603342e23e18b95ab6dc9dcf3523d199694a2e6a25c0db2d4f",
-          "size": 415,
+          "sha256": "6bf3e08b55a97cd44290d2e43e05551c3ef6dd022e952559e38b7a236f17a29e",
+          "size": 591,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/suggestions/mod.toml"
         },
         {
@@ -2947,7 +2947,7 @@
       "id": "suggestions",
       "kind": "lua",
       "name": "Battle Suggestions",
-      "version": "2.0.1"
+      "version": "2.1.0"
     },
     {
       "authors": [],
