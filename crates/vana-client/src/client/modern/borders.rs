@@ -194,6 +194,13 @@ fn drawn(m: &Modern) -> Style {
     }
 }
 
+/// An edge window's corner radius in the current style, for its frame's free corners and the outline drawn while it is
+/// dragged: the theme's in a drawn style, `own` (the edge window's: 16 open, 7 folded) in the pack's and the game's.
+pub fn edge_radius(m: &Modern, own: u8) -> u8 {
+    let style = if m.art.frame_skinned("window_normal") { Style::Pack } else { drawn(m) };
+    if matches!(style, Style::Retail | Style::Pack) { own } else { m.theme.look.radius as u8 }
+}
+
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners
 /// `round` leaves square. None in the pack style (the edge windows draw theirs there).
 pub fn edge(m: &Modern, ext: Rect, round: CornerRadius) -> Option<Shape> {
