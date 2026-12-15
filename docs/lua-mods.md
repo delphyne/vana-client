@@ -595,7 +595,7 @@ Requires `actions` or `automation`.
 - A shared timer-bar service, through Timers, for Windower's Timers-plugin pattern.
 
 ### 4.14 `audio`
-Play the mod's sound files (16-bit WAV) through our mixer with volume, each under a handle to stop it, set
+Play the mod's sound files (16-bit WAV, Ogg Opus) through our mixer with volume, each under a handle to stop it, set
 its volume and ask whether it still plays; play game sound effects by id; override or mute music. The chime.
 
 ### 4.15 `ipc`, `net`, `client`
