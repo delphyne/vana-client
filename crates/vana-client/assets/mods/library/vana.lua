@@ -640,11 +640,31 @@ function ui.skin.colour(name, colour) end
 ---@param frame {path: string?, top: table?, bottom: table?}|false 
 function ui.skin.frame(name, frame) end
 
---- What can be changed: sprites (name -> {w, h}, logical size), colours (names) and frames (name -> {size, corner}).
----@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>}
+--- Sets one of the modern UI's sizes while the mod is loaded, over the theme's [sizes]: ui, title and small (the point sizes of body text, titles and small print) pad (the room inside a window's frame, 1 the standard), rows (rows', buttons' and tabs' heights as a share of their own) and target (the least height of anything pressed, in points). ui.skin.list().metrics gives each one's standard value and range. false gives the theme's back. Needs ui.native.
+---@param name string 'ui', 'title', 'small', 'pad', 'rows' or 'target'
+---@param value number|false 
+function ui.skin.metric(name, value) end
+
+--- Sets a layout style while the mod is loaded: 'corners' ('avoid': the panels at their given places kept out of a screen's rounded corners, a panel along the bottom edge framed to the glass; on a desktop window, which has none, it changes nothing). A look (borders, rows, tabs) is a theme's. false gives it back. Needs ui.native.
+---@param what string 'corners'
+---@param name string|false a style's name
+function ui.skin.style(what, name) end
+
+--- What can be changed: sprites (name -> {w, h}, logical size), colours (names), frames (name -> {size, corner}), metrics (name -> {standard, min, max}), styles (what -> the styles' names) and panels (panel -> property -> {type, min, max, forms, what}).
+---@return {sprites: table<string, {w: number, h: number}>, colours: string[], frames: table<string, {size: number, corner: number}>, metrics: table<string, {standard: number, min: number, max: number}>, styles: table<string, string[]>, panels: table<string, table<string, table>>}
 function ui.skin.list() end
 
---- Gives back every sprite, colour and frame this mod changed.
+--- Sets how one HUD panel is drawn while the mod is loaded, a property at a time: party (width, row, title, rest, experience, frame, numbers, own), target (form: window or plate; width), where (form: panel or line), network (form: full or meter), status (form: panel or icons), vitals (shown: your HP, MP and TP as a strip over the chat window), macro bar (shown: both macro palettes kept up to click or tap; held: a held palette as the bar's one row), and combat and command, the battle menu and the main menu (width; title: the title row; columns: how many its rows stand in, Up and Down still walking them in order, Left and Right moving between the columns; combat's suggestions: the most rows of a mod's it shows above its commands). The client changes none of them by itself. A property the table leaves out is given back; false gives them all back. ui.skin.list().panels names each with its type and range. Needs ui.native.
+---@param panel string 'party', 'target', 'where', 'network', 'status', 'vitals', 'macro bar', 'combat' or 'command'
+---@param properties table|false the properties to set
+function ui.skin.panel(panel, properties) end
+
+--- Says where a modern panel stands until the player moves it, in place of the client's own place for it, while the mod is loaded, in the shape the layout editor saves: x and y as shares of the screen (x below zero counts its right edge from the right), bottom in place of y for the panels that grow upward; or anchor = {to, from, at, off}: held to panel `to`, the point `from` on this panel ({x, y} shares of its size) on the point `at` on that one, `off` ({x, y} points) apart; or on = panel, gap, dx: stacked on it (its bottom left gap points over the other's top left, dx to the right). A place the player saved comes first. false gives it back. Needs ui.native.
+---@param panel string a panel that moves (ui.native.panels)
+---@param place table|false {x, y, bottom} or {anchor = {to, from, at, off}} or {on, gap, dx}
+function ui.skin.place(panel, place) end
+
+--- Gives back every sprite, colour, frame, metric, style, panel property and place this mod changed.
 function ui.skin.reset() end
 
 --- A player-style look's parts drawn in place of the entity's while the mod is loaded: race (1..8), face, and the model ids of head, body, hands, legs, feet, main, sub, range (as game.entity().look gives them); parts left out stay the entity's. nil clears the mod's look for it; the newest mod's wins. game.entity() still gives the real look.

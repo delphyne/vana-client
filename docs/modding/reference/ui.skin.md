@@ -26,7 +26,11 @@ ui.skin.frame("window_normal", {top = {20, 16, 14, 235}, bottom = {8, 6, 6, 235}
 | [`ui.skin.sprite(name, path)`](#uiskinsprite) | Replaces a sprite with a PNG from your mod's folder. |
 | [`ui.skin.colour(name, colour)`](#uiskincolour) | Sets a palette colour. |
 | [`ui.skin.frame(name, frame)`](#uiskinframe) | Changes a window frame's border and its inside's colours. |
-| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour and frame you can change. |
+| [`ui.skin.metric(name, value)`](#uiskinmetric) | Sets a size: the text's, the room inside a window, or the rows'. |
+| [`ui.skin.style(what, name)`](#uiskinstyle) | Keeps the panels out of a screen's rounded corners. |
+| [`ui.skin.panel(panel, properties)`](#uiskinpanel) | Sets how one HUD panel is drawn: its width, its rows, which parts it shows, its form. |
+| [`ui.skin.place(panel, place)`](#uiskinplace) | Says where a panel stands until the player moves it. |
+| [`ui.skin.list()`](#uiskinlist) | The names of every sprite, colour, frame, metric, style and panel property you can change. |
 | [`ui.skin.reset()`](#uiskinreset) | Gives back everything your mod changed. |
 
 ## `ui.skin.sprite`
@@ -173,6 +177,94 @@ ui.skin.frame("window_normal", {path = "frames/plain.png", top = {30, 30, 36, 24
 ui.skin.frame("window_focused", {path = "frames/plain_lit.png"})
 ```
 
+## `ui.skin.metric`
+
+```lua
+ui.skin.metric(name, value)
+```
+
+Sets one of the modern UI's sizes over the theme's (its `[sizes]`, see [Modern UI themes](../../modern-ui-themes.md)):
+the theme picked in Settings keeps its look, and your mod sets how large it is drawn. Every panel reads them, so the
+whole interface changes at once: smaller text and less room inside the windows make a compact interface, larger ones
+a roomy one. A panel's contents follow the text
+(a row is as tall as its text needs, a column as wide), but widths written for the standard sizes stay, so very
+large text can crowd a window.
+
+| Name | Standard | Range | What it sizes |
+| --- | --- | --- | --- |
+| `ui` | 16 | 6 to 64 | Body text, in points. |
+| `title` | 18 | 6 to 64 | Window titles and headings. |
+| `small` | 14.5 | 6 to 64 | Small print: buttons, notes, tooltips. |
+| `pad` | 1 | 0 to 3 | The room between a window's frame and its contents, as a share of the standard room. |
+| `rows` | 1 | 0.6 to 2 | List rows', buttons' and tabs' heights, as a share of the ones their windows were drawn for. |
+| `target` | 0 | 0 to 64 | The least height of anything pressed, in points; 0 is none. A thin row (a bar, a rule) is at most doubled. |
+
+The standard value is Bronze's; a theme may set its own. These are sizes inside the interface: the player's Interface
+Size setting still scales everything. The sizes stay when the player picks another theme.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | The metric's name. |
+| `value` | `number` or `false` | yes | The size; `false` gives back the theme's. |
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- An unknown name: `no metric "..." (ui.skin.list() names them)`.
+- A value outside the range: `metric "ui" is 6 to 64, not 400`.
+
+**Example**
+
+```lua
+-- A compact interface.
+ui.skin.metric("ui", 14)
+ui.skin.metric("title", 15.5)
+ui.skin.metric("small", 12.5)
+ui.skin.metric("pad", 0.6)
+
+-- Rows and buttons a finger hits surely.
+ui.skin.metric("rows", 1.5)
+ui.skin.metric("target", 44)
+```
+
+## `ui.skin.style`
+
+```lua
+ui.skin.style(what, name)
+```
+
+Picks a layout style. There is one, `"corners"`: whether the panels keep out of a screen's rounded corners. How the
+windows, rows and tabs look is the theme's (see [Modern UI themes](../../modern-ui-themes.md)), not a mod's.
+
+| `what` | Styles |
+| --- | --- |
+| `"corners"` | `ignore` (the standard), `avoid` (on a screen with rounded corners a panel still at the place the client or a skin gave it is moved out of a corner, a panel along the bottom edge is framed to the glass, and the chat line has a little more room under it; a desktop window has no rounded corners, so there it changes nothing) |
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `what` | `string` | yes | `"corners"`. |
+| `name` | `string` or `false` | yes | The style's name; `false` gives it back. |
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- Something other than `"corners"`: `no style "..." (ui.skin.list() names them)`.
+- An unknown style: `corners are ignore, avoid, not "..."`.
+
+**Example**
+
+```lua
+ui.skin.style("corners", "avoid")
+```
+
 ## `ui.skin.list`
 
 ```lua
@@ -188,6 +280,10 @@ What can be changed.
 | `sprites` | `table<string, {w, h}>` | Every sprite by name, with its size in logical pixels. |
 | `colours` | `string[]` | The palette's colour names. |
 | `frames` | `table<string, {size, corner}>` | Every window frame by name, with its size and corner in logical pixels. |
+| `metrics` | `table<string, {standard, min, max}>` | Every metric by name, with its standard value and range. |
+| `styles` | `table<string, string[]>` | The styles of `"corners"`. |
+| `panels` | `table<string, table<string, {type, min, max, forms, what}>>` | Every panel's properties ([`ui.skin.panel`](#uiskinpanel)): `type` is `"boolean"`, `"number"` (with `min` and `max`) or `"form"` (with `forms`, the names), and `what` says what it is. |
+
 
 **Example**
 
@@ -197,13 +293,146 @@ for name, s in pairs(ui.skin.list().sprites) do
 end
 ```
 
+## `ui.skin.panel`
+
+```lua
+ui.skin.panel(panel, properties)
+```
+
+Sets how one of the HUD's panels is drawn while your mod is loaded. Each property is one thing about one panel, and
+each stands alone: a narrower party window, rows without numbers, no title row. The client never changes any of
+them by itself, whatever the screen: a layout for a small screen is a skin that sets them.
+
+A call says everything your mod wants of that panel: a property the table leaves out is given back. Another mod's
+properties of the same panel stay, and where two mods set the same one the newest wins.
+
+| Panel | Property | Type | The client's own | What it is |
+| --- | --- | --- | --- | --- |
+| `party` | `width` | number, 120 to 600 | 340 | The window's width in points. |
+| `party` | `row` | number, 32 to 120 | 60 (an alliance's 50) | A row's height. With numbers a row is never under the client's own; without them it is this, or 40. |
+| `party` | `title` | boolean | `true` | The title row ("Party", "5 / 6"). |
+| `party` | `rest` | boolean | `true` | The rest tick's strip. |
+| `party` | `experience` | boolean | `true` | The experience bar on the frame's top line (it needs the frame). |
+| `party` | `frame` | boolean | `true` | One framed window. `false`: no window, each row a plate of its own with the world showing between them. |
+| `party` | `numbers` | boolean | `true` | A row's HP, MP and TP numbers, its sub job and its status icons. `false`: the job, the name, and thin HP and MP bars; a member elsewhere has the zone's name under the name. |
+| `party` | `own` | boolean | `true` | Your own row in the list. `false` for a skin that shows your HP, MP and TP elsewhere; alone, the list is then not drawn. |
+| `target` | `form` | `"window"`, `"plate"` | `"window"` | The window, or a plate of one line (the name, the distance and HP percent) over a thin bar, the cast under it. |
+| `target` | `width` | number, 160 to 600 | 340 | Its width in points (a plate is never wider than the screen). |
+| `where` | `form` | `"panel"`, `"line"` | `"panel"` | The location panel with its compass, or one line (zone, grid, weather, time, day) on the top row, left of the network box. |
+| `network` | `form` | `"full"`, `"meter"` | `"full"` | The network box with its sent and received figures, or the meter and percentage alone. |
+| `status` | `form` | `"panel"`, `"icons"` | `"panel"` | Your status icons in their panel, or the icons alone along the top row, as many to a row as fit before the location line. |
+| `vitals` | `shown` | boolean | `false` | Your HP, MP and TP as a strip of three bars over the chat window, as well as your row. |
+| `macro bar` | `shown` | boolean | `false` | The macro bar: both macro palettes of the open set kept up over the chat window (Ctrl's row over Alt's), a click or tap running the macro as its key does. A held palette takes its place. |
+| `macro bar` | `held` | boolean | `false` | A held macro palette (Ctrl, Alt, a controller's triggers) drawn as the macro bar's one row, in place of over the chat window. |
+| `combat` | `width` | number, 160 to 600 | 270 (360 with suggestions) | The battle menu's width in points. |
+| `combat` | `title` | boolean | `true` | The title row ("Battle" or "Commands", and the target's name). |
+| `combat` | `suggestions` | number, 0 to 16 | all | The most rows of a mod's (the `battle_rows` slot of [ui.native](ui.native.md), the Battle Suggestions mod's) the menu shows above its commands: the first ones are kept, and 0 shows none. |
+| `combat` | `columns` | number, 1 to 4 | 1 | How many columns the commands stand in: down the first, then down the next. A label is cut to its column. The suggestions keep the menu's whole width. Up and Down walk the commands in their order as before; Left and Right move to the column at that side, and Right does a command's own (Magic's list, Disengage's swap) only from the last column. |
+| `command` | `width` | number, 160 to 600 | 250 | The main menu's width in points. |
+| `command` | `title` | boolean | `true` | The title row. Without it, on a narrow screen, the row that goes back names the open category. |
+| `command` | `columns` | number, 1 to 4 | 1 | How many columns the rows stand in: down the first, then down the next. Up and Down walk them in their order as before; Left and Right move to the column at that side, and open a category or go back only at the menu's edge. A submenu beside the menu stays one column. |
+
+The battle menu's rows take the `rows` and `target` metrics ([`ui.skin.metric`](#uiskinmetric)), as the main
+menu's do. The party properties reach the alliance windows too. Where a panel stands is not a property: see
+[`ui.skin.place`](#uiskinplace).
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `panel` | `string` | yes | `"party"`, `"target"`, `"where"`, `"network"`, `"status"`, `"vitals"`, `"macro bar"`, `"combat"` or `"command"`. |
+| `properties` | `table` or `false` | yes | The properties to set; `false` gives them all back. |
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- A panel with no properties: `no panel with properties "..." (ui.skin.list() names them)`.
+- An unknown property: `party has no property "..." (width, row, ...)`.
+- A value of the wrong kind or out of range: `party.width is a number, 120 to 600`.
+
+**Example**
+
+```lua
+-- A narrow party list for a small screen: plates in place of a window, names over thin bars, and your own
+-- HP, MP and TP as a strip over the chat window in place of your row.
+ui.skin.panel("party", {width = 144, row = 40, title = false, rest = false, experience = false,
+                        frame = false, numbers = false, own = false})
+ui.skin.panel("vitals", {shown = true})
+```
+
+## `ui.skin.place`
+
+```lua
+ui.skin.place(panel, place)
+```
+
+Says where one of the modern UI's panels stands until the player moves it: the place the client would have given
+it is replaced by yours while your mod is loaded. The player can still drag the panel, and a place they have saved
+comes before yours, so this suits a layout for a kind of screen. A place has the shape the layout editor
+(`/uiedit`) saves: a point on the screen, or an anchor holding the panel to another, which it then follows as that
+one moves, grows or folds away. To hold a panel at a point whatever the player does, or to scale or fade it, use
+[`ui.native.place`](ui.native.md#uinativeplace).
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `panel` | `string` | yes | A panel that moves, from `ui.native.panels()`. |
+| `place` | `table` or `false` | yes | `{x, y, bottom}`, `{anchor = {to, from, at, off}}` or `{on, gap, dx}`; `false` gives the place back. |
+
+**`place` fields**
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `x` | `number` | `0` | Its left edge as a share of the screen's width, 0 to 1; below zero its right edge, counted from the right (`-0.03`: 3% in from it). |
+| `y` | `number` | `0` | Its top edge as a share of the screen's height, 0 to 1. |
+| `bottom` | `number` | `0` | For the panels that grow upward (`chat`, `party`): its bottom edge as a share of the screen's height, in place of `y`. |
+| `anchor` | `table` | none | In place of `x` and `y`: held to another panel (below). |
+| `on` | `string` | none | Short for the anchor most panels have: standing on panel `on`, its bottom left over that one's top left. |
+| `gap` | `number` | `4` | With `on`: the points between the two. |
+| `dx` | `number` | `0` | With `on`: how far right of the other's left edge, in points. |
+
+**`anchor` fields**
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `to` | `string` | (needed) | The panel it is held to (a panel that moves, or `vitals` or `macro bar`). |
+| `from` | `{x, y}` | `{0, 0}` | The point on this panel that is held, as shares of its width and height (`{0, 1}`: its bottom left). |
+| `at` | `{x, y}` | `{0, 0}` | The point on the other panel it is held to, the same way (`{1, 0}`: its top right). |
+| `off` | `{x, y}` | `{0, 0}` | Points from that point to this panel's (`{4, 0}`: 4 to the right). |
+
+`{on = "chat", gap = 4}` is `{anchor = {to = "chat", from = {0, 1}, at = {0, 0}, off = {0, -4}}}`.
+
+**Returns** nothing.
+
+**Needs** the `ui.native` permission.
+
+**Errors**
+- A panel that does not move, or an unknown one: `no panel to place "..." (ui.skin.list() names them)`.
+- A share outside its range: `x is a share of the screen, -1 to 1, not ...`.
+- Both `anchor` and `on`: `a place takes anchor or on, not both`.
+- An anchor with no `to`, or one to a panel that does not move: `an anchor needs to`, `no panel to hold to "..."`.
+- An anchor's `from` or `at` not two shares from 0 to 1, or `off` not two numbers: `anchor from is {x, y}, ...`.
+
+**Example**
+
+```lua
+-- A small screen: the party list on the left edge above the chat window, the target near the top's middle.
+ui.skin.place("party", {x = 0.004, bottom = 0.6})
+ui.skin.place("target", {x = 0.28, y = 0.2})
+-- The cast bar under the target, its top left 6 points under the target's bottom left.
+ui.skin.place("cast", {anchor = {to = "target", from = {0, 0}, at = {0, 1}, off = {0, 6}}})
+```
+
 ## `ui.skin.reset`
 
 ```lua
 ui.skin.reset()
 ```
 
-Gives back every sprite, colour and frame your mod changed (other mods' changes stay). Unloading your mod does the
+Gives back every sprite, colour, frame, metric, style, panel property and place your mod changed (other mods' changes stay). Unloading your mod does the
 same.
 
 **Returns** nothing.

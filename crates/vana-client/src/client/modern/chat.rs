@@ -69,8 +69,12 @@ fn shows(tab: u8, mode: u16, battle_in_all: bool) -> bool {
 const KEEP: usize = 300;
 /// The default room: most of the screen's width (the user's arrangement), eight or nine lines.
 fn default_room(ctx: &egui::Context) -> Vec2 {
-    vec2(ctx.content_rect().width() * 0.8715, 174.0)
+    let w = ctx.content_rect().width();
+    // Most of a wide screen; all of one too narrow for anything to stand beside it (a phone's).
+    vec2(if w < NARROW { w } else { w * 0.8715 }, 174.0)
 }
+/// A screen narrower than this gives the chat window its whole width.
+const NARROW: f32 = 700.0;
 /// The font sizes the settings offer.
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 10.0..=32.0;
 /// The tab row's height and the gap under it.
@@ -170,12 +174,13 @@ pub fn line_job(stamp: (&str, Color32), line: &str, base: [u8; 4], font: &FontId
 /// The tabs the settings hide are left out, and those past the button too (the open one stays).
 fn tabs(ui: &mut Ui, m: &Modern, alpha: f32, unread: &[u32; 11], hidden: &[String]) -> (Rect, bool) {
     let tab = m.chat_tab.get();
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), TAB_H), Sense::hover());
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.control(TAB_H)), Sense::hover());
+    let tab_h = m.theme.control(super::tabs::H);
     let font = FontId::proportional(m.theme.small);
     let mut x = row.min.x;
     // The tabs on a baseline up to the settings button; the open one painted last, over the baseline.
     let end = row.max.x - row.height() - 4.0;
-    super::tabs::baseline(ui.painter(), m, Rect::from_min_max(row.min, pos2(end, row.min.y + super::tabs::H)), alpha);
+    super::tabs::baseline(ui.painter(), m, Rect::from_min_max(row.min, pos2(end, row.min.y + tab_h)), alpha);
     let widths: Vec<(usize, f32)> = (0..TABS.len())
         .filter(|&i| tab_shown(hidden, i))
         .map(|i| (i, super::tabs::width(ui, TABS[i].0, &font, 56.0)))
@@ -183,7 +188,7 @@ fn tabs(ui: &mut Ui, m: &Modern, alpha: f32, unread: &[u32; 11], hidden: &[Strin
     let mut open_tab = None;
     for (i, w) in fitting(&widths, tab as usize, end - row.min.x) {
         let name = TABS[i].0;
-        let r = Rect::from_min_size(pos2(x, row.min.y), vec2(w, super::tabs::H));
+        let r = Rect::from_min_size(pos2(x, row.min.y), vec2(w, tab_h));
         x = r.max.x + 3.0;
         let resp = ui.interact(r, ui.scope_id().with(("chat tab", i)), Sense::click());
         let state = super::tabs::State { open: i == tab as usize, hover: resp.hovered(), cursor: false };
@@ -255,7 +260,7 @@ fn settings(
         .fixed_pos(pos2(at.max.x, y))
         .show(ctx, |ui| {
             let bg = ui.painter().add(egui::Shape::Noop);
-            let inner = egui::Frame::NONE.inner_margin(super::MARGIN).show(ui, |ui| {
+            let inner = egui::Frame::NONE.inner_margin(m.theme.margin()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
@@ -722,13 +727,14 @@ pub struct Shown {
 }
 
 /// The window's height without lines: its margins, the tab row and the gap under it.
-fn chrome() -> f32 {
-    super::ROOM_MARGIN.sum().y + TAB_H + GAP
+fn chrome(m: &Modern) -> f32 {
+    // The tab row as `tabs` lays it out: a finger's height in the touch sizes.
+    m.theme.room_margin().sum().y + m.theme.control(TAB_H) + GAP
 }
 
 /// The lines' wrap width for a room: its inside, less a little air at the right.
-fn wrap_width(room: Vec2) -> f32 {
-    room.x - super::ROOM_MARGIN.sum().x - 6.0
+fn wrap_width(m: &Modern, room: Vec2) -> f32 {
+    room.x - m.theme.room_margin().sum().x - 6.0
 }
 
 /// The chat window under the retail log's rule: each wrapped row a new line brings keeps it open a period longer, up to
@@ -753,7 +759,7 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     let battle_in_all = *p.battle_in_all;
     let font = FontId::proportional(*p.chat_font);
     let room = p.room("chat", default_room(p.ctx));
-    let wrap = wrap_width(room);
+    let wrap = wrap_width(m, room);
     let row = p.ctx.fonts_mut(|f| f.row_height(&font));
     let mut rule = w.log_rule;
     rule.cfg.max = (room.y / row).floor().clamp(1.0, 24.0);
@@ -801,7 +807,7 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     }
     let frames = ml.ticker.frames();
     ml.anim.run(&rule, frames);
-    let floor = -chrome() / row;
+    let floor = -chrome(m) / row;
     let target = if ml.anim.lines() > 0 { ml.anim.lines() as f32 } else { floor };
     let mut h = ml.shown.unwrap_or(floor);
     for _ in 0..frames {
@@ -821,6 +827,9 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     let mut v = view(w);
     v.unread = unread(m, w, *p.battle_in_all);
     draw(p, &v, shown, rule.line_open);
+    if p.m.open_log.take() {
+        w.full_log = Some(super::super::logwin::FullLog::open(w.ui_wh.1));
+    }
     chatsel::apply(m, w);
 }
 
@@ -925,8 +934,8 @@ fn full(p: &mut Panels, w: &mut World) {
                 .fold(0.0, f32::max)
         })
     };
-    let height = (bottom - sh * 0.107 - riders).max(chrome() + 4.0 * row);
-    let lines_h = height - chrome();
+    let height = (bottom - sh * 0.107 - riders).max(chrome(m) + 4.0 * row);
+    let lines_h = height - chrome(m);
     let tab = m.chat_tab.get();
     let battle_in_all = *p.battle_in_all;
     // The find (client/mod.rs log_find_events): the tab's lines holding the text, any case.
@@ -967,7 +976,7 @@ fn full(p: &mut Panels, w: &mut World) {
             hovered = resp.hovered();
             let selecting = m.log_sel.borrow().is_some_and(|s| !s.empty());
             clicked = (resp.clicked() && !selecting).then(|| resp.interact_pointer_pos()).flatten();
-            let wrap = wrap_width(room);
+            let wrap = wrap_width(m, room);
             // The chat line in the bottom row while typing.
             let input_r = v.input.as_ref().map(|_| {
                 Rect::from_min_max(pos2(area.min.x, area.max.y - row - 5.0), pos2(area.max.x, area.max.y + 5.0))
@@ -1058,6 +1067,10 @@ fn full(p: &mut Panels, w: &mut World) {
                 icons(&painter, m, line, &galley, at);
             }
             chatsel::log_mouse(m, &resp, &drawn);
+            // In the touch sizes a finger's drag scrolls the log, a row a row of travel (the wheel's rows, below).
+            if m.theme.touch() && resp.dragged() {
+                m.wheel.set(m.wheel.get() + resp.drag_delta().y / row);
+            }
             // The oldest line reached below the top: scrolled past it by this many rows.
             if tab != 0 && y >= lines.max.y + fl.scroll as f32 * row - 0.5 {
                 empty_tab(&painter, m, tab, pos2(area.min.x, lines.max.y - row), size);
@@ -1167,8 +1180,8 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     let space = if v.input.is_some() { row.max(LINE_PAD + TAB_RISE) } else { row };
     let over = if lift { space - row } else { 0.0 };
     let lift = if lift { row + space } else { 0.0 };
-    let total = chrome() + s.rows * row + over;
-    let full = chrome() + s.full * row + over;
+    let total = chrome(m) + s.rows * row + over;
+    let full = chrome(m) + s.full * row + over;
     if total < 0.5 {
         // Gone: what sits on it sits on its bottom.
         let at = p.resolve("chat", &p.place("chat"), 0.0);
@@ -1180,14 +1193,14 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     }
     // Whole pixels: an eased height in fractions moved the bottom edge a pixel back and forth as it changed.
     let ppp = p.ctx.pixels_per_point();
-    let height = ((chrome() + (s.rows * row).max(0.0) + over) * ppp).round() / ppp;
+    let height = ((chrome(m) + (s.rows * row).max(0.0) + over) * ppp).round() / ppp;
     // Rounded down, a height with almost no rows can fall a fraction under the chrome.
-    let lines_h = (height - chrome()).max(0.0);
+    let lines_h = (height - chrome(m)).max(0.0);
     // The lines stand on the window's bottom edge, which stays put while it resizes, on a whole pixel: the layout
     // above them is rounded to pixels from the moving top, which made the text hop a pixel as the height changed.
     let floor = {
         let place = p.place("chat");
-        let y = p.resolve("chat", &place, height).y + height - super::ROOM_MARGIN.bottom as f32;
+        let y = p.resolve("chat", &place, height).y + height - m.theme.room_margin().bottom as f32;
         (y * ppp).round() / ppp
     };
     let mut button = (Rect::NOTHING, false);
@@ -1209,7 +1222,7 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
             button = tabs(ui, m, 1.0, &v.unread, &hidden);
             ui.add_space(GAP);
             let (area, resp) = ui.allocate_exact_size(vec2(ui.available_width(), lines_h), Sense::click_and_drag());
-            let wrap = wrap_width(room);
+            let wrap = wrap_width(m, room);
             let input_r = v.input.as_ref().map(|_| {
                 Rect::from_min_max(pos2(area.min.x, floor - row - LINE_PAD), pos2(area.max.x, floor + LINE_PAD))
             });
@@ -1297,6 +1310,15 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
                 icons(&painter, m, line, &galley, at);
             }
             chatsel::log_mouse(m, &resp, &drawn);
+            // In the touch sizes a finger dragged down over the lines, two rows' travel, asks for the full log
+            // (`panel` opens it): this window shows the newest lines only, and the full log is what scrolls.
+            if m.theme.touch()
+                && resp.dragged()
+                && let (Some(from), Some(at)) = (ui.input(|i| i.pointer.press_origin()), resp.interact_pointer_pos())
+                && at.y - from.y > 2.0 * row
+            {
+                m.open_log.set(true);
+            }
             if newest.is_none() && tab != 0 {
                 empty_tab(&painter, m, tab, pos2(area.min.x, base - row), size);
             }

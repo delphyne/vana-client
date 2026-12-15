@@ -157,7 +157,7 @@ fn list(p: &mut Panels, w: &mut World) {
                         .color(m.theme.color("muted")),
                 );
             }
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click());
             let sprite = match () {
                 _ if k == cursor && sort.is_none() => "controls/list_row_selected",
                 // Hovering lights a row only while the list has the focus (iuse and itmsort2 take it).
@@ -263,7 +263,8 @@ fn list(p: &mut Panels, w: &mut World) {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(hint).size(m.theme.small).color(m.theme.color("gold")));
         }
-        if ui.rect_contains_pointer(ui.max_rect()) {
+        mouse.wheel = super::kit::drag_wheel(ui, m, ui.min_rect(), "items", m.theme.row(ROW));
+        if mouse.wheel == 0.0 && ui.rect_contains_pointer(ui.max_rect()) {
             // The wheel's events (line notches; pixel deltas as 50 points a notch), not egui's smoothed scroll.
             mouse.wheel = ui.input(|i| {
                 i.events

@@ -480,13 +480,16 @@ fn titles_sample(p: &mut Panels) {
 }
 
 fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
+    // The compact layout as it is played, with no menu up: the top row is the status icons', the location line's
+    // and the network box's.
+    let menu = !m.hud.get().where_line;
     let top = crate::client::hudtop::TopView {
         visible: true,
         title: "Status".into(),
-        help: "View status.".into(),
-        alpha: 1.0,
-        shown: true,
-        title_up: true,
+        help: if menu { "View status.".into() } else { String::new() },
+        alpha: if menu { 1.0 } else { 0.0 },
+        shown: menu,
+        title_up: menu,
         net_up: true,
         busy: None,
         pct: 100,
@@ -607,17 +610,19 @@ fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
         jobs: String::new(),
         level: [75, 99, 52, 7][slot % 4],
     };
+    let party = [
+        row(0, "Lenon", 5, true, 0.98, false, vec![]),
+        row(1, "Raven", 1, true, 0.88, false, theirs.clone()),
+        row(2, "Koru", 3, true, 0.62, true, vec![]),
+        row(3, "Wynnefrederique", 4, true, 0.95, false, vec![]),
+        row(4, "Sophronisbanist", 2, false, 1.0, false, vec![]),
+    ];
+    hud::vitals_strip(&mut p, &party);
     hud::party_panel(
         &mut p,
         "party",
         "Party",
-        &[
-            row(0, "Lenon", 5, true, 0.98, false, vec![]),
-            row(1, "Raven", 1, true, 0.88, false, theirs.clone()),
-            row(2, "Koru", 3, true, 0.62, true, vec![]),
-            row(3, "Wynnefrederique", 4, true, 0.95, false, vec![]),
-            row(4, "Sophronisbanist", 2, false, 1.0, false, vec![]),
-        ],
+        &party,
         &[hud::PetRow {
             id: 9,
             name: "FunguarFamiliar".into(),
@@ -808,6 +813,10 @@ fn sample(m: &Modern, ctx: &egui::Context, layout: &mut Layout, opts: &Opts) {
 /// The shot's options: the chat's font size; another body and title face (regular, strong), which also puts a list
 /// panel in place of the frames.
 pub struct Opts {
+    /// Mods' folders: their looks (ui.skin) drawn in place of the pack's, a later one over an earlier where both
+    /// set a thing, with `skin_set` for their settings.
+    pub skin: Vec<std::path::PathBuf>,
+    pub skin_set: Vec<(String, serde_json::Value)>,
     pub chat_font: f32,
     pub font: Option<(std::path::PathBuf, std::path::PathBuf)>,
     pub list: bool,
@@ -821,6 +830,10 @@ pub struct Opts {
     pub edit: bool,
     /// The windows' background opacity.
     pub opacity: f32,
+    /// A finger pointing, with a touch layout's sizes (rows 1.5, target 44).
+    pub touch: bool,
+    /// As with a controller connected: the cursor's badges.
+    pub pad: bool,
     /// A panel of the kit's controls.
     pub kit: bool,
     /// The UI Modes editor.
@@ -870,6 +883,19 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
         m.set_theme(&ctx, name);
     }
     m.set_opacity(opts.opacity);
+    if opts.touch {
+        m.theme.set_metrics(&std::collections::HashMap::from([("rows".into(), 1.5), ("target".into(), 44.0)]));
+        m.theme.set_finger(true);
+    }
+    if !opts.skin.is_empty() {
+        let mut all = super::super::lua::Skin::default();
+        for dir in &opts.skin {
+            let (skin, _) = super::super::lua::skin_alone(dir, &opts.skin_set).map_err(anyhow::Error::msg)?;
+            all.absorb(skin);
+        }
+        m.apply_skin(&ctx, &all);
+    }
+    m.set_pad(opts.pad);
     if let Some(name) = &opts.rows {
         m.row_style.set(super::rows::Style::from_name(name).with_context(|| format!("no row style {name}"))?);
     }
@@ -879,7 +905,7 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     if let Some((r, s)) = &opts.font {
         super::theme::install_fonts_with(&ctx, &m.theme, Some((std::fs::read(r)?, std::fs::read(s)?)));
     }
-    let zoom = m.theme.zoom(height as f32, scale);
+    let zoom = m.theme.zoom([width, height], scale);
     ctx.set_zoom_factor(zoom);
     let bg = backdrop.map(load_png).transpose()?.map(|(size, rgba)| {
         ctx.load_texture(

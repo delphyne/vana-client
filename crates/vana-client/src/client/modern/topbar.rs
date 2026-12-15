@@ -12,6 +12,10 @@ const PAD: f32 = 16.0;
 const H: f32 = 46.0;
 const SIDE: f32 = 200.0;
 const NET: f32 = 168.0;
+/// Ours (not retail): the network box a skin makes a meter (`ui.skin.panel("network", {form = "meter"})`): the meter
+/// and the percentage alone, and the bar's height then.
+const NET_COMPACT: f32 = 92.0;
+const H_COMPACT: f32 = 36.0;
 const GAP: f32 = 4.0;
 /// The legends' and the network numbers' size: small, but readable at any Interface Size.
 const SMALL: f32 = 14.0;
@@ -31,8 +35,13 @@ pub(super) fn draw(p: &mut Panels, v: &TopView) {
     let editing = p.editing;
     if !v.visible && !editing {
         m.top_bar.set(None);
+        m.top_row.set(None);
         return;
     }
+    // A skin's meter form: the network box is its meter and percentage, and the row is lower; the location line and
+    // the status icons share it (hud.rs), told where the box stands (`top_row`).
+    let compact = m.hud.get().net_meter;
+    let (net_w, bar_h) = if compact { (NET_COMPACT, H_COMPACT) } else { (NET, H) };
     let screen = ctx.content_rect();
     let (sw, sh) = (screen.width().max(1.0), screen.height().max(1.0));
     p.retail.insert("titlewin".into(), super::Place { x: PAD / sw, y: PAD / sh, ..Default::default() });
@@ -47,7 +56,7 @@ pub(super) fn draw(p: &mut Panels, v: &TopView) {
     let mut drawn = Vec::new();
     // titlewin: the title, clipped to the box; the content is drawn whatever the fade.
     if title_up {
-        drawn.extend(boxed(p, "titlewin", SIDE, alpha, |ui, r| {
+        drawn.extend(boxed(p, "titlewin", SIDE, bar_h, alpha, |ui, r| {
             let font = FontId::new(m.theme.ui, FontFamily::Name(STRONG.into()));
             ui.painter().with_clip_rect(r.shrink2(vec2(10.0, 0.0))).text(
                 pos2(r.min.x + 12.0, r.center().y),
@@ -60,19 +69,25 @@ pub(super) fn draw(p: &mut Panels, v: &TopView) {
     }
     // helpwind across the room between the two (retail's), its "Help" legend only while fully shown.
     let left = PAD + if title_up { SIDE } else { 0.0 } + GAP;
-    let right = sw - PAD - if net_up { NET + GAP } else { 0.0 };
-    drawn.extend(boxed(p, "helpwind", (right - left).max(SIDE), alpha, |ui, r| {
+    let right = sw - PAD - if net_up { net_w + GAP } else { 0.0 };
+    drawn.extend(boxed(p, "helpwind", (right - left).max(SIDE), bar_h, alpha, |ui, r| {
         if v.shown {
             legend(ui.painter(), m, r, "Help", true);
         }
         help(m, ctx, ui.painter(), r, v);
     }));
+    let mut net = None;
     if net_up {
-        drawn.extend(boxed(p, "netstat", NET, alpha, |ui, r| {
-            if alpha > 0.0 {
+        net = boxed(p, "netstat", net_w, bar_h, alpha, |ui, r| {
+            // The meter form is a plate of its own while the bar's frames are away (no menu up), as the location
+            // line beside it is.
+            if compact && alpha <= 0.0 {
+                super::hud::plate(ui.painter(), m, r, m.theme.color("bronze").gamma_multiply(0.8), false);
+            }
+            if alpha > 0.0 && !compact {
                 legend(ui.painter(), m, r, "Network", false);
             }
-            network(ui.painter(), m, r, v);
+            network(ui.painter(), m, r, v, compact);
             let body = format!(
                 "Connection {}%: it falls while the server sends nothing.\nS {} / R {}: bytes sent and received a second.",
                 v.pct, v.sent, v.recv
@@ -84,20 +99,22 @@ pub(super) fn draw(p: &mut Panels, v: &TopView) {
                 Some(at) if r.contains(at) && free(at) => m.tip_at(ctx, at, "Network", &body),
                 _ => {}
             }
-        }));
+        });
+        drawn.extend(net);
     }
+    m.top_row.set(net.filter(|_| compact));
     // What the boxes at the screen's top (within a box's height of it) cover, for the windows on the top edge.
-    let span = drawn.into_iter().filter(|r| r.min.y <= screen.min.y + H).reduce(|a, b| a.union(b));
+    let span = drawn.into_iter().filter(|r| r.min.y <= screen.min.y + bar_h).reduce(|a, b| a.union(b));
     m.top_bar
         .set(span.filter(|_| alpha > 0.0).map(|r| (Rect::from_min_max(pos2(r.min.x, screen.min.y), r.max), alpha)));
 }
 
-/// One box `width` wide, H tall: its frame faded by `alpha`, `paint` given the frame's rect.
-fn boxed(p: &mut Panels, id: &str, width: f32, alpha: f32, paint: impl FnOnce(&Ui, Rect)) -> Option<Rect> {
+/// One box `width` wide, `h` tall: its frame faded by `alpha`, `paint` given the frame's rect.
+fn boxed(p: &mut Panels, id: &str, width: f32, h: f32, alpha: f32, paint: impl FnOnce(&Ui, Rect)) -> Option<Rect> {
     let show = super::Show { size: vec2(width, 0.0), alpha, inert: true, ..Default::default() };
+    let mg = p.m.theme.margin();
     p.show(id, show, |ui, room| {
-        let mg = super::MARGIN;
-        let (r, _) = ui.allocate_exact_size(vec2(room.x - mg.sum().x, H - mg.sum().y), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(room.x - mg.sum().x, h - mg.sum().y), Sense::hover());
         let frame = Rect::from_min_max(
             r.min - vec2(mg.left as f32, mg.top as f32),
             r.max + vec2(mg.right as f32, mg.bottom as f32),
@@ -159,7 +176,8 @@ fn help(m: &Modern, ctx: &Context, p: &Painter, r: Rect, v: &TopView) {
 }
 
 /// netstat: the meter (four bars by level, the lit step walking as retail's frames do), the percentage, S / R.
-fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView) {
+/// `compact` leaves the sent and received figures out (the box is the meter's and the percentage's width).
+fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView, compact: bool) {
     // Retail's state 2 on the mail page: a Help Desk reply is waiting (/helpdesk shows it).
     if v.gm_reply {
         if let Some(s) = m.art.sprite("icons/help") {
@@ -216,7 +234,7 @@ fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView) {
         1 => m.theme.color("hp"),
         _ => m.theme.color("muted"),
     };
-    let x0 = r.min.x + 14.0;
+    let x0 = r.min.x + if compact { 10.0 } else { 14.0 };
     for k in 0..4 {
         let h = 7.0 + k as f32 * 5.0;
         let bar = Rect::from_min_size(pos2(x0 + k as f32 * 7.0, r.center().y + 11.0 - h), vec2(5.0, h));
@@ -235,9 +253,12 @@ fn network(p: &Painter, m: &Modern, r: Rect, v: &TopView) {
         pos2(x0 + 36.0, r.center().y + 2.0),
         Align2::LEFT_CENTER,
         format!("{}%", v.pct),
-        FontId::proportional(m.theme.ui + 2.0),
+        FontId::proportional(if compact { m.theme.small } else { m.theme.ui + 2.0 }),
         m.theme.color("text"),
     );
+    if compact {
+        return;
+    }
     // S and R in a column, their numbers right-aligned beside them.
     let (lx, nx) = (r.max.x - 66.0, r.max.x - 14.0);
     for (k, (label, n)) in [("S", v.sent), ("R", v.recv)].into_iter().enumerate() {

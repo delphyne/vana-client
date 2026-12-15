@@ -23,6 +23,37 @@ const LIST_W: f32 = 250.0;
 const PAGE_W: f32 = 800.0;
 const FORMS_W: f32 = 370.0;
 const ROW_H: f32 = 30.0;
+/// What the window's frame and a little air take of the screen's width beside its columns.
+const NARROW_ROOM: f32 = 44.0;
+
+/// The columns' widths this frame. A screen wide enough has the list, the page and the page's forms side by side
+/// at their own widths; a narrow one (a phone, a small window) has one column, as wide as the screen gives, and
+/// shows the list, then the mod it opens with a way back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cols {
+    list: f32,
+    page: f32,
+    forms: f32,
+    narrow: bool,
+}
+
+impl Cols {
+    const WIDE: Cols = Cols { list: LIST_W, page: PAGE_W, forms: FORMS_W, narrow: false };
+
+    fn of(ctx: &egui::Context) -> Cols {
+        let room = ctx.content_rect().width() - NARROW_ROOM;
+        if room >= LIST_W + 16.0 + PAGE_W {
+            return Cols::WIDE;
+        }
+        let w = room.min(PAGE_W);
+        Cols { list: w, page: w, forms: w, narrow: true }
+    }
+
+    /// The window's width inside its frame.
+    fn window(self) -> f32 {
+        if self.narrow { self.page } else { LIST_W + 16.0 + PAGE_W }
+    }
+}
 const TABS: [&str; 3] = ["Installed", "Get mods", "DATs"];
 const GET_SRC: [&str; 2] = ["Standard", "Server"];
 const SUBS: [&str; 3] = ["Settings", "Commands", "Permissions"];
@@ -57,6 +88,7 @@ pub struct ModMgr {
     /// False once closed: the app drops it after storing what changed.
     pub open: bool,
     raise: bool,
+    cols: Cols,
     tab: usize,
     /// The picked mod: its place in the installed list.
     sel: usize,
@@ -103,6 +135,7 @@ impl ModMgr {
             pages,
             open: true,
             raise: true,
+            cols: Cols::WIDE,
             tab: 0,
             sel: 0,
             sub: 0,
@@ -1120,6 +1153,8 @@ enum Click {
     Dats(Vec<ModDo>),
     UpdateAll,
     Close,
+    /// A narrow window's page: back to the list of mods.
+    List,
 }
 
 /// A text, colour or key setting (Settings' row `k`): its value in a field (typed in after Enter or a click; a key
@@ -1180,7 +1215,7 @@ fn edit_row(
                 }
             }
             Edit::Key => field(ui, 300.0, click),
-            _ => field(ui, PAGE_W - 40.0, click),
+            _ => field(ui, mm.cols.page - 40.0, click),
         }
         if !r.help.is_empty() {
             ui.add(
@@ -1224,14 +1259,14 @@ fn tag(ui: &Ui, m: &super::Modern, right: egui::Pos2, on: bool) -> f32 {
 
 fn list(ui: &mut Ui, m: &super::Modern, mm: &ModMgr, updates: &[bool], follow: bool, click: &mut Vec<Click>) {
     ui.vertical(|ui| {
-        ui.set_width(LIST_W);
+        ui.set_width(mm.cols.list);
         let placeholder = mm.find.is_empty() && !mm.finding;
         let r = kit::field(
             ui,
             m,
             if placeholder { "Search mods" } else { &mm.find },
             (mm.finding || (mm.focus == Focus::List && !mm.find.is_empty())).then(|| mm.find.chars().count()),
-            LIST_W,
+            mm.cols.list,
             FontId::proportional(m.theme.small),
             Some("icons/find"),
         );
@@ -1282,7 +1317,7 @@ fn list(ui: &mut Ui, m: &super::Modern, mm: &ModMgr, updates: &[bool], follow: b
         if let Some(st) = mm.s.mods_state().filter(|s| s.updates(true) > 0) {
             ui.add_space(6.0);
             let b = Btn { cursor: mm.focus == Focus::All, off: st.waiting(true) == 0, ..Default::default() };
-            if kit::clicked(&kit::button(ui, m, &format!("Update All ({})", st.updates(true)), LIST_W, b), b) {
+            if kit::clicked(&kit::button(ui, m, &format!("Update All ({})", st.updates(true)), mm.cols.list, b), b) {
                 click.push(Click::UpdateAll);
             }
         }
@@ -1304,7 +1339,15 @@ fn page(
     let cur =
         |k: Kind| (mm.focus == Focus::Page).then(|| ks.iter().position(|x| *x == k)).flatten() == Some(mm.at.stop);
     ui.vertical(|ui| {
-        ui.set_width(PAGE_W);
+        ui.set_width(mm.cols.page);
+        if mm.cols.narrow {
+            let back = kit::button(ui, m, "\u{2039} Mods", 0.0, Btn::default());
+            kit::pad_badge(ui.painter(), m, back.rect.right_top() + vec2(-2.0, 2.0), kit::PAD_CANCEL);
+            if back.clicked() {
+                click.push(Click::List);
+            }
+            ui.add_space(6.0);
+        }
         // The head: name, version, the state buttons; the description.
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(&sel.name).size(m.theme.ui + 4.0).color(m.theme.color("gold")));
@@ -1441,9 +1484,17 @@ fn commands(
     }
     let forms_stop = ks.iter().position(|k| *k == Kind::Forms).unwrap_or(2);
     let on_forms = mm.focus == Focus::Page && mm.at.stop == forms_stop;
-    ui.horizontal_top(|ui| {
+    // Side by side; one over the other in a narrow window.
+    let lay = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        if mm.cols.narrow {
+            ui.vertical(|ui| add(ui));
+        } else {
+            ui.horizontal_top(|ui| add(ui));
+        }
+    };
+    lay(ui, &mut |ui| {
         ui.vertical(|ui| {
-            ui.set_width(FORMS_W);
+            ui.set_width(mm.cols.forms);
             let mono = FontId::monospace(m.theme.small);
             let small = FontId::proportional(m.theme.small - 1.0);
             let out = kit::list(
@@ -1486,7 +1537,7 @@ fn commands(
         });
         ui.add_space(16.0);
         ui.vertical(|ui| {
-            ui.set_width(PAGE_W - FORMS_W - 16.0);
+            ui.set_width(if mm.cols.narrow { mm.cols.page } else { PAGE_W - FORMS_W - 16.0 });
             form(ui, m, mm, sel, ks, chips, replies, click);
         });
     });
@@ -1630,7 +1681,7 @@ fn get_mods(
     let tall = ui.ctx().content_rect().height() * 0.45;
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
-            ui.set_width(LIST_W + 16.0 + FORMS_W + 60.0);
+            ui.set_width((LIST_W + 16.0 + FORMS_W + 60.0).min(mm.cols.page));
             let b = Btn { cursor: row == 0, off: busy.is_some(), ..Default::default() };
             if kit::clicked(&kit::button(ui, m, "Install from File...", 0.0, b), b) {
                 click.push(Click::Get(0));
@@ -1775,7 +1826,10 @@ fn get_mods(
                 facts: Vec::new(),
             }),
         };
-        config::details_scrolled(ui, m, &d, tall, pages);
+        // A narrow window has no room for the details beside the list.
+        if !mm.cols.narrow {
+            config::details_scrolled(ui, m, &d, tall, pages);
+        }
     });
 }
 
@@ -1802,6 +1856,9 @@ fn apply(w: &mut World, clicks: Vec<Click>) {
         }
         match c {
             Click::Tab(k) => turn(w, k),
+            Click::List => {
+                (mm.focus, mm.field) = (Focus::List, None);
+            }
             Click::Find => {
                 (mm.finding, mm.focus, mm.field) = (true, Focus::List, None);
             }
@@ -1811,7 +1868,8 @@ fn apply(w: &mut World, clicks: Vec<Click>) {
                 }
                 let Some(mm) = w.modmgr.as_mut() else { return };
                 mm.pick(i);
-                (mm.focus, mm.finding) = (Focus::List, false);
+                // A narrow window shows the list or the page: a pick opens the page.
+                (mm.focus, mm.finding) = (if mm.cols.narrow { Focus::Page } else { Focus::List }, false);
             }
             Click::Point(st) => {
                 (mm.focus, mm.at, mm.field) = (Focus::Page, At::new(st, 0), None);
@@ -1978,10 +2036,12 @@ fn window(p: &mut Panels, mm: &mut ModMgr, sel: Option<&Sel>, replies: &[&str]) 
         })
         .collect();
     let mut help = String::new();
+    mm.cols = Cols::of(p.ctx);
+    let cols = mm.cols;
     p.panel(
         "mods",
         Some(Title { icon: Some("icons/config"), text: "Mods", note: Some("Vana Client"), name: false }),
-        LIST_W + 16.0 + PAGE_W,
+        cols.window(),
         |ui| {
             if let Some(k) = kit::tab_strip(ui, m, "mods tabs", &TABS, mm.tab, false) {
                 click.push(Click::Tab(k));
@@ -2005,8 +2065,17 @@ fn window(p: &mut Panels, mm: &mut ModMgr, sel: Option<&Sel>, replies: &[&str]) 
                         let ks = sel.map_or(Vec::new(), |s| kinds(s, mm.sub, mm.form));
                         let chips = sel.map_or(Vec::new(), |s| form_chips(mm, s, active_field(mm, &ks)));
                         ui.horizontal_top(|ui| {
-                            list(ui, m, mm, &updates, follow, &mut click);
-                            ui.add_space(16.0);
+                            // A narrow window: the list, or the picked mod's page once the keys or a tap go there.
+                            let paged = mm.focus == Focus::Page && sel.is_some();
+                            if !cols.narrow || !paged {
+                                list(ui, m, mm, &updates, follow, &mut click);
+                            }
+                            if cols.narrow && !paged {
+                                return;
+                            }
+                            if !cols.narrow {
+                                ui.add_space(16.0);
+                            }
                             match sel {
                                 Some(s) => page(ui, m, mm, s, &ks, &chips, replies, follow, &mut click),
                                 None => {
@@ -2031,13 +2100,16 @@ fn window(p: &mut Panels, mm: &mut ModMgr, sel: Option<&Sel>, replies: &[&str]) 
                         let cat = config::ModsCatalogue { server: mm.dat_source == ListSource::Server, dual: true };
                         ui.horizontal_top(|ui| {
                             ui.vertical(|ui| {
-                                ui.set_width(LIST_W + 16.0 + FORMS_W + 60.0);
+                                ui.set_width((LIST_W + 16.0 + FORMS_W + 60.0).min(cols.page));
                                 let mut act = Vec::new();
                                 config::mods_page(ui, m, &mm.s, true, follow, &mut act, &cat);
                                 if !act.is_empty() {
                                     click.push(Click::Dats(act));
                                 }
                             });
+                            if cols.narrow {
+                                return;
+                            }
                             ui.add_space(16.0);
                             let d = config::row_detail(&mm.s, mm.s.m_mods.0, &cat).unwrap_or_else(|| Detail {
                                 name: "DATs".into(),
@@ -2056,10 +2128,13 @@ fn window(p: &mut Panels, mm: &mut ModMgr, sel: Option<&Sel>, replies: &[&str]) 
                 if kit::clicked(&kit::button(ui, m, "Close", 90.0, b), b) {
                     click.push(Click::Close);
                 }
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&help).size(m.theme.small).color(m.theme.color("muted")))
-                        .wrap(),
-                );
+                // The key help has no room in a narrow window.
+                if !cols.narrow {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&help).size(m.theme.small).color(m.theme.color("muted")))
+                            .wrap(),
+                    );
+                }
             });
         },
     );
@@ -2183,15 +2258,26 @@ forms = [
     let m = p.m;
     let chips = form_chips(&mm, &sel, None);
     let mut click = Vec::new();
+    // The narrow form as `window` has it: FFXI_SHOT_PAGES its list of mods, else the mod's page.
+    mm.cols = Cols::of(p.ctx);
+    let cols = mm.cols;
+    let listed = cols.narrow && std::env::var_os("FFXI_SHOT_PAGES").is_some();
     p.panel(
         "mods",
         Some(Title { icon: Some("icons/config"), text: "Mods", note: Some("Vana Client"), name: false }),
-        LIST_W + 16.0 + PAGE_W,
+        cols.window(),
         |ui| {
             kit::tab_strip(ui, m, "mods tabs", &TABS, 0, false);
             ui.horizontal_top(|ui| {
-                list(ui, m, &mm, &[false, false, true], false, &mut click);
-                ui.add_space(16.0);
+                if !cols.narrow || listed {
+                    list(ui, m, &mm, &[false, false, true], false, &mut click);
+                }
+                if listed {
+                    return;
+                }
+                if !cols.narrow {
+                    ui.add_space(16.0);
+                }
                 page(ui, m, &mm, &sel, &ks, &chips, &["Look Changer: body shows Kupo Suit."], false, &mut click);
             });
         },

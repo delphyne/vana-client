@@ -63,13 +63,18 @@ fn accent(m: &Modern, frame: &str) -> Color32 {
     }
 }
 
-/// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect.
-fn fill(m: &Modern, frame: &str) -> Color32 {
-    m.bg(m
-        .art
+/// The pack frame's interior colour (its gradient's middle), for the styles that fill a rounded rect and for the
+/// compact layout's plates (hud.rs), which are filled as the windows are.
+pub(super) fn fill(m: &Modern, frame: &str) -> Color32 {
+    m.bg(ground(m, frame))
+}
+
+/// `fill` before the panels' opacity.
+fn ground(m: &Modern, frame: &str) -> Color32 {
+    m.art
         .frame(frame)
         .or_else(|| m.art.frame("window_normal"))
-        .map_or(m.theme.color("surface"), |f| f.gradient[f.gradient.len() / 2]))
+        .map_or(m.theme.color("surface"), |f| f.gradient[f.gradient.len() / 2])
 }
 
 /// A horizontal line from `a` to `b` at `y`, clear at both ends and `c` over its middle half.
@@ -199,6 +204,17 @@ fn drawn(m: &Modern) -> Style {
 pub fn edge_radius(m: &Modern, own: u8) -> u8 {
     let style = if m.art.frame_skinned("window_normal") { Style::Pack } else { drawn(m) };
     if matches!(style, Style::Retail | Style::Pack) { own } else { m.theme.look.radius as u8 }
+}
+
+/// Ours (not retail): `window` for a panel lying along a round glass's bottom edge (corners.rs `on_glass`), for a skin
+/// that keeps the panels out of the screen's corners: in a line-drawn style its lower corners are the glass's, so
+/// its line follows the screen's shape. None for any other panel and in the pack style, whose border is art with
+/// corners of its own.
+pub fn on_glass(m: &Modern, frame: &str, r: Rect, screen: Rect) -> Option<Shape> {
+    let style = m.border_style.get();
+    let (body, low) = super::corners::on_glass(r, screen, m.theme.corner()).filter(|_| style != Style::Pack)?;
+    let top = m.theme.look.radius.round() as u8;
+    Some(Shape::Vec(shapes(m, frame, body, CornerRadius { nw: top, ne: top, sw: low, se: low }, style)))
 }
 
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners

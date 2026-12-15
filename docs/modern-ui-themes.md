@@ -69,7 +69,10 @@ a bundled face (`FiraSans-Regular`, `FiraSans-SemiBold`, `Inter-SemiBold`, `Inte
 
 ### `[sizes]`
 
-Text sizes in points: `ui` (body), `title`, `small`.
+Text sizes in points: `ui` (body), `title`, `small` (6 .. 64). `pad`: the room between a window's frame and its
+contents, as a share of the standard room (0 .. 3, 1 the standard). `rows`: list rows', buttons' and tabs' heights
+as a share of their own (0.6 .. 2); `target`: the least height of anything pressed, in points (0 .. 64, 0 none). A
+touch layout is rows 1.5, target 44. A mod's `ui.skin.metric` sets the same six over the theme's.
 
 ### `[style]`
 
