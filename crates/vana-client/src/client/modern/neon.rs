@@ -12,15 +12,22 @@ fn col(m: &Modern, name: &str) -> Color32 {
 
 /// `r`'s rounded outline, clockwise from the top left corner's start, `seg` points per corner.
 fn outline(r: Rect, rad: f32, seg: usize) -> Vec<Pos2> {
-    let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    outline_rc(r, [rad; 4], seg)
+}
+
+/// `outline` with each corner's own radius: top left, top right, bottom right, bottom left (ours: a panel along a
+/// round glass's bottom edge has the glass's radius at its lower corners only, borders::on_glass).
+fn outline_rc(r: Rect, rads: [f32; 4], seg: usize) -> Vec<Pos2> {
+    let k = |rad: f32| rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let [a, b, c, d] = rads.map(k);
     let centres = [
-        (pos2(r.min.x + rad, r.min.y + rad), std::f32::consts::PI),
-        (pos2(r.max.x - rad, r.min.y + rad), 1.5 * std::f32::consts::PI),
-        (pos2(r.max.x - rad, r.max.y - rad), 0.0),
-        (pos2(r.min.x + rad, r.max.y - rad), 0.5 * std::f32::consts::PI),
+        (pos2(r.min.x + a, r.min.y + a), std::f32::consts::PI, a),
+        (pos2(r.max.x - b, r.min.y + b), 1.5 * std::f32::consts::PI, b),
+        (pos2(r.max.x - c, r.max.y - c), 0.0, c),
+        (pos2(r.min.x + d, r.max.y - d), 0.5 * std::f32::consts::PI, d),
     ];
     let mut v = Vec::with_capacity(4 * (seg + 1));
-    for (c, a0) in centres {
+    for (c, a0, rad) in centres {
         for i in 0..=seg {
             let a = a0 + std::f32::consts::FRAC_PI_2 * i as f32 / seg as f32;
             v.push(c + vec2(a.cos(), a.sin()) * rad);
@@ -31,13 +38,18 @@ fn outline(r: Rect, rad: f32, seg: usize) -> Vec<Pos2> {
 
 /// A rounded rect filled top to bottom from `top` to `bottom` (a fan from its centre: the outline is convex).
 pub fn vgradient(r: Rect, rad: f32, top: Color32, bottom: Color32) -> Shape {
+    vgradient_rc(r, [rad; 4], top, bottom)
+}
+
+/// `vgradient` with each corner's own radius (`outline_rc`'s order).
+fn vgradient_rc(r: Rect, rads: [f32; 4], top: Color32, bottom: Color32) -> Shape {
     if r.width() < 0.5 || r.height() < 0.5 {
         return Shape::Noop;
     }
     let at = |y: f32| top.lerp_to_gamma(bottom, ((y - r.min.y) / r.height()).clamp(0.0, 1.0));
     let mut m = Mesh::default();
     m.colored_vertex(r.center(), at(r.center().y));
-    let pts = outline(r, rad, 6);
+    let pts = outline_rc(r, rads, 6);
     for p in &pts {
         m.colored_vertex(*p, at(p.y));
     }
@@ -50,6 +62,11 @@ pub fn vgradient(r: Rect, rad: f32, top: Color32, bottom: Color32) -> Shape {
 
 /// A rounded rect coloured by its corners (top left, top right, bottom right, bottom left), blended across.
 pub fn wash(r: Rect, rad: f32, c: [Color32; 4]) -> Shape {
+    wash_rc(r, [rad; 4], c)
+}
+
+/// `wash` with each corner's own radius (`outline_rc`'s order).
+fn wash_rc(r: Rect, rads: [f32; 4], c: [Color32; 4]) -> Shape {
     if r.width() < 0.5 || r.height() < 0.5 {
         return Shape::Noop;
     }
@@ -61,7 +78,7 @@ pub fn wash(r: Rect, rad: f32, c: [Color32; 4]) -> Shape {
     };
     let mut m = Mesh::default();
     m.colored_vertex(r.center(), at(r.center()));
-    let pts = outline(r, rad, 6);
+    let pts = outline_rc(r, rads, 6);
     for p in &pts {
         m.colored_vertex(*p, at(*p));
     }
@@ -182,6 +199,9 @@ pub fn window(m: &Modern, frame: &str, body: Rect, rc: CornerRadius) -> Shape {
         return Shape::Noop;
     }
     let look = m.theme.look;
+    // The glass's fill takes each corner's own radius (a panel on a round glass has the glass's at its lower corners
+    // only, borders::on_glass); the beams stand in by the largest.
+    let rads = [rc.nw, rc.ne, rc.se, rc.sw].map(f32::from);
     let rad = rc.nw.max(rc.ne).max(rc.sw).max(rc.se) as f32;
     let t = m.now.get();
     let (edge, glow) = edge_of(m, frame);
@@ -198,11 +218,18 @@ pub fn window(m: &Modern, frame: &str, body: Rect, rc: CornerRadius) -> Shape {
     v.push(halo(body, rc, 22.0 * glow, halo_c.gamma_multiply(0.3 * glow.min(1.5))));
     // The glass: the gradient at the panels' opacity, a wash of the accents from two corners, a sheen over its top.
     let (top, bottom) = (m.bg(col(m, "panel_top")), m.bg(col(m, "panel_bottom")));
-    v.push(vgradient(body, rad, top, bottom));
+    v.push(vgradient_rc(body, rads, top, bottom));
     let (wa, wb) = (col(m, "accent").gamma_multiply(0.07), col(m, "accent2").gamma_multiply(0.09));
-    v.push(wash(body, rad, [wa, Color32::TRANSPARENT, wb, Color32::TRANSPARENT]));
+    v.push(wash_rc(body, rads, [wa, Color32::TRANSPARENT, wb, Color32::TRANSPARENT]));
     let sheen = Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + (body.height() * 0.35).min(48.0)));
-    v.push(vgradient(sheen.shrink2(vec2(1.0, 0.0)), rad, Color32::from_white_alpha(16), Color32::TRANSPARENT));
+    // Over the top only: its lower corners are its upper ones.
+    let sheen_rads = [rads[0], rads[1], rads[1], rads[0]];
+    v.push(vgradient_rc(
+        sheen.shrink2(vec2(1.0, 0.0)),
+        sheen_rads,
+        Color32::from_white_alpha(16),
+        Color32::TRANSPARENT,
+    ));
     // The edge, then the accent beams along the top and bottom.
     let w = look.border.max(0.5);
     v.push(Shape::Rect(RectShape::stroke(body, rc, Stroke::new(w, edge.gamma_multiply(0.85)), StrokeKind::Inside)));
@@ -401,5 +428,26 @@ pub fn tab(p: &Painter, m: &Modern, t: Rect, open: bool, hover: bool, alpha: f32
     } else if hover {
         p.add(vgradient(t, 0.0, Color32::from_white_alpha((14.0 * alpha) as u8), Color32::TRANSPARENT));
         p.add(beam(t.min.x, t.max.x, t.min.y + 0.5, 1.0, a.gamma_multiply(0.5 * alpha), b.gamma_multiply(0.3 * alpha)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A panel on a round glass (borders::on_glass) has small top corners and the glass's at the bottom: the fill's
+    /// outline keeps each corner's own radius (it took the largest for all four, so the chat window's fill had the
+    /// glass's corners at its top), and with one radius it is the outline it was.
+    #[test]
+    fn outline_keeps_each_corners_radius() {
+        let r = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0));
+        let pts = outline_rc(r, [10.0, 10.0, 59.0, 59.0], 6);
+        let near = |p: Pos2| pts.iter().any(|q| q.distance(p) < 0.01);
+        // Each arc's ends: the top corners 10 in, the bottom ones 59 in.
+        assert!(near(pos2(0.0, 10.0)) && near(pos2(10.0, 0.0)), "top left");
+        assert!(near(pos2(390.0, 0.0)) && near(pos2(400.0, 10.0)), "top right");
+        assert!(near(pos2(400.0, 141.0)) && near(pos2(341.0, 200.0)), "bottom right");
+        assert!(near(pos2(59.0, 200.0)) && near(pos2(0.0, 141.0)), "bottom left");
+        assert_eq!(outline_rc(r, [12.0; 4], 6), outline(r, 12.0, 6));
     }
 }

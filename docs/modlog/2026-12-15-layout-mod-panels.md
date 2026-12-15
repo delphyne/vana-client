@@ -16,6 +16,11 @@ client takes none by itself.
 - The location panel's default anchor is the chat window as upstream's, and the macro bar (flush on the vitals
   strip, flush on the chat window) only while a mod shows either (`PLACES_LOOK` bit 2): with the stack hidden the
   layout editor would draw no join between the location panel and the chat window.
+- In the neon style a panel on a round glass (`borders::on_glass`: small top corners, the glass's at the bottom) drew
+  its fill, colour wash and sheen with the largest corner's radius at all four corners (`neon::window` took one
+  radius), so the chat window's fill had the glass's corners at its top under a correct outline (seen on the iPhone
+  Duo, 2026-12-15). They take each corner's own now (`neon::outline_rc`, test `outline_keeps_each_corners_radius`);
+  a window with one radius is drawn as before (the 22 pictures unchanged).
 - `modern-shot --skin <mod folder>` (repeatable, `--skin-set key=value`) runs a mod's entry file and `load` handlers
   with no game (`lua::skin_alone`).
 - Checked by `modern-shot`: the 22 pictures of the workspace's `tools/modern-shots.sh` are byte for byte upstream
