@@ -60,7 +60,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             for (k, r) in v.rows.iter().enumerate() {
                 let row = k as u16 + 1;
                 let on = row == v.cursor && !v.done;
-                let (rect, resp) = ui.allocate_exact_size(vec2(W - 28.0, ROW), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(W - 28.0, m.theme.row(ROW)), Sense::click());
                 let face = match () {
                     _ if on => "controls/list_row_selected",
                     _ if resp.hovered() => "controls/list_row_hover",

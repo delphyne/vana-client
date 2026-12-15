@@ -15,7 +15,10 @@ use egui::{Align2, Color32, FontId, Sense, pos2, vec2};
 
 const W: f32 = 300.0;
 const ROW: f32 = 28.0;
-const TALL: f32 = 15.0 * (ROW + 2.0);
+/// The list's height: 15 rows in the theme's sizes.
+fn tall(m: &super::Modern) -> f32 {
+    15.0 * (m.theme.row(ROW) + 2.0)
+}
 
 pub fn draw(p: &mut Panels, w: &mut World) {
     if !w.modern {
@@ -112,14 +115,17 @@ fn map_markers(p: &mut Panels, w: &mut World) {
             free,
             follow,
             ROW,
-            TALL,
+            tall(m),
             |_| false,
             |ui, row| {
                 let (icon, name) = &v.rows[row.index];
                 if let Some(t) = icon.and_then(|k| m.sprite_icon(ui.ctx(), gu, "menu    keytops3", k)) {
                     ui.painter().image(
                         t,
-                        egui::Rect::from_min_size(row.rect.min + vec2(8.0, (ROW - 16.0) / 2.0), vec2(16.0, 16.0)),
+                        egui::Rect::from_min_size(
+                            row.rect.min + vec2(8.0, (m.theme.row(ROW) - 16.0) / 2.0),
+                            vec2(16.0, 16.0),
+                        ),
                         full,
                         Color32::WHITE,
                     );
@@ -196,14 +202,17 @@ fn map_scan(p: &mut Panels, w: &mut World) {
             free && v.mapscan.is_none(),
             follow,
             ROW,
-            TALL,
+            tall(m),
             |_| false,
             |ui, row| {
                 let (icon, name) = &v.rows[row.index];
                 if let Some(t) = m.sprite_icon(ui.ctx(), gu, "menu    keytops3", *icon) {
                     ui.painter().image(
                         t,
-                        egui::Rect::from_min_size(row.rect.min + vec2(8.0, (ROW - 16.0) / 2.0), vec2(16.0, 16.0)),
+                        egui::Rect::from_min_size(
+                            row.rect.min + vec2(8.0, (m.theme.row(ROW) - 16.0) / 2.0),
+                            vec2(16.0, 16.0),
+                        ),
                         full,
                         Color32::WHITE,
                     );
@@ -274,7 +283,7 @@ fn map_list(p: &mut Panels, w: &mut World) {
             free,
             follow,
             ROW,
-            TALL,
+            tall(m),
             |_| false,
             |ui, row| {
                 let (name, value) = &v.rows[row.index];
@@ -319,10 +328,12 @@ fn plain_rows(
     let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
     ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt(salt).max_height(TALL).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(salt).max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
         for (k, (text, grey)) in rows.iter().enumerate() {
-            let (r, resp) =
-                ui.allocate_exact_size(vec2(W - 14.0, ROW), if focused { Sense::click() } else { Sense::hover() });
+            let (r, resp) = ui.allocate_exact_size(
+                vec2(W - 14.0, m.theme.row(ROW)),
+                if focused { Sense::click() } else { Sense::hover() },
+            );
             let face = match () {
                 _ if k == cursor && focused => "controls/list_row_selected",
                 _ if k == cursor || focused && resp.hovered() => "controls/list_row_hover",
@@ -610,12 +621,12 @@ fn concierge_list(p: &mut Panels, w: &mut World) {
             let seen = egui::Id::unique("concierge cursor seen");
             let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(v.cursor);
             ui.ctx().data_mut(|d| d.insert_temp(seen, v.cursor));
-            egui::ScrollArea::vertical().id_salt("concierge rows").max_height(TALL).auto_shrink([false, true]).show(
+            egui::ScrollArea::vertical().id_salt("concierge rows").max_height(tall(m)).auto_shrink([false, true]).show(
                 ui,
                 |ui| {
                     for (k, r) in v.rows.iter().enumerate() {
                         let (rect, resp) = ui.allocate_exact_size(
-                            vec2(LIST_W - 14.0, ROW),
+                            vec2(LIST_W - 14.0, m.theme.row(ROW)),
                             if focused { Sense::click() } else { Sense::hover() },
                         );
                         let face = match () {
@@ -754,12 +765,12 @@ fn fishing_ranking(p: &mut Panels, w: &mut World) {
             let seen = egui::Id::unique("ranking cursor seen");
             let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
             ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
-            egui::ScrollArea::vertical().id_salt("ranking rows").max_height(TALL).auto_shrink([false, true]).show(
+            egui::ScrollArea::vertical().id_salt("ranking rows").max_height(tall(m)).auto_shrink([false, true]).show(
                 ui,
                 |ui| {
                     for (k, (rank, name, score, extra)) in lines.iter().enumerate() {
                         let (rect, resp) = ui.allocate_exact_size(
-                            vec2(LIST_W - 14.0, ROW),
+                            vec2(LIST_W - 14.0, m.theme.row(ROW)),
                             if focused { Sense::click() } else { Sense::hover() },
                         );
                         let face = match () {
@@ -840,7 +851,7 @@ fn comment(p: &mut Panels, w: &mut World) {
             ui.add_space(4.0);
         }
         for (k, l) in lines.iter().enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(420.0, ROW), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(420.0, m.theme.row(ROW)), Sense::click());
             let face = if k == line { "controls/list_row_selected" } else { "controls/list_row_normal" };
             super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
             let text = if k == line && blink { format!("{l}|") } else { l.clone() };
@@ -895,12 +906,12 @@ fn block_list(p: &mut Panels, w: &mut World) {
             let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
             ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
             let focused = free && !main;
-            egui::ScrollArea::vertical().id_salt("blklist rows").max_height(TALL).auto_shrink([false, true]).show(
+            egui::ScrollArea::vertical().id_salt("blklist rows").max_height(tall(m)).auto_shrink([false, true]).show(
                 ui,
                 |ui| {
                     for (k, name) in rows.iter().enumerate() {
                         let (r, resp) = ui.allocate_exact_size(
-                            vec2(W - 14.0, ROW),
+                            vec2(W - 14.0, m.theme.row(ROW)),
                             if focused { Sense::click() } else { Sense::hover() },
                         );
                         let face = match () {

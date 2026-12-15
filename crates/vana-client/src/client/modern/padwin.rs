@@ -142,7 +142,7 @@ fn list(ui: &mut Ui, m: &super::Modern, p: &PadCfg, click: &mut Option<Click>) {
                     heading(ui, m, g, group.is_empty());
                     group = g;
                 }
-                let (rect, resp) = ui.allocate_exact_size(vec2(LIST_W - 12.0, ROW_H), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(LIST_W - 12.0, m.theme.row(ROW_H)), Sense::click());
                 let on = i == p.row;
                 let face = match () {
                     _ if on => "controls/list_row_selected",

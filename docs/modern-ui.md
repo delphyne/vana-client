@@ -542,6 +542,16 @@ Milestone 1:
 - Panel Opacity (2026-10-27, Settings > Client, config modern_opacity, default 85 %): every window background the layer
   paints (the frame gradient, the other border styles' fill, the edge windows, the auto-translate list); borders and
   text stay opaque.
+- Touch sizes (2026-12-07; theme sizes since 2026-12-15, no setting): the layer's rows, buttons, tabs, fields and
+  sliders at a finger's size come from two theme sizes, `[sizes] rows` (a share of each row's height, 0.6 .. 2) and
+  `target` (the least height of anything pressed, 0 .. 64 points), which a mod sets over the theme's with
+  `ui.skin.metric` (a touch layout: rows 1.5, target 44). `Theme::row(h)` gives a row's height from the one its
+  window was drawn for (times `rows`, and never under `target`, a thin row at most doubled) and `Theme::control(h)` a
+  small control's (`target` at least, no taller than it was); with neither set both give `h` back, and `modern-shot`
+  draws the same pictures as before. `modern-shot --touch` draws rows 1.5, target 44 and a finger. What a finger does
+  (its drag scrolls a list as a wheel does, its tap on a status icon shows a card) goes by what pressed last, a touch
+  or a mouse button (`Theme::touch`, `Modern::ui`), not by the sizes. Not sized by them: the HUD panels, and rows
+  with no height constant of their own. A window's width is not changed.
 - The creator (2026-10-27, modern/lobby.rs creator_screen over client/creator.rs and client/mod.rs, which keep every
   step's rules and keys): one panel where the select list sits, the step's help line and "n/7"; the step's choices as
   rows (the race by its group 6 name, Face / Hair as the stats line's words, the size, job and nation rows'
