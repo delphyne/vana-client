@@ -181,7 +181,8 @@ pub fn window(m: &Modern, frame: &str, r: Rect) -> Shape {
     if style == Style::Pack {
         return paint::window(&f, r, 1.0, m.opacity.get());
     }
-    let rad = if style == Style::Neon { m.theme.look.radius } else { 6.0 };
+    // The theme's radius in every drawn style but the game's art (Retail), whose corners are its pieces'.
+    let rad = if style == Style::Retail { 6.0 } else { m.theme.look.radius };
     Shape::Vec(shapes(m, frame, r, CornerRadius::same(rad as u8), style))
 }
 
@@ -193,11 +194,20 @@ fn drawn(m: &Modern) -> Style {
     }
 }
 
+/// An edge window's corner radius in the current style, for its frame's free corners and the outline drawn while it is
+/// dragged: the theme's in a drawn style, `own` (the edge window's: 16 open, 7 folded) in the pack's and the game's.
+pub fn edge_radius(m: &Modern, own: u8) -> u8 {
+    let style = if m.art.frame_skinned("window_normal") { Style::Pack } else { drawn(m) };
+    if matches!(style, Style::Retail | Style::Pack) { own } else { m.theme.look.radius as u8 }
+}
+
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners
 /// `round` leaves square. None in the pack style (the edge windows draw theirs there).
 pub fn edge(m: &Modern, ext: Rect, round: CornerRadius) -> Option<Shape> {
     let style = if m.art.frame_skinned("window_normal") { Style::Pack } else { drawn(m) };
-    let round = if style == Style::Neon {
+    // Its free corners take the theme's radius as a window's do (ours: they were 16 open and 7 folded in all but
+    // the neon style); the game's art keeps the edge window's own.
+    let round = if !matches!(style, Style::Retail | Style::Pack) {
         let r = m.theme.look.radius as u8;
         let k = |c: u8| if c > 0 { r } else { 0 };
         CornerRadius { nw: k(round.nw), ne: k(round.ne), sw: k(round.sw), se: k(round.se) }
