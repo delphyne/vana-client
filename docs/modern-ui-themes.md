@@ -77,6 +77,7 @@ Text sizes in points: `ui` (body), `title`, `small`.
 |---|---|
 | `frame` | Window frames: `pack`, `hairline`, `gilt`, `corners`, `shadow`, `neon`, `retail` |
 | `rows` | Menu rows: `framed`, `hairline`, `soft`, `gilt`, `bevel`, `neon`, `retail` |
+| `tabs` | Tabs (the chat window's, the windows' tab strips): `raised` (boxes, the open one taller) or `underline` (the labels alone, a rule under the open one) |
 | `controls` | Buttons, fields, item slots, tabs: `pack`, `neon` or `retail` |
 | `gauges` | HP / MP / TP and the other bars: `pack` or `neon` |
 | `radius` | Corner radius of the drawn styles (0 .. 24) |
