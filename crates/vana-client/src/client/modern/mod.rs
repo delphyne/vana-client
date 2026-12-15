@@ -521,7 +521,7 @@ impl Modern {
         self.follow_retail(ctx, gu);
         self.now.set(ctx.input(|i| i.time));
         self.new_frame();
-        let zoom = self.theme.zoom(window[1] as f32, cfg.modern_scale);
+        let zoom = self.theme.zoom(window, cfg.modern_scale);
         // A finger or a mouse, by what pressed last (egui tells a touch from a pointer's button).
         match ctx.input(|i| (i.any_touches(), i.pointer.any_pressed())) {
             (true, _) => self.theme.set_finger(true),
