@@ -78,6 +78,7 @@ struct ThemeFile {
 struct StyleFile {
     frame: Option<String>,
     rows: Option<String>,
+    tabs: Option<String>,
     controls: Option<String>,
     gauges: Option<String>,
     radius: Option<f32>,
@@ -118,6 +119,7 @@ impl ThemeFile {
         };
         keep("style.frame", &mut st.frame, &|x| super::borders::Style::from_name(x).is_some(), "not a frame style");
         keep("style.rows", &mut st.rows, &|x| super::rows::Style::from_name(x).is_some(), "not a row style");
+        keep("style.tabs", &mut st.tabs, &|x| super::tabs::Style::from_name(x).is_some(), "not raised or underline");
         keep(
             "style.controls",
             &mut st.controls,
@@ -144,6 +146,7 @@ impl ThemeFile {
         let (s, o) = (self.style, &mut out.style);
         o.frame = s.frame.or(o.frame.take());
         o.rows = s.rows.or(o.rows.take());
+        o.tabs = s.tabs.or(o.tabs.take());
         o.controls = s.controls.or(o.controls.take());
         o.gauges = s.gauges.or(o.gauges.take());
         o.radius = s.radius.or(o.radius);
@@ -171,6 +174,7 @@ pub enum Chrome {
 pub struct Look {
     pub frame: super::borders::Style,
     pub rows: super::rows::Style,
+    pub tabs: super::tabs::Style,
     pub controls: Chrome,
     pub gauges: Chrome,
     pub radius: f32,
@@ -348,6 +352,7 @@ impl Theme {
         let look = Look {
             frame: st.frame.as_deref().and_then(super::borders::Style::from_name).unwrap_or_default(),
             rows: st.rows.as_deref().and_then(super::rows::Style::from_name).unwrap_or_default(),
+            tabs: st.tabs.as_deref().and_then(super::tabs::Style::from_name).unwrap_or_default(),
             controls: chrome(&st.controls),
             gauges: chrome(&st.gauges),
             radius: st.radius.unwrap_or(6.0).clamp(0.0, 24.0),
@@ -963,6 +968,29 @@ mod tests {
         // Each said, for the player.
         assert_eq!(bad.problems.len(), 3, "{:?}", bad.problems);
         assert!(t.problems.is_empty() && neon.problems.is_empty(), "{:?}", t.problems);
+    }
+
+    /// `[style] tabs`: raised unless a theme says underline, inherited from its base, a bad name left out and said.
+    #[test]
+    fn tabs_style_from_the_theme() {
+        use super::super::tabs::Style;
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let dir = target.join(format!("vana-tabs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Under.toml"), "base = \"Neon\"\n[style]\ntabs = \"underline\"\n").unwrap();
+        std::fs::write(dir.join("Child.toml"), "base = \"Under\"\n").unwrap();
+        std::fs::write(dir.join("Wobbly.toml"), "base = \"Under\"\n[style]\ntabs = \"wobbly\"\n").unwrap();
+        let (under, child, wobbly) =
+            (Theme::named_in(&dir, "Under"), Theme::named_in(&dir, "Child"), Theme::named_in(&dir, "Wobbly"));
+        std::fs::remove_dir_all(&dir).ok();
+        for name in ["Bronze", "Neon", "Retro 1 Blue"] {
+            assert_eq!(Theme::named(name).look.tabs, Style::Raised, "{name}");
+        }
+        assert_eq!(
+            (under.look.tabs, child.look.tabs, wobbly.look.tabs),
+            (Style::Underline, Style::Underline, Style::Underline)
+        );
+        assert_eq!(wobbly.problems.len(), 1, "{:?}", wobbly.problems);
     }
 
     /// A theme font that is no font is left out (egui panics on one), the role keeps its face.
