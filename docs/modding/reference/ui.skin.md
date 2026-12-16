@@ -322,8 +322,9 @@ properties of the same panel stay, and where two mods set the same one the newes
 | `network` | `form` | `"full"`, `"meter"` | `"full"` | The network box with its sent and received figures, or the meter and percentage alone. |
 | `status` | `form` | `"panel"`, `"icons"` | `"panel"` | Your status icons in their panel, or the icons alone along the top row, as many to a row as fit before the location line. |
 | `vitals` | `shown` | boolean | `false` | Your HP, MP and TP as a strip of three bars over the chat window, as well as your row. |
-| `macro bar` | `shown` | boolean | `false` | The macro bar: both macro palettes of the open set kept up over the chat window (Ctrl's row over Alt's), a click or tap running the macro as its key does. A held palette takes its place. |
+| `macro bar` | `shown` | boolean | `false` | The macro bar: both macro palettes of the open set kept up over the chat window (Ctrl's row over Alt's), a click or tap running the macro as its key does. A held palette takes its place, and it is hidden during an event. |
 | `macro bar` | `held` | boolean | `false` | A held macro palette (Ctrl, Alt, a controller's triggers) drawn as the macro bar's one row, in place of over the chat window. |
+| `macro bar` | `labels` | boolean | `true` | Each row's Ctrl or Alt label. Without them their column holds an arrow on each row that turns the macro set, up on Ctrl's row for the previous set and down on Alt's for the next, as the held palette's Up and Down keys do (none on a held palette's one row). |
 | `combat` | `width` | number, 160 to 600 | 270 (360 with suggestions) | The battle menu's width in points. |
 | `combat` | `title` | boolean | `true` | The title row ("Battle" or "Commands", and the target's name). |
 | `combat` | `suggestions` | number, 0 to 16 | all | The most rows of a mod's (the `battle_rows` slot of [ui.native](ui.native.md), the Battle Suggestions mod's) the menu shows above its commands: the first ones are kept, and 0 shows none. |

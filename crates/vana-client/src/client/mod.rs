@@ -2219,6 +2219,17 @@ fn palette_flip_alpha(ticks: f32) -> Option<f32> {
     }
 }
 
+/// The held palette's Down (`next`) or Up, as its key handler in `world_hud` reads retail's ("The palette"): the
+/// book's next or previous set, wrapping round its ten. The modern macro bar's arrows (ours) turn the set here too.
+fn palette_turn(world: &mut World, next: bool) {
+    if let Some(m) = world.macros.as_mut() {
+        let (book, set) = (m.book, m.set);
+        m.switch(book, if next { (set + 1) % 10 } else { (set + 9) % 10 });
+        // The new set's cells show at once (0x101a3d00(1)); the palette then flips (+0x29 = 1).
+        world.palette_flip = Some(Instant::now());
+    }
+}
+
 /// Ours: the double-click time for the modern UI's world clicks (Windows' default).
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -3182,17 +3193,7 @@ fn world_hud(
                             world.palette.3[p] = (world.palette.3[p] + step) % 10;
                             world.sounds.push(crate::audio::Ui::Cursor as u32);
                         }
-                        egui::Key::ArrowDown | egui::Key::ArrowUp => {
-                            if let Some(m) = world.macros.as_mut() {
-                                let (book, set) = (m.book, m.set);
-                                m.switch(
-                                    book,
-                                    if *key == egui::Key::ArrowDown { (set + 1) % 10 } else { (set + 9) % 10 },
-                                );
-                                // The new set's cells show at once (0x101a3d00(1)); the palette then flips (+0x29 = 1).
-                                world.palette_flip = Some(Instant::now());
-                            }
-                        }
+                        egui::Key::ArrowDown | egui::Key::ArrowUp => palette_turn(world, *key == egui::Key::ArrowDown),
                         egui::Key::Enter => {
                             world.sounds.push(crate::audio::Ui::Select as u32);
                             let n = world.palette.3[p] + 10 * p;

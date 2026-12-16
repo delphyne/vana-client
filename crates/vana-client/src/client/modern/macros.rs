@@ -601,8 +601,10 @@ fn held_palette(p: &mut Panels, w: &World) {
 /// Ours (not retail): the macro bar, both palettes of the open set kept up over the chat window, Ctrl's row over
 /// Alt's, for a mouse or a finger. Never up by itself: a skin asks for it (ui.skin.panel("macro bar", {shown =
 /// true})). A click runs the macro as its key does (through the same gate). Hidden while a
-/// held palette is up in its place. Its keys are a held palette's size, or what ten of them fit in on a narrow
-/// screen.
+/// held palette is up in its place, and during an event. Its keys are a held palette's size, or what ten of them
+/// fit in on a narrow screen. Each row is labelled Ctrl or Alt; a skin may leave the labels out (`labels =
+/// false`), and their column then holds an arrow on each row, up on Ctrl's for the previous set and down on Alt's
+/// for the next, as the held palette's Up and Down keys turn it (`palette_turn`).
 fn macro_bar(p: &mut Panels, w: &mut World) {
     const LABEL: f32 = 34.0;
     let (m, ctx) = (p.m, p.ctx);
@@ -611,7 +613,11 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
     let held = (w.palette.0 != 0).then(|| (w.palette.0 as usize - 1, w.palette.3[w.palette.0 as usize - 1]));
     let look = m.hud.get();
     let compact = look.palette_row;
-    if w.lua.hides("macro bar") || (held.is_some() && !compact) || (held.is_none() && !look.macro_bar) {
+    if w.lua.hides("macro bar")
+        || super::super::event::active(w)
+        || (held.is_some() && !compact)
+        || (held.is_none() && !look.macro_bar)
+    {
         return;
     }
     let Some(mac) = w.macros.as_ref() else { return };
@@ -621,20 +627,42 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
     let width = palette_width(key.x) + LABEL + KEY_GAP;
     let keys: Vec<(String, bool)> = (0..20).map(|n| (mac.recs[n].title(), m.macro_off(w, &mac.recs[n]))).collect();
     let mut run = None;
+    let mut turn = None;
     p.panel("macro bar", None, width, |ui| {
         for (pal, label) in ["Ctrl", "Alt"].into_iter().enumerate() {
             if held.is_some_and(|h| h.0 != pal) {
                 continue;
             }
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(LABEL, key.y), Sense::hover());
-                ui.painter().text(
-                    pos2(r.min.x, r.center().y),
-                    Align2::LEFT_CENTER,
-                    label,
-                    FontId::proportional(m.theme.small - 2.0),
-                    m.theme.color("gold"),
-                );
+                if look.macro_labels {
+                    let (r, _) = ui.allocate_exact_size(vec2(LABEL, key.y), Sense::hover());
+                    ui.painter().text(
+                        pos2(r.min.x, r.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        FontId::proportional(m.theme.small - 2.0),
+                        m.theme.color("gold"),
+                    );
+                } else if held.is_none() {
+                    // Up on Ctrl's row, down on Alt's.
+                    let next = pal == 1;
+                    let (r, resp) = ui.allocate_exact_size(vec2(LABEL, key.y), Sense::click());
+                    let c = if resp.hovered() { m.theme.color("focus") } else { m.theme.color("gold") };
+                    let (cx, cy, s) = (r.min.x + LABEL / 2.0 - 2.0, r.center().y, 7.0);
+                    let tip = if next { cy + s * 0.6 } else { cy - s * 0.6 };
+                    let base = if next { cy - s * 0.6 } else { cy + s * 0.6 };
+                    ui.painter().add(egui::Shape::convex_polygon(
+                        vec![pos2(cx - s, base), pos2(cx + s, base), pos2(cx, tip)],
+                        c,
+                        egui::Stroke::NONE,
+                    ));
+                    if resp.clicked() {
+                        turn = Some(next);
+                    }
+                } else {
+                    // A held palette's one row: its set turns by the held keys.
+                    ui.allocate_exact_size(vec2(LABEL, key.y), Sense::hover());
+                }
                 for k in 0..10 {
                     let (title, off) = &keys[pal * 10 + k];
                     let cursor = held.filter(|h| h.1 == k).map(|_| true);
@@ -645,6 +673,9 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
             });
         }
     });
+    if let Some(next) = turn {
+        super::super::palette_turn(w, next);
+    }
     if let Some(n) = run
         && super::super::macro_gate(w)
         && let Some(mac) = w.macros.as_mut()
