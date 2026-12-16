@@ -567,7 +567,7 @@ Milestone 1:
   `rest`, `experience`, `frame` (false: each row a plate of its own), `numbers` (false: the job, the name and thin
   bars; a member elsewhere has the zone's name where the bars would be) and `own` (our own row); the target's
   `form` (plate) and `width`; the location's `form` (line); the network box's (meter); the status icons' (icons);
-  `vitals.shown` (our HP, MP and TP as a strip on the chat window, `own_strip`); the macro bar's `shown` and `held`.
+  `vitals.shown` (our HP, MP and TP as a strip on the chat window, `own_strip`); the macro bar's `shown`, `held` and `labels` (without its labels the bar has arrows that turn the set).
   One `party_panel` draws every combination (`slim_row` for rows without numbers). Where the panels stand is the
   skin's too (`ui.skin.place`, in the place shape the layout editor saves: shares of the screen or an anchor),
   except the places that follow a form:

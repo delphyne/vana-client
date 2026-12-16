@@ -9,6 +9,12 @@ client takes none by itself.
   bottom}`, `{anchor = {to, from, at, off}}` (`ModernAnchor`), or `{on, gap, dx}` for `ModernAnchor::on`.
   `default_place` reads a mod's (`SKIN_PLACES`) before its own; a saved place still comes first. Tested in
   `native_panels_and_skin` (both shapes and their errors).
+- The macro bar (macros.rs `macro_bar`) is hidden during an event (`event::active`, as the favourites strip and the
+  mod windows are), so its keys do not stand over a cutscene. Its `labels` property (true) leaves out the rows'
+  Ctrl and Alt labels, for a touch screen with no keyboard (seen on the iPhone Duo, 2026-12-15: the labels named
+  keys it has not got, and the bar had no way to turn the set); their column then holds an arrow on each row, up
+  on Ctrl's for the previous set and down on Alt's for the next. An arrow turns the set through `palette_turn`,
+  which the held palette's Up and Down keys now call too (the same `Macros::switch` and flip as before).
 - `ui.skin.style("corners", "avoid")` is the one style a mod picks (corners.rs; `screen_corner` is 0 on a desktop
   window, so there it changes nothing). Borders, rows and tabs are a theme's.
 - The network meter form is the top bar's netstat box at 92 x 36; the location line and the status icons follow its
