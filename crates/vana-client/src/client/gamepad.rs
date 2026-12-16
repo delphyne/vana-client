@@ -776,8 +776,17 @@ impl Gamepad {
     pub fn rumble(&mut self, cfg: &Config, focused: bool, sum: i32, dt: f32) {
         let set = settings(cfg, self.retail.as_ref());
         let on = set.on && set.rumble && (focused || set.background);
+        // macOS (not retail): the losses of rumble engines in the background are forgotten on the focus's return.
+        #[cfg(target_os = "macos")]
+        super::gamepad_gc::focus(focused);
         let Some(n) = super::camera::retail_frame(&mut self.rumble_clock, dt, 20.0) else { return };
         if let Some(level) = self.rumble.frame(if on { sum } else { 0 }, n as i32) {
+            // macOS (not retail): with the rumble on, the window focused and a pad playing, an engine is kept ready
+            // once one has been made, so a short pulse does not wait for the engine's start (gamepad_gc::warm).
+            #[cfg(target_os = "macos")]
+            if on && focused && level == 0 && self.active.is_some() {
+                super::gamepad_gc::warm();
+            }
             self.motors(level);
         }
     }
@@ -947,7 +956,7 @@ impl Gamepad {
             // framework's plays (the last one used). With none of its own, gilrs's still stands in, as before.
             #[cfg(target_os = "macos")]
             if self.active.and_then(|id| g.connected_gamepad(id)).is_some_and(|p| mute(&p))
-                && let Some(p) = super::gamepad_gc::state(set.background)
+                && let Some(p) = super::gamepad_gc::state()
             {
                 return Some(p);
             }
@@ -1291,9 +1300,10 @@ mod tests {
     }
 
     /// A connected pad takes the effect: the chat call's level for 0.4 s, then off (run by hand: it needs a pad that
-    /// rumbles, and buzzes it).
+    /// rumbles, and buzzes it). Not on macOS, where `motors` gives the level to gamepad_gc and gilrs makes no effect.
     #[test]
     #[ignore]
+    #[cfg(not(target_os = "macos"))]
     fn rumble_reaches_a_pad() {
         let g = Gilrs::new().unwrap();
         let active = g.gamepads().map(|(id, _)| id).next();
