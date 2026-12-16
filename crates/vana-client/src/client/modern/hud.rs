@@ -953,6 +953,8 @@ pub struct HudLook {
     pub macro_bar: bool,
     /// A held macro palette drawn as the macro bar's one row.
     pub palette_row: bool,
+    /// The macro bar's Ctrl and Alt labels; without them their column holds arrows that turn the set.
+    pub macro_labels: bool,
     /// The battle menu (combat.rs): its width (none: the client's own, wider with suggestions), whether it has
     /// its title row, how many of a mod's rows it shows above its commands (none: all of them), and how many
     /// columns its commands stand in.
@@ -985,6 +987,7 @@ impl Default for HudLook {
             vitals: false,
             macro_bar: false,
             palette_row: false,
+            macro_labels: true,
             combat_width: None,
             combat_title: true,
             combat_suggestions: None,
@@ -1030,6 +1033,7 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("vitals", "shown", Prop::Flag, "your HP, MP and TP as a strip over the chat window as well (false)"),
     ("macro bar", "shown", Prop::Flag, "both macro palettes kept up, to click or tap (false)"),
     ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
+    ("macro bar", "labels", Prop::Flag, "the rows' Ctrl and Alt labels (true), else arrows that turn the set"),
     ("combat", "width", Prop::Num(160.0, 600.0), "the battle menu's width in points (270; 360 with suggestions)"),
     ("combat", "title", Prop::Flag, "the title row (true)"),
     ("combat", "suggestions", Prop::Num(0.0, 16.0), "the most rows of a mod's it shows above its commands (all)"),
@@ -1069,6 +1073,7 @@ impl HudLook {
             vitals: flag("vitals.shown", d.vitals),
             macro_bar: flag("macro bar.shown", d.macro_bar),
             palette_row: flag("macro bar.held", d.palette_row),
+            macro_labels: flag("macro bar.labels", d.macro_labels),
             combat_width: num("combat.width"),
             combat_title: flag("combat.title", d.combat_title),
             combat_suggestions: num("combat.suggestions").map(|n| n.round().clamp(0.0, 16.0) as usize),
@@ -2188,5 +2193,14 @@ mod tests {
                 assert!(PROPS.iter().any(|p| p.0 == panel && p.1 == prop), "{panel}.{prop}");
             }
         }
+    }
+
+    /// The macro bar's labels are the client's own until a skin leaves them out; `labels` is a property it lists.
+    #[test]
+    fn macro_bar_labels_by_skin() {
+        assert!(HudLook::from_props(|_| None).macro_labels);
+        let off = HudLook::from_props(|k| (k == "macro bar.labels").then_some(PropValue::Flag(false)));
+        assert!(!off.macro_labels);
+        assert!(PROPS.iter().any(|p| p.0 == "macro bar" && p.1 == "labels" && matches!(p.2, Prop::Flag)));
     }
 }
