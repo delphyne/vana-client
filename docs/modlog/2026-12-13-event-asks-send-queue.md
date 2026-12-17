@@ -29,5 +29,9 @@
   20 slots, the three that did not fit (and a c2s 0x01A after them) were dropped unsent, and the repeat that made
   the second answer went out before the first answer could have come.
 - Seen in game: the zone-in to Mog Garden (zone 280 event 0x3e8, more missing actors than one batch) starts its
-  event. Not answerable from the client's code: whether the retail client meets the packet order above (it asks
-  for one actor at a time); a capture of the same scene on the retail client would show it.
+  event. On LandSandBoat (mod-dev-utils' `//cs play 258 353`, 2026-12-17), zone 258 event 0x161 played with its
+  actors in costume: the 12 asks went at once with none refused, the answers came in 0.38 s, the event started at
+  0.62 s and no second 0x00E reached its actors. That replay starts the event 8 s after the zone-in, with the queue
+  idle, so it does not recreate the full queue of the case above. Not answerable from the client's code: whether
+  the retail client meets the packet order above (it asks for one actor at a time); a capture of the same scene on
+  the retail client would show it.
