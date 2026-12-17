@@ -22,6 +22,10 @@ const TAU: f32 = std::f32::consts::TAU;
 pub const TALK_RANGE: f32 = 6.0;
 /// FUN_100ad2a0: unanswered 0x016 requests go again after 120 ticks.
 const ASK_AGAIN: f32 = 120.0;
+/// Ours (`actors_ready`): the send queue slots an event's asks leave free, and the datagrams that must have gone
+/// out since an ask before it is repeated.
+const ASK_SPARE: usize = 4;
+const ASK_ROUNDS: u32 = 3;
 /// FUN_1008b680: an actor is turning while its drawn rotation is more than 16/4096 of a turn off.
 const TURN_GAP: f32 = TAU * 16.0 / 4096.0;
 
@@ -724,6 +728,11 @@ pub struct Waiting {
     /// DAT_104755d8: indexes already asked for with 0x016, and the re-send timer DAT_10475ce8.
     asked: HashSet<u16>,
     timer: f32,
+    /// The datagrams that went out since the last ask (`actors_ready`), counted from NetStats::sent as it grows.
+    sent_seen: u64,
+    datagrams: u32,
+    /// Asks went since the last datagram: the net thread may not have counted them yet, so the room is not known.
+    asked_now: bool,
     /// Actors that took part already (+0x120 bit 8), exempt from the hide flags.
     pub joined: HashSet<u32>,
     since: Instant,
@@ -2634,6 +2643,9 @@ pub fn queue(w: &mut World, s: EventStart) {
         blocks: None,
         asked: HashSet::new(),
         timer: ASK_AGAIN,
+        sent_seen: 0,
+        datagrams: 0,
+        asked_now: false,
         joined: HashSet::new(),
         since: Instant::now(),
         cancel: false,
@@ -2723,9 +2735,21 @@ fn actors_ready(w: &World, wt: &mut Waiting, ticks: f32, queued: &HashSet<u32>) 
     // Not retail, which asks for the first missing actor and waits for it: every missing one is asked for at
     // once. With LSB answering only the client's 400 ms datagrams, the San d'Oria opening (29 actors across the
     // city) otherwise froze the player for 12 s before the event began.
+    //
+    // Ours with it: only as many as the send queue has room for now (less ASK_SPARE, left for the game's own
+    // sends), the others on a later frame. Retail's one ask never fills the queue; a dozen on top of a zone-in's
+    // own packets did, and FUN_100fc3c0 refuses what does not fit: those asks were dropped unsent until the timer
+    // asked again, and an 0x01A after them was dropped too (zone 258 event 0x161).
+    let sent = w.net.stats.sent.load(std::sync::atomic::Ordering::Relaxed);
+    if sent != wt.sent_seen {
+        (wt.sent_seen, wt.datagrams, wt.asked_now) = (sent, wt.datagrams.saturating_add(1), false);
+    }
+    // One batch a datagram: by the next one the net thread has counted the batch's slots.
+    let room = if wt.asked_now { 0 } else { super::net::queue_free(&w.net.stats).saturating_sub(ASK_SPARE) };
     let mut asked = 0;
     for b in blocks.iter().filter(|b| bound_block(b, ev)) {
-        if let Some((id, index)) = resolve((w.my_id, w.my_index), b.actor)
+        if asked < room
+            && let Some((id, index)) = resolve((w.my_id, w.my_index), b.actor)
             && !present(id)
             && wt.asked.insert(index)
         {
@@ -2734,13 +2758,17 @@ fn actors_ready(w: &World, wt: &mut Waiting, ticks: f32, queued: &HashSet<u32>) 
         }
     }
     if asked > 0 {
-        wt.timer = ASK_AGAIN;
+        (wt.timer, wt.datagrams, wt.asked_now) = (ASK_AGAIN, 0, true);
         log::info!("event {ev:#x}: asking for {asked} actors after {:.2} s", wt.since.elapsed().as_secs_f32());
     }
     let ready = waiting.is_none();
     if !ready {
         wt.timer -= ticks;
-        if wt.timer < 0.0 {
+        // Ours: the list is not cleared before ASK_ROUNDS datagrams have gone out since the last ask. An ask
+        // leaves in the next datagram and its answer comes after the one that follows, so at the 2000 ms interval
+        // after a zone-in the 120 ticks pass first, and the second ask's answer then came after the event had
+        // started. At the settled 400 ms interval the three datagrams take less than the 120 ticks.
+        if wt.timer < 0.0 && wt.datagrams >= ASK_ROUNDS {
             wt.asked.clear();
             wt.timer = ASK_AGAIN;
         }
