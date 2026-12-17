@@ -917,14 +917,12 @@ impl LiveHost<'_> {
         };
         if model_npc && sub == 0 {
             let source = super::Source::Npc(NpcLook::Model(v(0)));
-            self.w.event_dressed.insert(id);
             if cur.is_none_or(|c| format!("{c:?}") != format!("{source:?}")) {
                 remake_look(self.w, id, source);
             }
             return;
         }
         if model_npc && sub == 1 {
-            self.w.event_dressed.insert(id);
             if let Some(e) = self.w.entities.get_mut(&id) {
                 e.race = (v(0) != 0).then_some(v(0) as u8);
             }
@@ -986,8 +984,6 @@ impl LiveHost<'_> {
             }
             _ => return,
         };
-        // A repeated server look does not undo this while the event runs (`server_look_repeats`).
-        self.w.event_dressed.insert(id);
         if cur.is_none_or(|c| format!("{c:?}") != format!("{source:?}")) {
             remake_look(self.w, id, source);
         }
@@ -3378,7 +3374,6 @@ fn finish(w: &mut World, mut live: Box<Live>, cancelled: bool) {
     // The mods' event_end (ours, not retail's). `cancelled`: the c2s 0x05B went with option 0x40000000, which retail
     // sends under DAT_104881e4 (FUN_100a0660), or it is our idle ending's.
     w.lua.event_end(live.st.start.event, live.st.start.zone, cancelled);
-    w.event_dressed.clear();
     w.screen.release_black();
     // FUN_100ae960: the credits roll closes with the event.
     w.credits = None;
