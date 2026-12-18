@@ -20114,6 +20114,8 @@ fn world_frame(cx: &mut WorldDraw, gfx: &mut Gfx, g: &mut FrameGpu, w: &mut Worl
         world_lighting(cx, w, &mut r, &wf);
         cross_capture(cx, gfx, g, w, &mut r, &wf);
         pose_actors(gfx, g, w, &mut r, &mut wf);
+        // The fork's dev_motion event (lua/dev.rs; not upstream's).
+        lua::dev::motions(w);
         let shadow_modes = shadow_setup(cx, gfx, g, w, &mut r, &mut wf);
         draw_scene(cx, gfx, g, w, &mut r, &wf, shadow_modes);
         draw_effects(cx, gfx, g, w, &mut r, &wf);

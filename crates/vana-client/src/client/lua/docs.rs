@@ -1161,6 +1161,20 @@ pub const FUNCS: &[Func] = &[
         ret: "table?",
     },
     Func {
+        ns: "dev",
+        name: "actor",
+        doc: "The fork's debugging view of an actor (ours, not upstream's; the fields follow the client's structures and may change), or nil when it has no actor: id, source (the model's key as text), loaded, failed, appear, alpha, rgb, scale, event_scale, top, motion (the motion queued last), status_motion, queued_status, queued_rate, motion_lock, motion_link, emote, mouth, weapon_drawn, cloth, anim_slot, pending_scheduler, scheduler {name, ticks, length}, extra_files; with the model loaded also files, part_files, skeleton, bones, parts, animations and regions (every queued motion entry: region, name, frame, frames, speed, rate, weight, blend, count, state).",
+        params: &[("key", "integer", "a server id or an index, as game.entity")],
+        ret: "table?",
+    },
+    Func {
+        ns: "dev",
+        name: "event",
+        doc: "The fork's debugging view of the event under way (ours, not upstream's; the fields follow the client's structures and may change), or nil: id, zone, actor, mode, params; threads (each VM's live threads: actor, slot, prio, pc, op), bodies (where the script holds each actor: actor, pos, dir, tilt, speed, anim_speed, no_ground), bound and hidden (actor ids), idle (actor id -> idle motion), poses (as drawn: actor, pos, yaw, ratio, turning).",
+        params: &[],
+        ret: "table?",
+    },
+    Func {
         ns: "game",
         name: "entity_by_tag",
         doc: "The entity a target tag names (t, st, stpc, stnpc, stpt, stal, bt, pet, me, ht, scan, p0..p5, a10..a25, with or without <>), a player's name or a server id; nil when none.",
@@ -2417,6 +2431,11 @@ pub const EVENTS: &[Event] = &[
         args: &[("id", "integer"), ("zone", "integer"), ("cancelled", "boolean")],
     },
     Event {
+        name: "dev_motion",
+        doc: "The fork's debugging event (ours, not upstream's): an actor's queued motion changed (dev.actor's motion), seen after the frame's posing. An actor seen for the first time raises none.",
+        args: &[("id", "integer"), ("from", "string"), ("to", "string")],
+    },
+    Event {
         name: "message",
         doc: "A line of dialogue opens, in an event or sent by the server outside one: a table with its serial (to match it with message_end), id (in the zone's dialogue), zone, event (nil outside one), speaker (the name shown; nil for none), speaker_id (that entity's id; nil for none), text (the whole message, every page, unwrapped), template (the text with what the game filled in replaced by <player>, <number>, <item> and <key item>; nil when nothing was), fills (each fill's {kind, text}, in order), waiting (it waits for a key) and kind (\"event\", \"npc\" or \"system\").",
         args: &[("message", "table")],
@@ -2546,6 +2565,7 @@ pub const NAMESPACES: &[(&str, &str)] = &[
     ("storage", "The mod's saved data (storage.account, storage.character) and sealed secrets."),
     ("lobby", "The screens before login, for lobby mods."),
     ("settings", "The settings declared in mod.toml."),
+    ("dev", "The fork's debugging view of actors and events (delphyne/vana-client only; not a stable API)."),
 ];
 
 pub const CLASSES: &[Class] = &[

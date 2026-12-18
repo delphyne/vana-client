@@ -73,6 +73,7 @@ actions.cast(spell, target?) -> nil
 | [packets](packets.md) | Watching, changing, blocking and sending game packets. |
 | [devices](devices.md) | USB HID devices by their raw reports. |
 | [client](client.md) | The client program: clipboard, behaviour switches, the window, screenshots, recording, running programs, process priority and CPU cores. |
+| [dev](dev.md) | Fork only: the client's drawing and event state, for debugging (not a stable API). |
 
 ## Mods together
 

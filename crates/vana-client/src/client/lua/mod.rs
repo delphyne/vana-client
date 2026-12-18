@@ -5,6 +5,8 @@
 mod actions;
 mod api;
 pub(super) mod audio;
+/// The fork's debugging API (ours, not upstream's): `dev.actor`, `dev.event`, the `dev_motion` event.
+pub(super) mod dev;
 mod devices;
 mod docs;
 mod draw;
@@ -302,6 +304,8 @@ pub struct Host {
     map: std::cell::RefCell<Option<super::map::Overlay>>,
     /// Events raised by the client since the last mod phase.
     events: Vec<(&'static str, Vec<serde_json::Value>)>,
+    /// The fork's `dev_motion` (dev.rs): the queued motion last seen per actor.
+    dev_motion: std::collections::HashMap<u32, String>,
     /// Lines for mods (a registered command, or /lua), run in the next mod phase, and who ran them.
     typed: Vec<(String, From)>,
     last_frame: Option<std::time::Instant>,

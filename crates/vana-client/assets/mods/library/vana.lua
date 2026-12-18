@@ -43,6 +43,7 @@
 ---| "zone_text" # A zone dialogue line came (s2c 0x036 / 0x02A / 0x027): its id in the install (res.zone_text), its actor, whether MesNum's bit 15 marks it plain, the packet.
 ---| "event_start" # An event (cutscene, NPC talk) is loaded and its script begins (game.event() is non-nil from now): the event's id and zone and the actor it is about, as its start packet has them (s2c 0x032 / 0x033 / 0x034, or the zone-in's 0x00A).
 ---| "event_end" # The event that started is over (game.event() is nil): its id and zone, and whether it was cancelled (by the server or the player, or dropped by a zone change or logout) rather than reaching its own end.
+---| "dev_motion" # The fork's debugging event (ours, not upstream's): an actor's queued motion changed (dev.actor's motion), seen after the frame's posing. An actor seen for the first time raises none.
 ---| "message" # A line of dialogue opens, in an event or sent by the server outside one: a table with its serial (to match it with message_end), id (in the zone's dialogue), zone, event (nil outside one), speaker (the name shown; nil for none), speaker_id (that entity's id; nil for none), text (the whole message, every page, unwrapped), template (the text with what the game filled in replaced by <player>, <number>, <item> and <key item>; nil when nothing was), fills (each fill's {kind, text}, in order), waiting (it waits for a key) and kind ("event", "npc" or "system").
 ---| "message_end" # The message that opened is gone: its table again, and how: "confirm" (the player's key or a mod's advance), "cancel", "timed" (it closed by itself) or "event_end".
 ---| "damage" # A damage number: a battle message that puts one up (main and proc records), whatever the chat filters show.
@@ -272,6 +273,8 @@ binds = {}
 timer = {}
 --- The game's state: our character, the zone, entities, party, items, jobs and more.
 game = {}
+--- The fork's debugging view of actors and events (delphyne/vana-client only; not a stable API).
+dev = {}
 --- Doing things in the game: casting, items, equipment, targeting, moving, menus (actions or automation).
 actions = {}
 --- Game data from the DATs: items, spells, abilities, statuses, zones, messages, names.
@@ -1059,6 +1062,15 @@ function game.treasure() end
 --- The event (cutscene, NPC talk) under way, or nil: {menu = {question, options, cursor}} while it shows a menu (the text as the window reads it; cursor from 1); text = {waiting, open, lines, actor} while it shows a message (waiting: it waits for a key; open: seconds its page has been up; lines: the page as the log wraps it, as the window reads it; actor: the event's NPC, or us, by server id).
 ---@return table?
 function game.event() end
+
+--- The fork's debugging view of an actor (ours, not upstream's; the fields follow the client's structures and may change), or nil when it has no actor: id, source (the model's key as text), loaded, failed, appear, alpha, rgb, scale, event_scale, top, motion (the motion queued last), status_motion, queued_status, queued_rate, motion_lock, motion_link, emote, mouth, weapon_drawn, cloth, anim_slot, pending_scheduler, scheduler {name, ticks, length}, extra_files; with the model loaded also files, part_files, skeleton, bones, parts, animations and regions (every queued motion entry: region, name, frame, frames, speed, rate, weight, blend, count, state).
+---@param key integer a server id or an index, as game.entity
+---@return table?
+function dev.actor(key) end
+
+--- The fork's debugging view of the event under way (ours, not upstream's; the fields follow the client's structures and may change), or nil: id, zone, actor, mode, params; threads (each VM's live threads: actor, slot, prio, pc, op), bodies (where the script holds each actor: actor, pos, dir, tilt, speed, anim_speed, no_ground), bound and hidden (actor ids), idle (actor id -> idle motion), poses (as drawn: actor, pos, yaw, ratio, turning).
+---@return table?
+function dev.event() end
 
 --- The entity a target tag names (t, st, stpc, stnpc, stpt, stal, bt, pet, me, ht, scan, p0..p5, a10..a25, with or without <>), a player's name or a server id; nil when none.
 ---@param tag string 
@@ -1872,6 +1884,7 @@ function settings.get(key) end
 --   zone_text(id: integer, actor: integer, plain: boolean, packet: integer): A zone dialogue line came (s2c 0x036 / 0x02A / 0x027): its id in the install (res.zone_text), its actor, whether MesNum's bit 15 marks it plain, the packet.
 --   event_start(id: integer, zone: integer, actor: integer): An event (cutscene, NPC talk) is loaded and its script begins (game.event() is non-nil from now): the event's id and zone and the actor it is about, as its start packet has them (s2c 0x032 / 0x033 / 0x034, or the zone-in's 0x00A).
 --   event_end(id: integer, zone: integer, cancelled: boolean): The event that started is over (game.event() is nil): its id and zone, and whether it was cancelled (by the server or the player, or dropped by a zone change or logout) rather than reaching its own end.
+--   dev_motion(id: integer, from: string, to: string): The fork's debugging event (ours, not upstream's): an actor's queued motion changed (dev.actor's motion), seen after the frame's posing. An actor seen for the first time raises none.
 --   message(message: table): A line of dialogue opens, in an event or sent by the server outside one: a table with its serial (to match it with message_end), id (in the zone's dialogue), zone, event (nil outside one), speaker (the name shown; nil for none), speaker_id (that entity's id; nil for none), text (the whole message, every page, unwrapped), template (the text with what the game filled in replaced by <player>, <number>, <item> and <key item>; nil when nothing was), fills (each fill's {kind, text}, in order), waiting (it waits for a key) and kind ("event", "npc" or "system").
 --   message_end(message: table, how: string): The message that opened is gone: its table again, and how: "confirm" (the player's key or a mod's advance), "cancel", "timed" (it closed by itself) or "event_end".
 --   damage(actor: integer, target: integer, value: integer, message: integer): A damage number: a battle message that puts one up (main and proc records), whatever the chat filters show.
