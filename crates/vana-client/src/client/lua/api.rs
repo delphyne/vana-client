@@ -1377,6 +1377,8 @@ pub(super) fn install(
         })?,
     )?;
     super::state::install(lua, &game)?;
+    // The fork's debugging API (dev.rs; not upstream's).
+    super::dev::install(lua)?;
     g.set("game", game)?;
 
     // res: the game's static data from its DATs (docs/lua-mods.md 4.9).

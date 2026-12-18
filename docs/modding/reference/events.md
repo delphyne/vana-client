@@ -118,7 +118,7 @@ Some things hold for all of them:
 | [Chat](#chat) | [`chat_message`](#chat_message), [`emote`](#emote), [`examined`](#examined) |
 | [Crafting](#crafting) | [`synth_amount`](#synth_amount), [`synth_result`](#synth_result) |
 | [Items](#items) | [`item_add`](#item_add), [`item_remove`](#item_remove), [`item_change`](#item_change) |
-| [World](#world) | [`zone_change`](#zone_change), [`zone_text`](#zone_text), [`event_start`](#event_start), [`event_end`](#event_end), [`message`](#message), [`message_end`](#message_end), [`time_change`](#time_change), [`day_change`](#day_change), [`moon_change`](#moon_change), [`weather_change`](#weather_change) |
+| [World](#world) | [`zone_change`](#zone_change), [`zone_text`](#zone_text), [`event_start`](#event_start), [`event_end`](#event_end), [`dev_motion`](#dev_motion), [`message`](#message), [`message_end`](#message_end), [`time_change`](#time_change), [`day_change`](#day_change), [`moon_change`](#moon_change), [`weather_change`](#weather_change) |
 | [Sound](#sound) | [`sound_end`](#sound_end) |
 | [Input and UI](#input-and-ui) | [`focus_change`](#focus_change), [`settings_changed`](#settings_changed) |
 | [Network](#network) | [`ipc_message`](#ipc_message), [events from other mods](#events-from-other-mods) |
@@ -767,6 +767,25 @@ events.on("event_start", function(id) playing = id end)
 events.on("event_end", function(id, zone, cancelled)
   playing = nil
   if cancelled then log.info("event " .. id .. " was cut short") end
+end)
+```
+
+## `dev_motion`
+
+**Fork only** (delphyne/vana-client; ours, not upstream's or retail's): for debugging, with
+[`dev.actor`](dev.md#devactor). An actor's queued motion changed since the frame before: the motion the client last
+queued for it (a status motion, a one-shot or a scheduler's). It is raised after each frame's posing. The first time
+an actor is seen (a new actor, or every actor when the mods start) raises nothing.
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `id` | `integer` | The actor's server id. |
+| `from` | `string` | The motion queued before. |
+| `to` | `string` | The motion queued now. |
+
+```lua
+events.on("dev_motion", function(id, from, to)
+  log.debug(("%x: %s -> %s"):format(id, from, to))
 end)
 ```
 
