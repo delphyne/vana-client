@@ -2259,12 +2259,32 @@ impl Host for LiveHost<'_> {
             return self.w.credits.as_ref().is_some_and(|c| !c.done);
         }
         match b {
-            Busy::Scheduler { file, tag, actor, target } => self
-                .w
-                .screen
-                .scheds
-                .iter()
-                .any(|s| s.file == *file && &s.tag == tag && s.actor == *actor && s.target == *target),
+            // Op 0x55 (FUN_100b4950 -> FUN_100b4af0 -> FUN_10062ed0, 30261204_0) holds while the scheduler's file is
+            // not in yet, or while a task of it on (actor, target) is in the effect task list (FUN_10057010). Op 0x45
+            // made that task at once (FUN_10062e20 -> FUN_10056c70), so the wait outlasts its first ops. Ours has two
+            // halves: the camera runner's copy (`screen.scheds`) and the effects task, which starts at the next
+            // effects tick (`on_event_scheduler`'s pending entry). Both count: with only the runner's, a scheduler with
+            // no waits ended at once, and the op 0x52 after the wait dropped the effects task before its ops ran (zone
+            // 230 event 0x3a7's '0000' and its op 0x0e that turns the blur off, so the blur stayed on).
+            Busy::Scheduler { file, tag, actor, target } => {
+                let runner = self
+                    .w
+                    .screen
+                    .scheds
+                    .iter()
+                    .any(|s| s.file == *file && &s.tag == tag && s.actor == *actor && s.target == *target);
+                let who = |a: u32| {
+                    if a == 0 { crate::fx::sched::Who::None } else { crate::fx::sched::Who::Actor(self.wid(a)) }
+                };
+                let (a, t) = (who(*actor), who(*target));
+                runner
+                    || self.w.effects.event_scheduler_running(
+                        *file,
+                        u32::from_le_bytes(crate::dat::generator::fourcc(tag)),
+                        a,
+                        t,
+                    )
+            }
             // Done turning: FUN_10089810 stops the step schedulers.
             Busy::Turning { actor } => {
                 let id = self.wid(*actor);
