@@ -2267,7 +2267,8 @@ impl Host for LiveHost<'_> {
         match b {
             // Op 0x55 (FUN_100b4950 -> FUN_100b4af0 -> FUN_10062ed0, 30261204_0) holds while the scheduler's file is
             // not in yet, or while a task of it on (actor, target) is in the effect task list (FUN_10057010). Op 0x45
-            // made that task at once (FUN_10062e20 -> FUN_10056c70), so the wait outlasts its first ops. Ours has two
+            // made that task at once when it found the scheduler (FUN_10062e20 -> FUN_10056c70; it does not wait for the
+            // file), so the wait outlasts its first ops. Ours has two
             // halves: the camera runner's copy (`screen.scheds`) and the effects task, which starts at the next
             // effects tick (`on_event_scheduler`'s pending entry). Both count: with only the runner's, a scheduler with
             // no waits ended at once, and the op 0x52 after the wait dropped the effects task before its ops ran (zone

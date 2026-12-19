@@ -1,7 +1,9 @@
 ## Event op 0x55 waits for the scheduler's effect task (2026-12-19)
 
 - Op 0x45 (FUN_100b44c0 -> FUN_100b4390 -> FUN_10062e20 -> FUN_10056c70, 30261204_0) makes the scheduler's task in
-  the effect task list at once.
+  the effect task list at once when FUN_10072290 finds the scheduler, after FUN_100731b0 asks for the file. Not
+  read: whether FUN_100731b0 loads the file before it returns. If it does not, a start with the file not in makes
+  no task in the retail client; ours queues the start until the file is in, then runs it.
 - Op 0x55 (FUN_100b4950 -> FUN_100b4af0 -> FUN_10062ed0) reports busy while the scheduler's file is not loaded, or
   while FUN_10057010 finds a task of that scheduler on the (actor, target) pair. So the wait lasts until the task's
   ops have run, including a scheduler with no waits of its own.
