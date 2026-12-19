@@ -1164,6 +1164,12 @@ impl Host for LiveHost<'_> {
                     (p, Some(l)) if p > 1 && total > 0.0 => l / total,
                     _ => 1.0,
                 };
+                // The effects task plays at the same speed (one task in the retail client, FUN_100573e0), so op 0x55's
+                // wait on it ends with the runner's copy.
+                if speed != 1.0 {
+                    let n = u32::from_le_bytes(crate::dat::generator::fourcc(&tag));
+                    self.w.effects.set_event_scheduler_speed(file, n, who[0], who[1], speed);
+                }
                 let sc = &mut self.w.screen;
                 let now = sc.tick;
                 sc.scheds.retain(|x| !(x.file == file && x.tag == tag && x.actor == actor && x.target == target));
