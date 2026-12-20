@@ -888,8 +888,8 @@ impl LiveHost<'_> {
     /// Op 0xb6 (FUN_100b1150) on the event actor's look (0x16: the player's): 0 face (a model NPC's model), 1 race (its
     /// race code), 2..0xa slot sub - 2
     /// (face head body hands legs feet main sub range), 0xb race and slots 0..7, 0xc the fixed model val@2 (type 7),
-    /// 0x16 race, face and slots 1..8 of the player. 0xd / 0xe (race and slots with flags) and the scales 0xf / 0x17
-    /// are not applied yet.
+    /// 0x16 race, face and slots 1..8 of the player, 0xd / 0xe a chocobo look (race and four or five slots), 0xf /
+    /// 0x17 the event actor's / player's scale.
     fn event_look(&mut self, sub: u8, actor: u32, args: &[Arg]) {
         use crate::dat::npc::NpcLook;
         let id = if matches!(sub, 0x16 | 0x17) { self.w.my_id } else { self.wid(actor) };
