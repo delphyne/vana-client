@@ -3081,11 +3081,11 @@ impl Session<'_> {
     }
 
     /// A mod's batches injected before the zone-in, once the session's first datagram after it has gone and is back
-    /// from the hooks: the zone-in's 0x00C / 0x011 go first, and the server never gets a game packet before its zone-in
-    /// answer. Ours, not retail's: retail holds nothing back (the connect, FUN_100fa000, clears the send queue, and
-    /// each datagram, the login's too, carries what is queued: FUN_100fab40 -> FUN_100fdd40). Seen
-    /// in game: a mod's 0x114 sent beside a warp's login, then a logout (MODLOG "A mod's packet injected before the
-    /// zone-in waits for it").
+    /// from the hooks: the zone-in's 0x00C / 0x011 go first, and a mod's packet no longer goes before the server's
+    /// zone-in answer. Ours, not retail's: retail holds nothing back (the connect, FUN_100fa000, clears the send queue,
+    /// and each datagram, the login's too, carries what is queued: FUN_100fab40 -> FUN_100fdd40). Seen in game: a
+    /// mod's 0x114 sent beside a warp's login, then a logout (MODLOG "A mod's packet injected before the zone-in waits
+    /// for it").
     fn send_early(&mut self) -> Result<()> {
         if self.opened && self.away_out == 0 && !self.early.is_empty() {
             let early = std::mem::take(&mut self.early);
