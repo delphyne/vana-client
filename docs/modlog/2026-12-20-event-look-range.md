@@ -19,4 +19,5 @@
   was still made again (his 0x00E look became an event look with the same parts), with range 0's placeholder
   `wep2`, so he played with empty hands. Sub 0x16 kept the player's old range. Op 0xb6 sub 0xa is in 183 places
   across 23 zones' event scripts, sub 0x16 in 12 across zones 210, 232, 236 and 239 (`event-dump` of every zone).
-- Checked by a unit test of the slot setter. Not seen in game yet.
+- Seen in game: the piper holds his pipe in Upper Jeuno event 10151 (from Laila's "That pipe...?") and in
+  Jugner Forest [S] event 107. The slot setter has a unit test.
