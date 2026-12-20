@@ -2908,7 +2908,9 @@ impl Session<'_> {
                     if g == self.sess {
                         self.away_out = self.away_out.saturating_sub(1);
                     }
-                    if g == 0 && !self.opened {
+                    // A mod's batch waits behind the zone-in's first datagram, behind one of ours still at the
+                    // hooks, and behind an older held one, so it never overtakes them (`send_early`).
+                    if g == 0 && (!self.opened || self.away_out > 0 || !self.early.is_empty()) {
                         self.early.extend(packets);
                     } else if (g == 0 || g == self.sess) && !packets.is_empty() {
                         self.map.send(&packets)?;
@@ -3080,18 +3082,20 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// A mod's batches injected before the zone-in, once the session's first datagram after it has gone and is back
-    /// from the hooks: the zone-in's 0x00C / 0x011 go first, and a mod's packet no longer goes before the server's
-    /// zone-in answer. Ours, not retail's: retail holds nothing back (the connect, FUN_100fa000, clears the send queue,
-    /// and each datagram, the login's too, carries what is queued: FUN_100fab40 -> FUN_100fdd40). Seen in game: a
-    /// mod's 0x114 sent beside a warp's login, then a logout (MODLOG "A mod's packet injected before the zone-in waits
-    /// for it").
+    /// A mod's held batches (`commands`), once the session's first timer datagram after the zone-in has gone and no
+    /// batch of ours is at the hooks: in the next datagram, sent at once (it carries what is still unacknowledged too).
+    /// So the zone-in's 0x00C / 0x011 go first, a mod's packet no longer goes before the server's zone-in answer, and
+    /// a mod's packet never overtakes one of ours that went to the hooks before it. Ours, not retail's: retail holds
+    /// nothing back (the connect, FUN_100fa000, clears the send queue, and each datagram, the login's too, carries
+    /// what is queued: FUN_100fab40 -> FUN_100fdd40). Seen in game: a mod's 0x114 sent beside a warp's login, then a
+    /// logout (MODLOG "A mod's packet injected before the zone-in waits for it").
     fn send_early(&mut self) -> Result<()> {
         if self.opened && self.away_out == 0 && !self.early.is_empty() {
             let early = std::mem::take(&mut self.early);
             self.map.send(&early)?;
             self.stats.sent.fetch_add(self.map.bytes_out - self.tx_seen, Relaxed);
             self.tx_seen = self.map.bytes_out;
+            self.publish_waiting();
         }
         Ok(())
     }
@@ -3111,8 +3115,9 @@ impl Session<'_> {
 mod tests {
     use super::*;
 
-    /// A mod's injected batch (session 0) before the zone-in is held, and goes in its own datagram after the
-    /// session's first timer datagram (the zone-in's 0x00C); once that has gone, injected batches go at once again.
+    /// A mod's injected batch (session 0) before the zone-in is held, and goes in the next datagram after the
+    /// session's first timer datagram (the zone-in's 0x00C); after that one goes at once, unless a batch of ours is
+    /// at the hooks, which it then follows.
     #[test]
     fn injected_before_the_zone_in_waits_for_it() {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -3183,6 +3188,7 @@ mod tests {
         assert_eq!((s.early.len(), s.map.pending(), datagrams()), (1, 0, 0));
         // Zoned in, before the send timer: still held.
         s.zoned = true;
+        s.last_send = Instant::now();
         s.queue.push(build(0x00C, &[0u8; 8]));
         step(&mut s);
         assert_eq!((s.early.len(), s.map.pending(), datagrams()), (1, 0, 0));
@@ -3190,10 +3196,20 @@ mod tests {
         s.last_send = Instant::now() - Duration::from_secs(5);
         step(&mut s);
         assert_eq!((s.early.len(), s.map.pending(), datagrams()), (0, 2, 2));
+        // No more timer datagrams in this test (each `datagrams()` waits out its read timeout).
+        s.interval = 60_000;
         // After that an injected batch goes at once.
         commands.send(NetCommand::SendBatch(0, vec![build(0x114, &[])])).unwrap();
         step(&mut s);
         assert_eq!((s.early.len(), s.map.pending(), datagrams()), (0, 3, 1));
+        // While a batch of ours is at the hooks an injected one waits, and follows it when it comes back.
+        s.away_out = 1;
+        commands.send(NetCommand::SendBatch(0, vec![build(0x114, &[])])).unwrap();
+        step(&mut s);
+        assert_eq!((s.early.len(), s.map.pending(), datagrams()), (1, 3, 0));
+        commands.send(NetCommand::SendBatch(1, vec![build(0x05B, &[0u8; 16])])).unwrap();
+        step(&mut s);
+        assert_eq!((s.early.len(), s.away_out, s.map.pending(), datagrams()), (0, 0, 5, 2));
     }
 
     /// LoginState by the 0x00A handler's jump table (0x100fb790): only 3, 4 and 5 are returns from PlayOnline.
