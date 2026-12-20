@@ -25,4 +25,6 @@
   Checked across the game data with a one-off audit: an event sweep of every zone listed the 5418 schedulers that
   ops 0x55, 0xa0, 0xa2, 0xbc, 0xc6, 0xce, 0xd1 and 0xd6 wait on. Each was run in the effects engine with no actors:
   5402 ended 3 to 5 ticks after the runner's length, and the other 16 are not in their files (the entry is dropped
-  after 1 tick). Not covered: ops that wait on a real actor, which the audit ran without. Not seen in game yet.
+  after 1 tick). Not covered: ops that wait on a real actor, which the audit ran without. Seen in game: zone 230
+  event 0x3a7 on a local LandSandBoat server, where the screen goes hazy at Lilisette's "Oh..." and is clear again
+  by Amaura's next line.
