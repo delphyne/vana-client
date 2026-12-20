@@ -5,8 +5,11 @@
   point ends) injected c2s 0x114 as the warp's zone change came: the client sent it in a datagram of its own 43 ms and
   169 ms after the new session's login (0x00A), before the server's answer. The server answered the login twice ("a
   repeated zone-in ignored"), and its reply to our first datagram after the zone-in was 0x00B state 1, a logout. A
-  third time the 0x114 also went early (42 ms after the login), the server answered once, and the zone-in held: the
-  early packet came in both failures but also in one that held, a correlation, not a cause traced in the server.
+  third time the 0x114 also went early (42 ms after the login), the server answered once, and the zone-in held. Later
+  the same day a zone line into the Mog House (0x00B state 3) ended the same way: another mod (gearshift) injected c2s
+  0x051, an equipment set, which went alone 0.2 s after the login's retry and before any answer; the server answered
+  both login datagrams, then sent 0x00B state 1 to our first datagram after the zone-in. So an early mod packet came
+  in all three failures and in one that held: a correlation, not a cause traced in the server.
 - Ours: `client/net.rs` `Session::commands` sent a mod's own batch (`NetCommand::SendBatch` with session 0, from
   `packets.inject_out`) at once, while the timer's datagrams (`send_due`) wait for the zone-in. Such a batch is now
   held in `Session::early` until the session's first timer datagram after the zone-in has gone and is back from the
