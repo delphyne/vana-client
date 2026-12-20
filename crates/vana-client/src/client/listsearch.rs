@@ -17,6 +17,9 @@ pub fn pick_root(w: &mut World, action: Action, target: Option<&str>) {
     w.sounds.push(Se::Select as u32);
     let c = if matches!(action, Action::Spell(_)) { 8 } else { 7 };
     w.held_menu = w.action_menu.take();
+    if let Some(m) = w.held_menu.as_mut() {
+        m.rows = true;
+    }
     super::combat::choose(w, c);
     pick_action(w, action);
     // The member it names starts under the target prompt's cursor.
