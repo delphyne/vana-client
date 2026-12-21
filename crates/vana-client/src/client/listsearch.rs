@@ -11,12 +11,16 @@ use super::{World, items, journal, keyitems, missions, quests};
 use crate::audio::Ui as Se;
 
 /// A suggestion taken from the battle menu (suggest.rs): the menu suspended and Magic or Abilities chosen as their
-/// rows do, then `pick_action` in the window that opened.
-pub fn pick_root(w: &mut World, action: Action, target: Option<&str>) {
+/// rows do, then `pick_action` in the window that opened. `row` is the battle row picked (0-based), for the menu to
+/// come back on (ours, not retail); none from the command palette.
+pub fn pick_root(w: &mut World, action: Action, target: Option<&str>, row: Option<usize>) {
     (w.suggest_sel, w.suggest_sub) = (None, None);
     w.sounds.push(Se::Select as u32);
     let c = if matches!(action, Action::Spell(_)) { 8 } else { 7 };
     w.held_menu = w.action_menu.take();
+    if let Some(m) = w.held_menu.as_mut() {
+        m.row = row;
+    }
     super::combat::choose(w, c);
     pick_action(w, action);
     // The member it names starts under the target prompt's cursor.
@@ -845,8 +849,8 @@ pub fn pick(w: &mut World, h: &Hit, gu: Option<&GameUi>) {
                 return;
             }
             (_, Some(_), _) => items::open_direct(w),
-            (_, None, Kind::Magic) => return pick_root(w, Action::Spell(h.id), None),
-            (_, None, _) => return pick_root(w, Action::Ability(h.id), None),
+            (_, None, Kind::Magic) => return pick_root(w, Action::Spell(h.id), None, None),
+            (_, None, _) => return pick_root(w, Action::Ability(h.id), None, None),
         }
     }
     match h.journal {
