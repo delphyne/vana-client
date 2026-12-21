@@ -2408,22 +2408,31 @@ impl Host for LiveHost<'_> {
     }
 
     /// +0x120 bit 9: the actor has its model object. FUN_1008f830 (30261204_0) sets the bit as it makes the model
-    /// (+0xa0) and clears it when the model can't be made; FUN_100929f0 clears it as it frees the model. Ours: a
-    /// character model loaded and not unloaded since (a failed load has none), the furniture and ships, which are
-    /// drawn from their own files, and doors and lifts, which have no model to wait for (not checked against retail's
-    /// door actors).
+    /// (+0xa0), before the model's files are in, and clears it when the model object can't be made; FUN_100929f0
+    /// clears it as it frees the model. Ours: a character model loaded, or one on its way (a look queued for the
+    /// loader, as `remake_look` queues an event's, or its key loading), and not freed for an unload mark since. A
+    /// failed load counts as none (ours, not retail's: retail keeps the bit when only the files are bad), so a
+    /// scheduler wait on it can't hold the event for ever. Ships count once loaded, doors and lifts always (no model
+    /// to wait for; not checked against the retail client's door actors).
     fn modelled(&self, actor: u32) -> bool {
         if !self.st.models.on() || !self.ready(actor) {
             return false;
         }
         let id = self.wid(actor);
-        if self.w.furniture.pieces.iter().any(|f| f.0 == id) || self.w.ships.actors.contains_key(&id) {
+        if self.w.ships.actors.contains_key(&id)
+            || self.w.entities.get(&id).is_some_and(|e| e.door != 0 || e.lift.is_some())
+        {
             return true;
         }
-        if self.w.entities.get(&id).is_some_and(|e| e.door != 0 || e.lift.is_some()) {
-            return true;
+        if self.w.unloaded.contains_key(&id) {
+            return false;
         }
-        !self.w.unloaded.contains_key(&id) && self.w.actors.get(&id).is_some_and(|a| a.character.is_some())
+        self.w.event_looks.iter().any(|(x, _)| *x == id)
+            || self
+                .w
+                .actors
+                .get(&id)
+                .is_some_and(|a| a.character.is_some() || (!a.failed && self.w.models_loading.contains(&a.key)))
     }
 
     fn name(&self, actor: u32) -> String {

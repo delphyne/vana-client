@@ -10,13 +10,17 @@
   pair. So the wait lasts until the task's ops have run, including a scheduler with no waits of its own.
 - Op 0x52 (FUN_100b49c0 -> FUN_100b4ac0 -> FUN_10062f70 -> FUN_10056ff0) stops the task.
 - Ops 0x45, 0x52 and 0x55 act only when both actors have their model object (+0x120 bit 9), and op 0x55 asks again
-  at each poll. FUN_1008f830 sets the bit as it makes the model (+0xa0) and clears it when the model can't be made;
-  FUN_100929f0 clears it as it frees the model. So a scheduler on an actor with no model neither starts nor holds
-  the event, and a model freed during the wait ends it. `LiveHost::modelled` (which ops 0x45 and 0x55 ask, and ops
-  0x2c, 0x2d, 0x51, 0x6c, 0x76 and 0x99) used to ask only that the actor exists. It now asks for a character model
-  that is loaded and not unloaded since; the furniture and ships count, and doors and lifts (no model to wait for;
-  not checked against the retail client's door actors). Without it, op 0x55 could wait for ever: an effects task's
-  motion op on an actor with no model retries every frame, and effects tasks have no time limit.
+  at each poll. FUN_1008f830 sets the bit as it makes the model (+0xa0), before the model's files are in, and clears
+  it when the model object can't be made; FUN_100929f0 clears it as it frees the model. So a scheduler on an actor
+  with no model neither starts nor holds the event, and a model freed during the wait ends it. `LiveHost::modelled`,
+  which the op 0x45 and op 0x55 families ask (0x45, 0x62, 0x9f, 0xbb, 0xc5, 0xcd, 0xd0, 0xd5; 0x55, 0xa0, 0xa2,
+  0xbc, 0xc6, 0xce, 0xd1, 0xd6), and ops 0x2c, 0x2d, 0x51, 0x6c, 0x76 and 0x99, used to ask only that the actor
+  exists. It now asks for a character model loaded or on its way (a look queued for the loader, as an event's op
+  0xb6 queues one, or its key loading), not freed for an unload mark since; ships count once loaded, and doors and
+  lifts (no model to wait for; not checked against the retail client's door actors). A failed load counts as no
+  model: ours, not retail's, which keeps the bit when only the files are bad. Without that, op 0x55 could wait for
+  ever: an effects task's motion op on an actor with no model retries every frame, and effects tasks have no time
+  limit.
 - Ours: an event scheduler has two halves, the camera runner's copy and the effects task, which starts at the next
   effects tick. The wait used to ask only the runner's copy, which ends at once for a scheduler with no waits.
   The op 0x52 after the wait then dropped the effects task before its ops ran. In zone 230 event 0x3a7 (DAT 57080),
