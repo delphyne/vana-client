@@ -3467,7 +3467,7 @@ fn world_hud(
                         }
                         egui::Key::Enter if on_sugg.is_some() => {
                             if let Some(sg) = on_sugg.and_then(|k| world.battle_rows.get(k)).cloned() {
-                                listsearch::pick_root(world, sg.action, sg.target.as_deref());
+                                listsearch::pick_root(world, sg.action, sg.target.as_deref(), on_sugg);
                             }
                         }
                         egui::Key::Enter => act = row,
