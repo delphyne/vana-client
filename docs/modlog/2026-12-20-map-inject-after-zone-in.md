@@ -25,4 +25,13 @@
   ours.
 - Checked by the test `injected_before_the_zone_in_waits_for_it` (a session against a local socket: nothing sent
   before the zone-in or before the timer, then the timer's datagram and the held one, then an injected batch at once,
-  then one held while a batch of ours is at the hooks and sent after it). Not seen in game yet.
+  then one held while a batch of ours is at the hooks and sent after it).
+- Seen in game (the user, 2026-12-20), with a throwaway test mod that injected c2s 0x114 from its `on_in(0x00A)`
+  hook, that is at the zone-in's s2c 0x00A, before the client's first datagram after it. With this change, two
+  home-point warps (zones 289 to 230, 230 to 231): the client's first datagram after the zone-in carried 0x00C, 0x011
+  and the rest of ours and no 0x114; the 0x114 went in the next one; one zone-in answer, no logout. On the same
+  build with this change's four commits reverted, the same warp (231 to 230): a 0x114 went alone 42 ms after the login,
+  before any answer (not the test mod's, which came at the answer; which mod's was not traced), then both again
+  before our 0x00C, the server answered the login three times ("a repeated zone-in ignored" twice),
+  and its reply to the datagram carrying our 0x00C was 0x00B state 1: back to the character screen. Not checked:
+  the Mog House zone line and the first login with the test mod (it loaded after those zone-ins).
