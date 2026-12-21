@@ -456,7 +456,7 @@ impl Effects {
     }
 
     /// The speed of the scheduler `on_event_scheduler` just queued on (a1, a2): the start op's operand n > 1 makes it
-    /// n / the scheduler's length (FUN_100573e0 +0x9c, 30261204_0), as the camera runner's copy plays it.
+    /// n / the scheduler's length (FUN_100574e0 +0x9c, 30261204_0), as the camera runner's copy plays it.
     pub fn set_event_scheduler_speed(&mut self, file: u32, name: u32, a1: Who, a2: Who, speed: f32) {
         if let Some(p) =
             self.pending.iter_mut().rev().find(|p| p.file == Some(file) && p.name == name && p.a1 == a1 && p.a2 == a2)
