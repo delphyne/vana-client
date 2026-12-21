@@ -1339,9 +1339,7 @@ impl Host for LiveHost<'_> {
                     self.stop_scheduler(id, target, &sched);
                 }
                 self.st.idle.insert(id, name);
-                if let Some(a) = self.w.actors.get_mut(&id).filter(|a| a.character.is_some()) {
-                    a.motion_lock = false;
-                }
+                unlock(self.w, id);
                 if let Some(p) = self.w.actors.get_mut(&id).and_then(|a| a.play.as_mut()) {
                     p.cut();
                 }
@@ -3529,9 +3527,7 @@ fn finish(w: &mut World, mut live: Box<Live>, cancelled: bool) {
         }
         // FUN_100ae4e0 (30261204_0) unbinds each (FUN_1008ef20 -> FUN_100bd6e0), which takes a skeleton actor's op
         // 0xba lock off (FUN_100d5520(0)), so its status motion comes back.
-        if let Some(a) = w.actors.get_mut(id).filter(|a| a.character.is_some()) {
-            a.motion_lock = false;
-        }
+        unlock(w, *id);
     }
     for id in &live.st.despawned {
         w.forget_entity(*id);
@@ -3912,15 +3908,23 @@ pub fn respawned(w: &mut World, id: u32) {
 /// FUN_1008ef20 (30261204_0) from a slot reset: the actor leaves the event (+0x120 bits 7 / 8 off). Its saved state
 /// (+0xd4) goes through FUN_100bd6e0, which takes a skeleton actor's op 0xba lock off (FUN_100d5520(0)).
 pub fn unbind(w: &mut World, id: u32) {
-    if let Some(l) = &mut w.event {
-        let was = l.st.bound.remove(&id);
-        l.st.despawned.remove(&id);
-        l.st.poses.remove(&id);
-        l.st.detached.insert(id);
-        if was && let Some(a) = w.actors.get_mut(&id).filter(|a| a.character.is_some()) {
-            a.motion_lock = false;
-        }
+    let Some(l) = &mut w.event else { return };
+    let was = l.st.bound.remove(&id);
+    l.st.despawned.remove(&id);
+    l.st.poses.remove(&id);
+    l.st.detached.insert(id);
+    if was {
+        unlock(w, id);
     }
+}
+
+/// FUN_100d5520(0): a skeleton actor's op 0xba lock off. A lock the effects queued this frame (`motion_locks`, applied
+/// after the event's update) goes too: retail writes the bit as the op runs, so a clear after it stands.
+fn unlock(w: &mut World, id: u32) {
+    if let Some(a) = w.actors.get_mut(&id).filter(|a| a.character.is_some()) {
+        a.motion_lock = false;
+    }
+    w.effects.motion_locks.retain(|&(i, _)| i != id);
 }
 
 /// An event holds this actor (bound, or taking part while it waits): a despawn waits for the end.
