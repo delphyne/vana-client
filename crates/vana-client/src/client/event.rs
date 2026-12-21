@@ -885,11 +885,10 @@ impl LiveHost<'_> {
         if a == PLAYER { self.w.my_id } else { a }
     }
 
-    /// Op 0xb6 (FUN_100b1150) on the event actor's look (0x16: the player's): 0 face (a model NPC's model), 1 race (its
-    /// race code), 2..0xa slot sub - 2
-    /// (face head body hands legs feet main sub range), 0xb race and slots 0..7, 0xc the fixed model val@2 (type 7),
-    /// 0x16 race, face and slots 1..8 of the player, 0xd / 0xe a chocobo look (race and four or five slots), 0xf /
-    /// 0x17 the event actor's / player's scale.
+    /// Op 0xb6 (FUN_100b1240, 30261204_0) on the event actor's look (0x16: the player's): 0 face (a model NPC's
+    /// model), 1 race (its race code), 2..0xa slot sub - 2 (face head body hands legs feet main sub range), 0xb race
+    /// and slots 0..7, 0xc the fixed model val@2 (type 7), 0x16 race, face and slots 1..8 of the player, 0xd / 0xe a
+    /// chocobo look (race and four or five slots), 0xf / 0x17 the event actor's / player's scale.
     fn event_look(&mut self, sub: u8, actor: u32, args: &[Arg]) {
         use crate::dat::npc::NpcLook;
         let id = if matches!(sub, 0x16 | 0x17) { self.w.my_id } else { self.wid(actor) };
@@ -5114,8 +5113,9 @@ pub fn source_line(w: &mut World, source: u16, id: u16, num: [u32; 5], mode: u8,
     }
 }
 
-/// Op 0xb6's slot words (FUN_100b1150): slot k (face head body hands legs feet main sub range) is the word at
-/// +0xfc + 2k, +0x10c the range for k = 8; the model loader (FUN_100d2f60) reads the id from its low 12 bits.
+/// Op 0xb6's slot words (FUN_100b1240, 30261204_0): slot k (face head body hands legs feet main sub range) is the
+/// word at +0xfc + 2k, +0x10c the range for k = 8; the model loader (FUN_100d3050, 30261204_0) reads the id from its
+/// low 12 bits.
 fn set_look_slot(l: &mut crate::dat::character::Look, slot: usize, val: u16) {
     let val = val & 0x0fff;
     match slot {
