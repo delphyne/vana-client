@@ -178,8 +178,14 @@ pub(super) fn install(lua: &Lua, ui: &Table, mod_id: &str) -> mlua::Result<()> {
                 return Ok(None);
             }
             let row = w.suggest_sel.filter(|&k| k < w.battle_rows.len());
-            to_lua(lua, &serde_json::json!({"row": row.map(|k| k + 1), "sub": row.and(w.suggest_sub).map(|c| c + 1)}))
-                .map(Some)
+            // `follows`: the cursor stays on its row when the rows change (suggest::follow), so a mod may put new
+            // rows above it.
+            let v = serde_json::json!({
+                "row": row.map(|k| k + 1),
+                "sub": row.and(w.suggest_sub).map(|c| c + 1),
+                "follows": true,
+            });
+            to_lua(lua, &v).map(Some)
         })?,
     )?;
     t.set(

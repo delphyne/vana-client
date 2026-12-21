@@ -289,7 +289,9 @@ The modern battle menu while it shows its commands (no target prompt over it), a
 
 **Returns** `table?`: `nil` while the menu is not up (or in the classic UI); otherwise `{row, sub}`: `row` the
 `battle_rows` row under the cursor (1-based; nil when the cursor is on the commands), `sub` the cursor in that row's
-open submenu (1-based; nil when it is not open).
+open submenu (1-based; nil when it is not open), and `follows`, `true`: when the rows change, the cursor stays on its
+row (see the `battle_rows` slot), so a mod may put a new row above the one under the cursor. A client without it
+keeps the cursor on the same row number, where a new row above would slide under it.
 
 **Example**
 
@@ -432,7 +434,7 @@ your mod unloads. If two mods fill one slot, the last call wins; a mod's `nil` o
 | `"clock"` | `{earth, moon_name, moon, next_day, next_minutes}`, the table [`game.clock`](game.md#gameclock) returns | Beside the game's clock: Earth time, the moon's percent and the next day (the modern location panel puts it on one line, the moon's name in its tooltip). |
 | `"target_distance"` | `number`, in yalms | The target window: left of the HP gauge in the classic UI (targets with a gauge), beside the name in the modern one. Shown with one decimal. |
 | `"target_hpp"` | `number`, a percent | The classic target window's right edge, on the gauge's row, in the HP colour. The modern one always shows the percent. |
-| `"battle_rows"` | a list of up to 8 rows | The modern battle menu, above its commands, as the menu's rows: the action's icon and name (or `label`), `reason` in its tooltip. The cursor rides them with the commands. Enter or a click picks the action through Magic or Abilities and its list, as the player would, and the target prompt starts on `target` (a party member's name) when given; a row with a `group` (spell ids) opens a submenu of them with Right or Enter. Each row: `{kind = "spell" or "ability", id, target, reason, label, group}` (`id` a spell id or a `res.ability` id). The [`suggestions`](events.md#suggestions) event's rows come in this shape. Not drawn in the classic UI. |
+| `"battle_rows"` | a list of up to 8 rows | The modern battle menu, above its commands, as the menu's rows: the action's icon and name (or `label`), `reason` in its tooltip. The cursor rides them with the commands. Enter or a click picks the action through Magic or Abilities and its list, as the player would, and the target prompt starts on `target` (a party member's name) when given; a row with a `group` (spell ids) opens a submenu of them with Right or Enter. When the mod sends new rows while the cursor is on one, the cursor stays on that row: the same `kind` and `id` for the same `target`, else the same `label` for that `target` (another spell of the family). A row put above it moves it down, so Enter picks what the player was on. When its row is gone the cursor keeps its place, on the row that comes next if there is one. Each row: `{kind = "spell" or "ability", id, target, reason, label, group}` (`id` a spell id or a `res.ability` id). The [`suggestions`](events.md#suggestions) event's rows come in this shape. Not drawn in the classic UI. |
 
 The target slots show on whatever is targeted, so set them as the target changes: every frame is simplest.
 
