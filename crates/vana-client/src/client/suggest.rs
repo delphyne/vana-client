@@ -106,7 +106,7 @@ pub fn family_key(w: &mut World, on: Option<usize>, key: egui::Key) -> bool {
         }
         (Some(c), egui::Key::Enter) => {
             w.suggest_sub = None;
-            super::listsearch::pick_root(w, Action::Spell(s.group[c.min(n - 1)]), s.target.as_deref());
+            super::listsearch::pick_root(w, Action::Spell(s.group[c.min(n - 1)]), s.target.as_deref(), on);
         }
         (Some(_), egui::Key::ArrowLeft | egui::Key::Escape) => {
             w.suggest_sub = None;

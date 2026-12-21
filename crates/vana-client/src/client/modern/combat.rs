@@ -300,7 +300,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         && let Some(&id) = sugg.get(k).and_then(|s| s.group.get(i))
     {
         let target = sugg[k].target.clone();
-        listsearch::pick_root(w, Action::Spell(id), target.as_deref());
+        listsearch::pick_root(w, Action::Spell(id), target.as_deref(), Some(k));
         return;
     }
     // A click on a family row opens (or closes) its submenu; on any other row it takes the suggestion.
@@ -312,7 +312,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             (w.suggest_sel, w.suggest_sub) = (Some(k), (!open).then(|| suggest::family_start(s)));
             w.sounds.push(crate::audio::Ui::Select as u32);
         } else {
-            listsearch::pick_root(w, s.action, s.target.as_deref());
+            listsearch::pick_root(w, s.action, s.target.as_deref(), Some(k));
         }
         return;
     }
