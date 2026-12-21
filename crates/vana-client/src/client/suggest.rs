@@ -47,8 +47,9 @@ impl Suggestion {
 }
 
 /// The battle menu's rows: the mod's (the battle_rows slot), modern UI only; the cursor and an open submenu dropped
-/// while the menu is not up. A row's open submenu stays on its spell when the mod regroups its family. `most`
-/// is a skin's limit on the rows (the first ones are kept); none takes them all.
+/// while the menu is not up. When the rows change the cursor stays on its row (`follow`), and a row's open submenu
+/// stays on its spell when the mod regroups its family. `most` is a skin's limit on the rows (the first ones are
+/// kept); none takes them all.
 pub fn refresh_root(w: &mut World, most: Option<usize>) {
     if !w.modern || w.action_menu.is_none() || w.prompt.is_some() {
         (w.suggest_sel, w.suggest_sub) = (None, None);
@@ -58,7 +59,10 @@ pub fn refresh_root(w: &mut World, most: Option<usize>) {
     let v = most_rows(w.lua.slot("battle_rows").filter(|_| w.modern).unwrap_or_default(), most);
     if v != w.battle_src {
         let on = w.suggest_sel.zip(w.suggest_sub).and_then(|(k, c)| w.battle_rows.get(k)?.group.get(c).copied());
-        w.battle_rows = v.as_array().map(|a| a.iter().filter_map(Suggestion::from_row).collect()).unwrap_or_default();
+        let rows: Vec<Suggestion> =
+            v.as_array().map(|a| a.iter().filter_map(Suggestion::from_row).collect()).unwrap_or_default();
+        w.suggest_sel = w.suggest_sel.map(|k| follow(&w.battle_rows, &rows, k));
+        w.battle_rows = rows;
         w.battle_src = v;
         if let (Some(k), Some(_)) = (w.suggest_sel, w.suggest_sub) {
             w.suggest_sub =
@@ -75,6 +79,22 @@ fn most_rows(mut v: serde_json::Value, most: Option<usize>) -> serde_json::Value
         rows.truncate(n);
     }
     v
+}
+
+/// Where the cursor goes when the rows change under it (not retail: the rows are ours): on row `k`'s row in the new
+/// ones, so a row the mod puts above it moves it down with its row, and Enter picks what the player was on. The same
+/// action for the same target, else the same family (`label`, for the same target: the mod may have chosen another
+/// spell of it). When its row is gone the cursor keeps its place, so the row that comes next is under it.
+fn follow(old: &[Suggestion], new: &[Suggestion], k: usize) -> usize {
+    let Some(was) = old.get(k) else { return k };
+    new.iter()
+        .position(|s| s.action == was.action && s.target == was.target)
+        .or_else(|| {
+            was.label
+                .as_ref()
+                .and_then(|l| new.iter().position(|s| s.label.as_ref() == Some(l) && s.target == was.target))
+        })
+        .unwrap_or(k)
 }
 
 /// Where a family row's submenu opens: on the suggested spell.
@@ -134,5 +154,35 @@ mod tests {
         );
         assert_eq!(most_rows(v, Some(0)), serde_json::json!([]));
         assert_eq!(most_rows(serde_json::Value::Null, Some(2)), serde_json::Value::Null);
+    }
+
+    fn row(action: Action, target: Option<&str>, label: Option<&str>) -> Suggestion {
+        Suggestion {
+            action,
+            target: target.map(str::to_string),
+            reason: String::new(),
+            group: Vec::new(),
+            label: label.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_cursor_follows_its_row() {
+        let stun = row(Action::Spell(252), None, Some("Stun"));
+        let cure = row(Action::Spell(3), Some("Raven"), Some("Cure"));
+        let protect = row(Action::Spell(43), Some("Lyn"), Some("Protect"));
+        let old = [cure.clone(), protect.clone()];
+        // A row put above: the cursor moves down with its row.
+        assert_eq!(follow(&old, &[stun.clone(), cure.clone(), protect.clone()], 0), 1);
+        assert_eq!(follow(&old, &[stun.clone(), cure.clone(), protect.clone()], 1), 2);
+        // Its row gone: the cursor keeps its place (the next row comes under it).
+        assert_eq!(follow(&old, std::slice::from_ref(&protect), 0), 0);
+        // The family's other spell for the same target is the same row; the same spell for someone else is not.
+        let cure4 = row(Action::Spell(4), Some("Raven"), Some("Cure"));
+        assert_eq!(follow(&old, &[protect.clone(), cure4], 0), 1);
+        let cure_lyn = row(Action::Spell(3), Some("Lyn"), Some("Cure"));
+        assert_eq!(follow(&old, &[stun, cure_lyn, protect], 0), 0);
+        // No row under the cursor before (out of range): unchanged.
+        assert_eq!(follow(&old, &[cure], 5), 5);
     }
 }

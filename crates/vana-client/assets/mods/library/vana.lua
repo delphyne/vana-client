@@ -567,8 +567,8 @@ function ui.native.list() end
 ---@return boolean
 function ui.native.menu_open() end
 
---- The modern battle menu while it shows its commands (no target prompt over it): {row (the battle_rows row under the cursor, 1-based), sub (that row's open submenu's cursor)}; nil otherwise.
----@return {row: integer?, sub: integer?}?
+--- The modern battle menu while it shows its commands (no target prompt over it): {row (the battle_rows row under the cursor, 1-based), sub (that row's open submenu's cursor), follows (true: the cursor stays on its row when the rows change)}; nil otherwise.
+---@return {row: integer?, sub: integer?, follows: boolean}?
 function ui.native.battle_menu() end
 
 --- Whether the interface is hidden (the UI-hide key).
