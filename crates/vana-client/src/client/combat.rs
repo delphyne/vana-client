@@ -2038,6 +2038,10 @@ pub struct ActionMenu {
     pub call_help: bool,
     /// FUN_1012b4b0's hold: since when the left button is down on the cursor row (60 ticks run its Right function).
     pub hold: Option<Instant>,
+    /// Ours (the modern UI, not retail): the battle row (0-based) whose pick suspended it (`listsearch::pick_root`), so it
+    /// comes back with the cursor on that row rather than on its command. The mod filling the rows gives what comes
+    /// next there (Gambits leaves the action just sent out until it can't be used).
+    pub row: Option<usize>,
 }
 
 /// The cursor row's Right function (table 0x1036f240 @8): Disengage / Call for help swap (FUN_1012acc0, plays nothing;
@@ -2260,7 +2264,7 @@ pub(super) fn check(w: &mut World, id: Option<u32>, kind: u8, typed: bool) {
 }
 
 pub(super) fn open_menu(w: &World) -> ActionMenu {
-    ActionMenu { items: current_items(w, false), sel: 0, call_help: false, hold: None }
+    ActionMenu { items: current_items(w, false), sel: 0, call_help: false, hold: None, row: None }
 }
 
 /// FUN_1012b4b0 each frame: the rows are rebuilt (the window follows their count, the cursor kept in range); the
@@ -2316,6 +2320,11 @@ pub(super) fn battle_frame(w: &mut World) {
     // The walk resumes the suspended menu once the lists are gone (in battle or not), its cursor kept.
     if w.held_menu.is_some() && !busy && w.action_menu.is_none() {
         w.action_menu = w.held_menu.take();
+        // Ours (not retail): back from a battle row, on the same row (`suggest::refresh_root` keeps it while the menu
+        // is up; past the rows there are now, the cursor is the commands' again).
+        if let Some(k) = w.action_menu.as_mut().and_then(|m| m.row.take()) {
+            w.suggest_sel = Some(k);
+        }
     }
     refresh_menu(w);
 }
