@@ -10,6 +10,8 @@
   - clear the op 0xba bit (FUN_100d5520(0)).
 - +0x7d8 is the name of the status motion last queued. With it blank, the next re-pick (FUN_100c84b0) sees a name
   change and queues the idle (FUN_100cda10), even over a looping scheduler motion.
+- The op 0xba lock's half of these ops is in MODLOG "Scheduler op 0xba holds a counted motion's last pose": this
+  change is the +0x7d8 blank alone.
 - Ours had set the event idle and cut the planned play, but kept the queued status name. When that name was
   already the new idle (the player's `idl0`), nothing was queued and the looping motion played on. Ours now blanks
   it there (`Actor::status_blank`).
