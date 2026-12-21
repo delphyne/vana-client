@@ -12,8 +12,8 @@
 - FUN_100d5520(0) clears it in:
   - the event ops 0x6b and 0x5e (FUN_100b7160 / FUN_100b72d0), with the idle name (+0x7c8) and +0x7d8 blanked;
   - FUN_100bd6e0, reached from the unbind FUN_1008ef20 (+0x120 bits 7 / 8 off) and from FUN_1008eeb0;
-  - the event's end FUN_100ae4e0, which calls FUN_1008ef20 on each bound actor and clears it again where it puts
-    the idle back;
+  - the event's end FUN_100ae4e0, which calls FUN_1008ef20 on each bound actor (+0x120 bit 7) and, inside the
+    same block, clears it again where it puts the idle back (+0x120 bit 9, status not 3..5);
   - the drawobj's init FUN_100c5e50.
   No other caller of FUN_100d5520 was found (xrefs in 30261204_0).
 - FUN_1008eeb0, from the event's bind step FUN_100aef90, reaches FUN_100bd6e0 only when the actor did not become

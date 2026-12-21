@@ -13580,9 +13580,11 @@ impl App {
             }
             (actor.shadow_off, actor.noblob) = shadow;
             // The off-hand flag is drawobj +0x840 bit 6, so a new model starts without it; so is op 0xba's lock (bit
-            // 23): the drawobj's init FUN_100c5e50 (30261204_0) clears it (FUN_100d5520(0)).
+            // 23): the drawobj's init FUN_100c5e50 (30261204_0) clears it (FUN_100d5520(0)). A lock the old model's
+            // scheduler queued (applied later this update) goes with it.
             actor.off_hand = false;
             actor.motion_lock = false;
+            world.effects.motion_locks.retain(|&(i, _)| i != id);
             actor.source = Some(source);
             // A look already loaded is shared at once; one load serves every actor waiting for it. An actor already
             // drawn keeps its old model until the new one is on the GPU (no blink: retail drops it and its target).
