@@ -1320,11 +1320,13 @@ impl Host for LiveHost<'_> {
                     a.play = None;
                 }
             }
-            // Ops 0x5e / 0x6b (FUN_100b72d0 / FUN_100b7160, 30261204_0) on a skeleton actor: the idle name (+0x7c8),
-            // the model's default name blanked (+0x7d8), so the default comes back now, and the op 0xba lock off
-            // (FUN_100d5520(0)). Both first stop the scheduler the last motion op started on the actor
-            // (FUN_10087e30, as op 0x50), so its later motions never start: the memorandoll's 'bru0' (Sparks intro)
-            // would go on to its looping 'br10' shake after op 0x6b set 'idl0'.
+            // Ops 0x5e / 0x6b (FUN_100b72d0 / FUN_100b7160, 30261204_0) on an actor with a skeleton model: the idle
+            // name (+0x7c8), the model's current status name blanked (+0x7d8 = "    "), so FUN_100c84b0 queues the
+            // idle now, over a looping scheduler motion too (the player's wind 'pfi' in Reisenjima Sanctorium event
+            // 0xc ends at op 0x6b 'idl0'), and the op 0xba lock off (FUN_100d5520(0)). Both first stop the scheduler
+            // the last motion op started on the actor (FUN_10087e30, as op 0x50), so its later motions never start:
+            // the memorandoll's 'bru0' (Sparks intro) would go on to its looping 'br10' shake after op 0x6b set
+            // 'idl0'.
             Effect::IdleMotion { actor, name } => {
                 let id = self.wid(actor);
                 if let Some((sched, target)) = self.st.event_sched.get(&id).cloned() {
@@ -1336,6 +1338,9 @@ impl Host for LiveHost<'_> {
                 }
                 if let Some(p) = self.w.actors.get_mut(&id).and_then(|a| a.play.as_mut()) {
                     p.cut();
+                }
+                if let Some(a) = self.w.actors.get_mut(&id).filter(|a| a.character.is_some()) {
+                    a.status_blank();
                 }
             }
             Effect::Send(p) => match p {
