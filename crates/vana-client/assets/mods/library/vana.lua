@@ -1838,6 +1838,10 @@ function client.set_option(name, value) end
 ---@return {x: integer?, y: integer?, w: integer, h: integer, focused: boolean}
 function client.window() end
 
+--- What the client runs on: {os (linux, macos, windows or ios), device (computer, phone or tablet)}. The same for the whole session; for a mod that suits one kind of device.
+---@return {os: string, device: string}
+function client.platform() end
+
 --- Changes the game window: moves ({x, y}), sizes ({w, h}), top (always on top), minimised, fullscreen (borderless, on its monitor), border (the system frame), capture = false (kept out of screen captures where the system allows it). Only the fields given change. Needs multibox.
 ---@param window {x: integer?, y: integer?, w: integer?, h: integer?, top: boolean?, minimised: boolean?, fullscreen: boolean?, border: boolean?, capture: boolean?} 
 function client.set_window(window) end

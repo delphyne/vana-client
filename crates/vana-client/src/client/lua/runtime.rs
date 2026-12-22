@@ -628,6 +628,15 @@ pub(super) fn install(lua: &Lua, g: &Table, vm: &super::vm::Vm) -> mlua::Result<
         })?,
     )?;
     client.set(
+        "platform",
+        lua.create_function(|lua, ()| {
+            let t = lua.create_table()?;
+            t.set("os", std::env::consts::OS)?;
+            t.set("device", "computer")?;
+            Ok(t)
+        })?,
+    )?;
+    client.set(
         "set_window",
         lua.create_function(|lua, t: Table| {
             super::api::need(lua, "multibox")?;

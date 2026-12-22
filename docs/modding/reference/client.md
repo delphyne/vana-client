@@ -26,6 +26,7 @@ end)
 | [`client.option(name)`](#clientoption) | Reads a behaviour switch. |
 | [`client.set_option(name, value)`](#clientset_option) | Sets a behaviour switch while the mod is loaded. |
 | [`client.window()`](#clientwindow) | The game window's place, size and focus. |
+| [`client.platform()`](#clientplatform) | The system and the kind of device the client runs on. |
 | [`client.set_window(window)`](#clientset_window) | Moves, sizes or restyles the game window. |
 | [`client.focus()`](#clientfocus) | Asks for the keyboard focus for this game window. |
 | [`client.screenshot(name?)`](#clientscreenshot) | Saves a screenshot of the next frame. |
@@ -222,6 +223,30 @@ if win.x then print(("At %d, %d on the desktop"):format(win.x, win.y)) end
 ```
 
 The `focus_change` event tells you when the focus changes.
+
+## `client.platform`
+
+```lua
+client.platform() -> {os: string, device: string}
+```
+
+What the client runs on, for a mod that suits one kind of device, such as a layout for a phone. It does not change
+while the client runs.
+
+**Returns** `table`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `os` | `string` | `"linux"`, `"macos"`, `"windows"` or `"ios"` (an iPad's is `"ios"` too). |
+| `device` | `string` | `"computer"`, `"phone"` or `"tablet"`. A handheld PC such as the Steam Deck is a computer. |
+
+**Example**
+
+```lua
+if client.platform().device == "phone" then
+  ui.skin.metric("target", 44)
+end
+```
 
 ## `client.set_window`
 
