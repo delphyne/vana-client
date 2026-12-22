@@ -1112,14 +1112,14 @@
         },
         {
           "path": "mod.toml",
-          "sha256": "7b41c0486798d5daa5a14fe8962508be7322ee9f61c0b16d9335279b684198eb",
-          "size": 2236,
+          "sha256": "cd04c8d025e7c089af1ae6d36dd7ef22f5803e92b20c7faa1be6fa9816aa5480",
+          "size": 2509,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/mod.toml"
         },
         {
           "path": "src/acxml.lua",
-          "sha256": "b72302a72954bc3a066c6b57c46227d842c977ca8d9e346f54ecbe994709ea88",
-          "size": 55548,
+          "sha256": "2885d70ff52673c9ad1ba66a6cd2445da6f7251623b32eee57ab291f31f5b2d9",
+          "size": 56155,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/src/acxml.lua"
         },
         {
@@ -1142,8 +1142,8 @@
         },
         {
           "path": "src/build/run.lua",
-          "sha256": "50b0021571df1d725e538ebf5c692e4d81e215eabf1ea471590e4f1e09b7e597",
-          "size": 23554,
+          "sha256": "38b998cbcb4adf3680d4f9cf50a78802a26c50b1aae120bae084c77da68a9573",
+          "size": 24366,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/src/build/run.lua"
         },
         {
@@ -1178,20 +1178,20 @@
         },
         {
           "path": "src/core.lua",
-          "sha256": "77f088304e0da563f4694ebb701cc55f370e189078156d7cd70b0337e917f4cf",
-          "size": 12902,
+          "sha256": "23ec4975403e18887521cb3bb8ac60c544404875372479cd52616fd62a167520",
+          "size": 14585,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/src/core.lua"
         },
         {
           "path": "src/gs.lua",
-          "sha256": "97749a6781578efcb148f69645e7ebf6669e45000f74ffdd22598e63cc74e7c8",
-          "size": 27962,
+          "sha256": "612d245f66001bca5986184cf60741639d948cb57701cf2cf887ed944fd9b45a",
+          "size": 28588,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/src/gs.lua"
         },
         {
           "path": "src/lac.lua",
-          "sha256": "b8eb4ddd421798d63e5e042a5f2ccbccfd174c4435c0bc38e3993bc72a42f5b6",
-          "size": 22446,
+          "sha256": "d7b5aa6eb5d8b3a655f2076e5c9b3d19bc390fde1a44f7023c9d92d5749c079a",
+          "size": 22796,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/src/lac.lua"
         },
         {
@@ -1214,8 +1214,8 @@
         },
         {
           "path": "src/spellcast.lua",
-          "sha256": "1b6b589b1fafa445131b41a7dc88f2a3eb5133f670126bfc03c55160232726b8",
-          "size": 52726,
+          "sha256": "fa14984a64e4bb24e862383898d520356fa246f6ae9c698688709a16bb3b2b10",
+          "size": 52900,
           "url": "https://raw.githubusercontent.com/lenonk/vana-client/master/crates/vana-client/assets/mods/gearshift/src/spellcast.lua"
         },
         {
@@ -1240,7 +1240,7 @@
       "id": "gearshift",
       "kind": "lua",
       "name": "Gearshift",
-      "version": "0.2.20"
+      "version": "0.2.21"
     },
     {
       "authors": [],
