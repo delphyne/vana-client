@@ -86,6 +86,13 @@ local function resolve_set(set)
   return out
 end
 
+-- Why gear goes on, for Swap Messages: the handler, and the action under way.
+local function why(label)
+  local w = label or (current ~= "N/A" and current)
+  if not w then return "a command" end
+  return action and w .. ", " .. core.act_name(action.act) or w
+end
+
 -- The buffer as packets in a style: "set" (one 0x051), "single" (0x050s), "auto" (0x050s up to 8 pieces).
 local function packets_for(buf, style, label)
   if lock and clock() < lock.ends then buf = resolve_set(lock.set) elseif lock then lock = nil end
@@ -106,7 +113,8 @@ local function packets_for(buf, style, label)
     end
     say((label or current) .. ": " .. table.concat(t, ", "))
   end
-  return core.packets(list, style == "set" and "set" or (style == "single" and "single" or "auto"), 8)
+  return core.packets(list, style == "set" and "set" or (style == "single" and "single" or "auto"), 8,
+    not debug and function() return why(label) end or nil)
 end
 
 local function take(buf_name)
@@ -538,7 +546,7 @@ function M.tick()
   if action and now > action.ends then action = nil end
   if action then
     if delayed and delayed.set and now + 0.4 > delayed.ends then
-      core.send(packets_for(delayed.set, "auto"))
+      core.send(packets_for(delayed.set, "auto", MID[action.act.category]))
       delayed = nil
     end
     return

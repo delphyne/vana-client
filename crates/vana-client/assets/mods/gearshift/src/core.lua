@@ -13,6 +13,8 @@ M.H = {
   item = function(id) return res.item(id) end,
   inject = function(data) packets.inject_out(data) end,
   now = function() return clock() end,
+  swap_lines = function() return settings.get("swap_lines") == true end,
+  say = function(text) chat.add(text) end,
 }
 
 -- Equipment slots 0..15 by name.
@@ -235,6 +237,42 @@ function M.resolve(wants, opt)
   return out, left
 end
 
+-- ---- Swap Messages (a setting, off by default): a chat line for each swap sent, with why ----
+
+function M.telling() return M.H.swap_lines ~= nil and M.H.swap_lines() end
+
+-- An action's name: a spell's, an ability's or a weapon skill's, "Ranged", an item's.
+function M.act_name(act)
+  local r
+  if act.kind == "item" then
+    for _, it in ipairs(M.H.items(act.bag) or {}) do
+      if it.slot == act.index then r = M.record(it.id) break end
+    end
+    return r and r.name or "an item"
+  end
+  if act.category == 16 then return "Ranged" end
+  if act.category == 3 then r = res.spell(act.param) else r = res.ability(M.res_id(act)) end
+  return r and r.name or "an action"
+end
+
+-- `why`: a text, or a function giving it (called only when the line is shown). The same line again within SAME_FOR
+-- seconds is left out: a piece the server keeps refusing is sent every few ticks by a file that asks for it.
+M.SAME_FOR = 10
+local told, told_at
+function M.tell(why, list)
+  if not why or #list == 0 or not M.telling() then return end
+  local t = {}
+  for i, c in ipairs(list) do
+    local r = c.index ~= 0 and c.id and M.record(c.id)
+    t[i] = (M.SLOTS[c.slot + 1]:gsub("_", " ")) .. " " .. (r and r.name or "off")
+  end
+  local line = ("Gearshift: %s: %s."):format(type(why) == "function" and why() or why, table.concat(t, ", "))
+  local now = M.H.now()
+  if line == told and now - told_at < M.SAME_FOR then return end
+  told, told_at = line, now
+  M.H.say(line)
+end
+
 -- ---- Packets ----
 
 function M.equip_packet(c)
@@ -251,10 +289,11 @@ function M.equipset_packet(list)
 end
 
 -- The changes as packets: one equipset (`style` "set"), single equips ("single"), or single ones up to `max`
--- pieces and an equipset above ("auto"). Each sent piece is remembered as worn.
-function M.packets(list, style, max)
+-- pieces and an equipset above ("auto"). Each sent piece is remembered as worn. `why`: for Swap Messages (M.tell).
+function M.packets(list, style, max, why)
   local out = {}
   if #list == 0 then return out end
+  M.tell(why, list)
   if style == "set" or (style == "auto" and #list > (max or 2)) then
     out[1] = M.equipset_packet(list)
   else
@@ -284,7 +323,7 @@ function M.retry()
     end
   end
   M.refused = {}
-  if #again > 0 then M.send(M.packets(again, "single")) end
+  if #again > 0 then M.send(M.packets(again, "single", nil, "sent again, the server refused it")) end
   return #again
 end
 

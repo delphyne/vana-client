@@ -38,12 +38,27 @@ Gear Swapping and Set Builder settings switch it off whatever the window says.
 - **Weapon Skill Line** (a setting, on): before each weapon skill a chat line names the set put on and how many
   pieces changed. The model may show the set late or not at all (the game holds a look change during the weapon
   skill), but the gear is on before the skill.
+  With Swap Messages on, that line takes its place whenever a piece changes.
 - **Weapons:** only the pure mages (WHM, BLM, SMN, SCH, GEO) have weapons in their sets, outside the melee sets; every
   other job keeps what it holds (changing main, sub or range would lose TP). Ammo stays while a bow, gun or crossbow
   is worn or the ammo is thrown. A mage's elemental staff (up to level 75), an obi on its element's day or weather, and a gorget
   and belt matching a weapon skill go on by themselves.
 - **Toggles:** `//gearshift mode hybrid | acc | pdt | mdt | mb | macc`, `//gearshift mode off`.
 - **Not yet:** pieces that take two slots (a suit, a cloak) are left out.
+
+## Swap Messages
+
+**Swap Messages** (a setting, off) adds a chat line when Gearshift sends a swap, for the set builder and for every kind
+of file: why, then the piece for each slot it changes ("off" for a slot it empties).
+
+- Set builder: `Gearshift: Cure, Fast Cast - Cure set: head Fast Hat.`, or for the set between actions its status:
+  `Gearshift: Idle set, after an action, idle: ...`.
+- Files: the event or handler and what it is for: `precast, Cure`, `buff_change, Haste gained` (GearSwap),
+  `HandleMidcast, Cure` (LuAshitacast), `midcast, Cure` (Ashitacast and Spellcast).
+- A swap that changes nothing says nothing, and the same line again within 10 seconds is left out. The line says what
+  was sent; the server can still refuse a piece (`sent again, the server refused it` is a refused piece's next try).
+- While a file's own swap output is on (`//gs showswaps`, `/lac debug`, `/ac debug`, Spellcast's `showgearswaps`), only
+  that is shown.
 
 ## Where the files go
 

@@ -13,6 +13,7 @@ local M = {}
 local env            -- the loaded file's env
 M.file = nil         -- its path
 local event = nil    -- the running event
+local subject = nil  -- what it is about, for Swap Messages: the spell table, or a text
 local equips = {}    -- slot -> item value, this event
 local disabled, held = {}, {}
 local cancelled, new_target = false, nil
@@ -239,6 +240,13 @@ local function want(v)
   end
 end
 
+-- Why this event's gear goes on: the event and what it is about.
+local function why()
+  local s = subject
+  if type(s) == "table" then s = s.name and s.name .. (s.interrupted and " (interrupted)" or "") end
+  return s and event .. ", " .. s or tostring(event)
+end
+
 -- This event's gear as packets (sent at once unless `keep`).
 local function process(keep)
   local wants = {}
@@ -254,7 +262,7 @@ local function process(keep)
     end
     say(event .. ": " .. table.concat(t, ", "))
   end
-  local pkts = core.packets(list, "auto", 2)
+  local pkts = core.packets(list, "auto", 2, not show_swaps and why or nil)
   if not keep then core.send(pkts) end
   return pkts
 end
@@ -264,6 +272,9 @@ local function run(name, ...)
   local f = env and rawget(env, name)
   if type(f) ~= "function" then return false end
   event, equips = name, {}
+  local about, gained = ...
+  subject = (type(about) == "table" or type(about) == "string") and about or nil
+  if name == "buff_change" then subject = about .. (gained and " gained" or " lost") end
   env._global.current_event = name
   refresh()
   local ok, err = pcall(f, ...)
@@ -650,7 +661,7 @@ function M.user_event(name, ...)
   if not env then return end
   for _, u in ipairs(user_events) do
     if u.f and u.name == name then
-      event, equips = "user", {}
+      event, equips, subject = "user", {}, name
       refresh()
       local ok, err = pcall(u.f, ...)
       if not ok then say(name .. ": " .. tostring(err)) end
@@ -685,7 +696,7 @@ function M.command(args)
     if not env then return end
     local set = path_set(table.concat(args, " ", 2))
     if type(set) ~= "table" then say("That set does not exist") return end
-    event, equips = "equip_command", {}
+    event, equips, subject = "equip_command", {}, nil
     refresh()
     equip(set)
     process()
@@ -702,7 +713,7 @@ function M.command(args)
     local list = {}
     if args[2] == nil or args[2]:lower() == "all" then for s = 0, 15 do list[#list + 1] = s end
     else for i = 2, #args do local s = slot_of(args[i]) if s then list[#list + 1] = s end end end
-    event, equips = "equip_command", {}
+    event, equips, subject = "equip_command", {}, nil
     for _, s in ipairs(list) do
       if on then
         disabled[s] = nil
