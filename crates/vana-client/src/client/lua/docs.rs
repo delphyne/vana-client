@@ -2203,6 +2203,13 @@ pub const FUNCS: &[Func] = &[
     },
     Func {
         ns: "client",
+        name: "platform",
+        doc: "What the client runs on: {os (linux, macos, windows or ios), device (computer, phone or tablet)}. The same for the whole session; for a mod that suits one kind of device.",
+        params: &[],
+        ret: "{os: string, device: string}",
+    },
+    Func {
+        ns: "client",
         name: "set_window",
         doc: "Changes the game window: moves ({x, y}), sizes ({w, h}), top (always on top), minimised, fullscreen (borderless, on its monitor), border (the system frame), capture = false (kept out of screen captures where the system allows it). Only the fields given change. Needs multibox.",
         params: &[(

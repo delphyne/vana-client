@@ -3513,6 +3513,21 @@ mod tests {
         }
     }
 
+    /// client.platform names the system and the kind of device; a desktop build is a computer.
+    #[test]
+    fn platform_names_the_device() {
+        let vm = Vm::new(
+            manifest::Manifest { id: "a".into(), ..Default::default() },
+            PathBuf::from("."),
+            vm::Source::Dir(PathBuf::from(".")),
+        )
+        .unwrap();
+        api::install(&vm.lua, &vm, (serde_json::Value::Null, serde_json::Value::Null)).unwrap();
+        let (os, device): (String, String) =
+            vm.lua.load("local p = client.platform(); return p.os, p.device").eval().unwrap();
+        assert_eq!((os.as_str(), device.as_str()), (std::env::consts::OS, "computer"));
+    }
+
     /// ui.native.place / rect / panels and ui.skin: names checked, the permission asked, each change its mod's (another
     /// mod's release leaves it), a skin change counted once; HUD anchors name panels.
     #[test]
