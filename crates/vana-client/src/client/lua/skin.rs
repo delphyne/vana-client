@@ -145,7 +145,9 @@ fn put<T>(map: &mut BTreeMap<String, Vec<(String, T)>>, name: String, me: &str, 
 /// points between them ({x, y}).
 fn anchor(a: &Table) -> mlua::Result<crate::config::ModernAnchor> {
     let to: String = a.get::<Option<String>>("to")?.ok_or_else(|| mlua::Error::runtime("an anchor needs to"))?;
-    if !super::native::docks(&to) {
+    // The network box, which always stands on the top row, holds others though no skin places it.
+    let to = if to == "network" { "netstat".to_string() } else { to };
+    if to != "netstat" && !super::native::places(&to) {
         return Err(unknown("panel to hold to", &to));
     }
     let pair = |key: &str, share: bool| -> mlua::Result<[f32; 2]> {
@@ -366,7 +368,7 @@ pub(super) fn install(lua: &Lua, ui: &Table, vm: &super::vm::Vm) -> mlua::Result
                         // On another panel: upstream's stacking anchor, its bottom left `gap` over the other's top
                         // left, `dx` to the right.
                         (None, Some(to)) => {
-                            if !super::native::docks(&to) {
+                            if !super::native::places(&to) {
                                 return Err(unknown("panel to stand on", &to));
                             }
                             let (gap, dx) = (
