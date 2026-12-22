@@ -417,18 +417,24 @@ local function keep_usable(pieces)
   end
 end
 
--- Returns how many slots it changed.
-local function wear(pieces, style)
+-- A set by its label, for the chat lines.
+local function label_of(name)
+  local def = M.set_def(name)
+  return (def and def.label or name) .. " set"
+end
+
+-- Returns how many slots it changed. `why`: for Swap Messages (core.tell).
+local function wear(pieces, style, why)
   if pieces[3] and keep_ammo() then pieces[3] = nil end
   keep_usable(pieces)
   local list = core.resolve(wants(pieces), { log_names = false })
-  core.send(core.packets(list, style or "auto", 8))
+  core.send(core.packets(list, style or "auto", 8, why))
   return #list
 end
 
 -- Wears a set now (the window's Wear Now).
 function M.wear_set(name)
-  wear(M.pieces(name), "set")
+  wear(M.pieces(name), "set", function() return "Wear Now, " .. label_of(name) end)
 end
 
 -- The set our status and toggles want between actions.
@@ -516,7 +522,8 @@ function M.action(act)
     end
     return
   end
-  if r[1] then wear(M.pieces(r[1]), "auto") end
+  local function why(set) return function() return core.act_name(act) .. ", " .. label_of(set) end end
+  if r[1] then wear(M.pieces(r[1]), "auto", why(r[1])) end
   local main
   if r[2] then
     main = M.pieces(r[2])
@@ -529,7 +536,7 @@ function M.action(act)
   -- A weapon skill or an ability lands at once: its set goes first (the server also refuses weapons and ammo once a
   -- weapon skill has started). A spell's or a shot's comes after, for the cast.
   local instant = act.category == 7 or act.category == 9
-  local changed = main and instant and wear(main, "single")
+  local changed = main and instant and wear(main, "single", why(r[2]))
   if act.category == 7 and M.H.ws_line() then
     local a = M.H.ability(act.param)
     local ws = a and a.name or ("weapon skill " .. act.param)
@@ -537,13 +544,13 @@ function M.action(act)
     local set = def and def.label or r[2]
     if changed == 0 then
       chat.add(string.format("Gearshift: %s, the %s set already on.", ws, set))
-    else
+    elseif not core.telling() then -- Swap Messages has said it, with the pieces
       chat.add(string.format("Gearshift: %s, the %s set on before it (%d piece%s).", ws, set, changed,
         changed == 1 and "" or "s"))
     end
   end
   core.H.inject(act.packet)
-  if main and not instant then wear(main, "single") end
+  if main and not instant then wear(main, "single", why(r[2])) end
   -- Held until the action ends (its finish or interruption below), at most its cast time and a margin.
   busy_until = clock() + math.max(3, (r.cast or 0) + 2)
   restore = true
@@ -584,6 +591,7 @@ end
 
 -- The status set is worn when it changes (the status, a toggle, the level's picks, running) or after an action, not
 -- every tick: a piece changed by hand stays on until then.
+local STATUS_WORDS = { [0] = "idle", [1] = "engaged", [33] = "resting" }
 function M.tick()
   if not M.loaded() or clock() < busy_until then return end
   local name = M.default_set()
@@ -597,7 +605,8 @@ function M.tick()
     return
   end
   local pieces = M.pieces(name)
-  if moving() then
+  local running = moving()
+  if running then
     local mv = not M.set_off(state.job, "Movement") and state.built.Movement
     if mv then
       for slot, o in pairs(mv.slots) do
@@ -610,8 +619,13 @@ function M.tick()
   for slot = 0, 15 do sig[#sig + 1] = pieces[slot] and pieces[slot].name or "" end
   sig = name .. "|" .. table.concat(sig, "|")
   if sig == last_sig and not restore then return end
+  local after = restore
   last_sig, restore = sig, false
-  wear(pieces, "auto")
+  wear(pieces, "auto", function()
+    local p = M.H.player() or {}
+    return ("%s, %s%s"):format(label_of(name), after and "after an action, " or "",
+      running and "moving" or STATUS_WORDS[p.status] or "status " .. tostring(p.status))
+  end)
 end
 
 function M.current() return last_default end

@@ -109,6 +109,19 @@ chat.add = add
 local seq = {}
 for _, d in ipairs(sent) do seq[#seq + 1] = string.format("%03X", string.unpack("<I2", d) & 0x1ff) end
 assert(table.concat(seq, " ") == "050 01A", table.concat(seq, " "))
+-- Swap Messages: the skill, the set and the piece, in the Weapon Skill Line's place; a cast's sets the same way.
+local swap_lines = core.H.swap_lines
+core.H.swap_lines = function() return true end
+core.SAME_FOR = 0 -- the same weapon skill was worn (and told) just above
+said, sent, core.sent = {}, {}, {}
+chat.add = function(t) said[#said + 1] = t end
+run.action(ws_act())
+assert(#said == 1 and said[1]:find(" set: head Plain Hat.", 1, true), table.concat(said, "\n"))
+said, core.sent = {}, {}
+run.action(cast())
+assert(said[1] and said[1]:find("Gearshift: Cure, Fast Cast - Cure set: head Fast Hat.", 1, true), table.concat(said, "\n"))
+core.H.swap_lines = swap_lines
+chat.add = add
 run.hand("WHM", ws_set).head = nil
 
 -- A charged ring the player put on keeps its slot through a set change; one we put on does not.

@@ -743,6 +743,18 @@ local function want_of(w)
   return { name = w.text, augments = augs, priority = w.priority, test = check }
 end
 
+-- Why gear goes on, for Swap Messages: the section (or the command), and the action it runs for.
+local ACT_CATEGORY = { Spell = 3, PetSpell = 3, Weaponskill = 7, Ability = 9, Ranged = 16 }
+local function why(label)
+  if not act or not act.active then return label end
+  if act.type == "Item" then
+    local r = core.record(act.id)
+    return r and r.name and label .. ", " .. r.name or label
+  end
+  local cat = ACT_CATEGORY[act.type]
+  return cat and label .. ", " .. core.act_name({ category = cat, param = act.id }) or label
+end
+
 local function send(ctx, mode, label)
   if mode == "none" or not next(ctx.wanted) then return end
   if act and act.cancel then return end
@@ -768,7 +780,7 @@ local function send(ctx, mode, label)
     end
     say(label .. ": " .. table.concat(t, ", "))
   end
-  core.send(core.packets(list, mode, 8))
+  core.send(core.packets(list, mode, 8, not debug and function() return why(label) end or nil))
 end
 
 -- ---- Flow ----
@@ -1508,7 +1520,7 @@ function M.command(t)
     local list = {}
     for s, w in pairs(core.worn()) do list[#list + 1] = { slot = s, bag = w.bag, index = 0, priority = 0 } end
     table.sort(list, function(x, y) return x.slot < y.slot end)
-    core.send(core.packets(list, "single"))
+    core.send(core.packets(list, "single", nil, "/ac naked"))
     for i = 0, 15 do disabled[i] = true end
   elseif cmd == "setvar" and t[2] then
     uvars[t[2]] = resolve(table.concat(t, " ", 3))

@@ -880,7 +880,8 @@ end
 
 -- ---- Sending gear ----
 
-local function send_set(set, label)
+-- `about`: the action's or the status's name, for Swap Messages.
+local function send_set(set, label, about)
   local wants = {}
   for s, w in pairs(set) do
     if w.text and not disabled[s] then
@@ -897,11 +898,11 @@ local function send_set(set, label)
     end
     say(label .. ": " .. table.concat(t, ", "))
   end
-  core.send(core.packets(list, "auto", 8))
+  core.send(core.packets(list, "auto", 8, not show and (about and label .. ", " .. about or label) or nil))
 end
 
 local function run_phase(c, ph)
-  send_set(c.sets[ph], ph)
+  send_set(c.sets[ph], ph, c.auto or c.spell and c.spell.name)
   for _, f in ipairs(c.run[ph]) do f() end
 end
 
