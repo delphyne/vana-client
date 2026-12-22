@@ -68,15 +68,10 @@ pub(super) const PANELS: &[Panel] = &[
     panel("regime", true, false, "the training regime window (an edge window)"),
 ];
 
-/// Whether a skin may give `name` a place (ui.skin.place): a panel that moves.
+/// Whether a skin may give `name` a place, and stand another panel on it (ui.skin.place): a panel that moves, or one
+/// of the chat window's stack that mods do not name otherwise.
 pub(super) fn places(name: &str) -> bool {
-    PANELS.iter().any(|p| p.name == name && p.place)
-}
-
-/// Whether a panel may stand on `name` (ui.skin.place's `on`): a panel that moves, or one of the chat window's
-/// stack that mods do not name otherwise.
-pub(super) fn docks(name: &str) -> bool {
-    places(name) || ["vitals", "macro bar"].contains(&name)
+    PANELS.iter().any(|p| p.name == name && p.place) || ["vitals", "macro bar"].contains(&name)
 }
 
 fn find_panel(name: &str) -> mlua::Result<&'static Panel> {
