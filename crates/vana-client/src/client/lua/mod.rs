@@ -3525,6 +3525,13 @@ mod tests {
         run(&a, r#"ui.skin.place("cast", {anchor = {to = "target", from = {0, 0}, at = {0, 1}, off = {0, 6}}})"#)
             .unwrap();
         run(&a, r#"ui.skin.place("combat", {on = "chat", gap = 2})"#).unwrap();
+        // The network box holds a panel, but takes no place itself.
+        run(&a, r#"ui.skin.place("focus", {anchor = {to = "network", from = {1, 0}, at = {1, 1}}})"#).unwrap();
+        run(&a, r#"ui.skin.place("focus", false)"#).unwrap();
+        assert!(run(&a, r#"ui.skin.place("network", {x = 0.5})"#).is_err());
+        // The chat window's stack takes a place too.
+        run(&a, r#"ui.skin.place("vitals", {on = "macro bar", gap = 0})"#).unwrap();
+        run(&a, r#"ui.skin.place("vitals", false)"#).unwrap();
         {
             let f = host.info.borrow();
             let place = |k: &str| f.skin.places.get(k).and_then(|v| v.last()).map(|e| e.1.clone()).unwrap();

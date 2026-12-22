@@ -1095,19 +1095,28 @@ fn anchored(a: &Anchor, t: Rect, size: Vec2) -> Pos2 {
 /// the log), the target on the party window (retail's targetwi, flag 0x2000), the status icons, the command window and
 /// the Timers at the left under the top bar, the main menu and the minimap at the right.
 fn default_place(id: &str) -> Place {
+    place_with(id, &SKIN_PLACES.lock().unwrap())
+}
+
+/// `default_place` with the places a skin gives.
+fn place_with(id: &str, skin: &std::collections::BTreeMap<String, Place>) -> Place {
     let at = |x, y| Place { x, y, ..Default::default() };
     let on = |to: &str| Place { anchor: Some(Anchor::on(to, 4.0, 0.0)), ..Default::default() };
     // Flush on a panel, at its left: a panel not shown then leaves what sits on it exactly where the next one down
     // puts it.
     let flush = |to: &str| Place { anchor: Some(Anchor::on(to, 0.0, 0.0)), ..Default::default() };
-    if let Some(p) = SKIN_PLACES.lock().unwrap().get(id) {
+    if let Some(p) = skin.get(id) {
         return p.clone();
     }
     // The places that follow a form a skin picked (ui.skin.panel): the location as a line stands beside the network
     // box, the status icons from the left of the same row, and the action menu, which rides the location panel, on
-    // the macro bar instead. Where everything else stands is the client's below or the skin's (ui.skin.place).
+    // the chat window's stack instead. Where everything else stands is the client's below or the skin's (ui.skin.place).
     let look = PLACES_LOOK.load(std::sync::atomic::Ordering::Relaxed);
     let (line, icons, stack) = (look & 1 != 0, look & 2 != 0, look & 4 != 0);
+    // The strip of our vitals and the macro bar stand on the chat window, the bar on the strip; a skin that stands the
+    // strip on the bar turns them round, and the bar is then the one on the chat window.
+    let turned = skin.get("vitals").and_then(|p| p.anchor.as_ref()).is_some_and(|a| a.to == "macro bar");
+    let top = if turned { "vitals" } else { "macro bar" };
     match id {
         "chat" => Place { x: 0.0121, b: 0.9998, ..Default::default() },
         // The location line just left of the network box and level with it; the status icons from the left edge
@@ -1120,15 +1129,15 @@ fn default_place(id: &str) -> Place {
         // On a narrow screen the action menu drops from the top right, under where a hand's buttons are, clear of
         // the party list and the chat window; the categories and the list take its place (`action_panel`).
         "combat" if line && NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) => at(-0.032, 0.232),
-        "combat" if line => on("macro bar"),
+        "combat" if line => on(top),
         "party" => Place { x: 0.8836, b: 0.9992, ..Default::default() },
         // Ours: the strip of our vitals on the chat window, the macro bar on it, both shown only by a skin
         // (ui.skin.panel); neither shown, the location panel is on the chat window as before.
         "vitals" => flush("chat"),
-        "macro bar" => flush("vitals"),
-        // On the macro bar while a skin shows it or the vitals strip (which stand flush on the chat window, a hidden
+        "macro bar" => flush(if turned { "chat" } else { "vitals" }),
+        // On the upper of the two while a skin shows the macro bar or the vitals strip (which stand flush on the chat window, a hidden
         // one at no size); else on the chat window, as upstream has it.
-        "where" if stack => Place { anchor: Some(Anchor::on("macro bar", -0.5, 1.25)), ..Default::default() },
+        "where" if stack => Place { anchor: Some(Anchor::on(top, -0.5, 1.25)), ..Default::default() },
         "where" => Place { anchor: Some(Anchor::on("chat", -0.5, 1.25)), ..Default::default() },
         "combat" => on("where"),
         "target" => on("party"),
@@ -3542,6 +3551,23 @@ mod panel_tests {
             r[1],
             r[7]
         );
+    }
+
+    /// The macro bar stands on the vitals strip and that on the chat window; a skin that stands the strip on the bar
+    /// has the bar on the chat window, and neither held to the other in a ring.
+    #[test]
+    fn a_skin_turns_the_chat_stack_round() {
+        let to = |id: &str, skin: &std::collections::BTreeMap<String, Place>| {
+            super::place_with(id, skin).anchor.map(|a| a.to).unwrap_or_default()
+        };
+        let none = std::collections::BTreeMap::new();
+        assert_eq!((to("vitals", &none), to("macro bar", &none)), ("chat".into(), "vitals".into()));
+        let on = |p: &str| Place { anchor: Some(Anchor::on(p, 0.0, 0.0)), ..Default::default() };
+        let turned = std::collections::BTreeMap::from([("vitals".to_string(), on("macro bar"))]);
+        assert_eq!((to("vitals", &turned), to("macro bar", &turned)), ("macro bar".into(), "chat".into()));
+        // The strip somewhere else leaves the bar's place as it was.
+        let away = std::collections::BTreeMap::from([("vitals".to_string(), on("party"))]);
+        assert_eq!(to("macro bar", &away), "vitals");
     }
 
     /// Mods' sprites keep the pack's logical size, with their pixels; frames take their colours; released, the

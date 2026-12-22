@@ -348,7 +348,7 @@ one moves, grows or folds away. To hold a panel at a point whatever the player d
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `panel` | `string` | yes | A panel that moves, from `ui.native.panels()`. |
+| `panel` | `string` | yes | A panel that moves, from `ui.native.panels()`, or `vitals` or `macro bar`. |
 | `place` | `table` or `false` | yes | `{x, y, bottom}`, `{anchor = {to, from, at, off}}` or `{on, gap, dx}`; `false` gives the place back. |
 
 **`place` fields**
@@ -367,12 +367,16 @@ one moves, grows or folds away. To hold a panel at a point whatever the player d
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `to` | `string` | (needed) | The panel it is held to (a panel that moves, or `vitals` or `macro bar`). |
+| `to` | `string` | (needed) | The panel it is held to (a panel that moves, `vitals`, `macro bar`, or `network`, the box at the top right). |
 | `from` | `{x, y}` | `{0, 0}` | The point on this panel that is held, as shares of its width and height (`{0, 1}`: its bottom left). |
 | `at` | `{x, y}` | `{0, 0}` | The point on the other panel it is held to, the same way (`{1, 0}`: its top right). |
 | `off` | `{x, y}` | `{0, 0}` | Points from that point to this panel's (`{4, 0}`: 4 to the right). |
 
 `{on = "chat", gap = 4}` is `{anchor = {to = "chat", from = {0, 1}, at = {0, 0}, off = {0, -4}}}`.
+
+The `vitals` strip and the `macro bar` stand on the chat window, the bar on the strip. Standing the strip on the bar
+(`ui.skin.place("vitals", {on = "macro bar", gap = 0})`) turns the two round: the bar is then on the chat window, with
+no place of its own needed.
 
 **Returns** nothing.
 
