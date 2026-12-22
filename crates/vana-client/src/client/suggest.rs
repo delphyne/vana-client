@@ -97,6 +97,21 @@ fn follow(old: &[Suggestion], new: &[Suggestion], k: usize) -> usize {
         .unwrap_or(k)
 }
 
+/// Left or Right from row `k` of `n` that stand in `columns`, read across: the one beside it, or none at the edge.
+pub fn across(k: usize, n: usize, columns: usize, key: egui::Key) -> Option<usize> {
+    match key {
+        egui::Key::ArrowRight if k % columns + 1 < columns && k + 1 < n => Some(k + 1),
+        egui::Key::ArrowLeft if !k.is_multiple_of(columns) => Some(k - 1),
+        _ => None,
+    }
+}
+
+/// Up or Down from row `k` of `n` that stand in `columns`: the one over or under it (a short last line's last), or none
+/// where the commands come next.
+pub fn along(k: usize, n: usize, columns: usize, down: bool) -> Option<usize> {
+    if down { (k / columns < (n - 1) / columns).then(|| (k + columns).min(n - 1)) } else { k.checked_sub(columns) }
+}
+
 /// Where a family row's submenu opens: on the suggested spell.
 pub fn family_start(s: &Suggestion) -> usize {
     match s.action {
@@ -154,6 +169,19 @@ mod tests {
         );
         assert_eq!(most_rows(v, Some(0)), serde_json::json!([]));
         assert_eq!(most_rows(serde_json::Value::Null, Some(2)), serde_json::Value::Null);
+    }
+
+    /// Three rows in two columns: 0 1 over 2. One column is a plain list.
+    #[test]
+    fn the_cursor_walks_the_columns() {
+        use egui::Key::{ArrowLeft, ArrowRight};
+        assert_eq!((across(0, 3, 2, ArrowRight), across(1, 3, 2, ArrowRight)), (Some(1), None));
+        assert_eq!((across(1, 3, 2, ArrowLeft), across(2, 3, 2, ArrowLeft)), (Some(0), None));
+        assert_eq!(across(2, 3, 2, ArrowRight), None);
+        assert_eq!((along(0, 3, 2, true), along(1, 3, 2, true), along(2, 3, 2, true)), (Some(2), Some(2), None));
+        assert_eq!((along(2, 3, 2, false), along(1, 3, 2, false)), (Some(0), None));
+        assert_eq!((along(0, 3, 1, true), along(2, 3, 1, true), along(0, 3, 1, false)), (Some(1), None, None));
+        assert_eq!((across(1, 3, 1, ArrowRight), across(1, 3, 1, ArrowLeft)), (None, None));
     }
 
     fn row(action: Action, target: Option<&str>, label: Option<&str>) -> Suggestion {

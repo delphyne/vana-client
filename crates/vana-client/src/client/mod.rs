@@ -3433,8 +3433,19 @@ fn world_hud(
                     // Ours (the modern UI): the suggestions above the commands are rows of the same ring.
                     let sugg = if world.modern { world.battle_rows.len() } else { 0 };
                     let on_sugg = world.suggest_sel.filter(|&k| k < sugg);
-                    // A family suggestion's submenu takes its keys first.
-                    let family = suggest::family_key(world, on_sugg, *key);
+                    // A skin may stand them in columns (modern/combat.rs): Left and Right go to the one beside.
+                    let sugg_cols = modern::suggestion_columns();
+                    let beside = on_sugg
+                        .filter(|_| world.suggest_sub.is_none())
+                        .and_then(|k| suggest::across(k, sugg, sugg_cols, *key));
+                    // Else a family suggestion's submenu takes its keys first.
+                    let family = if beside.is_some() {
+                        world.suggest_sel = beside;
+                        world.sounds.push(crate::audio::Ui::Cursor as u32);
+                        true
+                    } else {
+                        suggest::family_key(world, on_sugg, *key)
+                    };
                     // A spell picked in the family's submenu has closed the menu.
                     let Some(m) = world.action_menu.as_mut() else { continue };
                     let n = m.items.len().max(1);
@@ -3443,19 +3454,15 @@ fn world_hud(
                         _ if family => {}
                         egui::Key::ArrowDown | egui::Key::ArrowUp => {
                             let down = *key == egui::Key::ArrowDown;
+                            let next = on_sugg.and_then(|k| suggest::along(k, sugg, sugg_cols, down));
                             world.suggest_sel = match (on_sugg, down) {
-                                (Some(k), true) if k + 1 < sugg => Some(k + 1),
-                                (Some(_), true) => {
-                                    m.sel = 0;
+                                (Some(_), _) if next.is_some() => next,
+                                (Some(_), down) => {
+                                    m.sel = if down { 0 } else { n - 1 };
                                     None
                                 }
-                                (Some(0), false) => {
-                                    m.sel = n - 1;
-                                    None
-                                }
-                                (Some(k), false) => Some(k - 1),
                                 (None, true) if sugg > 0 && m.sel + 1 == n => Some(0),
-                                (None, false) if sugg > 0 && m.sel == 0 => Some(sugg - 1),
+                                (None, false) if sugg > 0 && m.sel == 0 => Some((sugg - 1) / sugg_cols * sugg_cols),
                                 (None, _) => {
                                     m.sel = if down { (m.sel + 1) % n } else { (m.sel + n - 1) % n };
                                     None
@@ -3467,8 +3474,9 @@ fn world_hud(
                         // to the column at that side; Right at the last column is the command's as before.
                         egui::Key::ArrowLeft | egui::Key::ArrowRight if on_sugg.is_none() => {
                             let right = *key == egui::Key::ArrowRight;
-                            let columns = if world.modern { modern::combat_columns() } else { 1 };
-                            match modern::column_step(m.sel, n, columns, right) {
+                            let (columns, rows) =
+                                if world.modern { (modern::combat_columns(), modern::combat_rows()) } else { (1, 0) };
+                            match modern::fold_step(m.sel, n, columns, rows, right) {
                                 Some(k) => {
                                     m.sel = k;
                                     world.sounds.push(crate::audio::Ui::Cursor as u32);

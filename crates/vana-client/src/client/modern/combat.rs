@@ -99,7 +99,14 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     // the skin's row height and least pressed height.
     let look = m.hud.get();
     let columns = look.combat_columns.max(1);
-    let width = look.combat_width.unwrap_or(if sugg.is_empty() { 270.0 } else { 360.0 });
+    let across = look.combat_suggestion_columns.max(1);
+    // It may also show only so many rows of commands: the last cell then opens the rest under them, and they are open
+    // too while the cursor is on one of them.
+    let fold = super::menu_fold(menu.items.len(), columns, look.combat_rows);
+    let open = fold.is_none_or(|cells| menu.more || (on_sugg.is_none() && menu.sel + 1 >= cells));
+    let mut turn = false;
+    let room = p.ctx.content_rect().width().max(160.0);
+    let width = look.combat_width.map_or(if sugg.is_empty() { 270.0 } else { 360.0 }, |w| w.min(room));
     let title = look.combat_title.then_some(Title {
         icon: Some("icons/attack"),
         text: title,
@@ -109,7 +116,8 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let panel = p.panel("combat", title, width, |ui| {
         if !sugg.is_empty() {
             ui.label(egui::RichText::new("Suggested").size(m.theme.small).color(m.theme.color("gold")));
-            for (k, (s, (label, icon, off))) in sugg.iter().zip(&shown).enumerate() {
+            let mut row = |ui: &mut egui::Ui, k: usize| {
+                let (s, (label, icon, off)) = (&sugg[k], &shown[k]);
                 // A row the mod gave no reason is one line, a command's height. Two lines are a finger's height
                 // already: only a skin's least pressed height makes them taller.
                 let reasons = !s.reason.is_empty();
@@ -170,6 +178,19 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     s_click = Some(k);
                 }
                 ui.add_space(2.0);
+            };
+            if across > 1 {
+                for from in (0..sugg.len()).step_by(across) {
+                    ui.columns(across, |cols| {
+                        for (ui, k) in cols.iter_mut().zip(from..sugg.len()) {
+                            row(ui, k);
+                        }
+                    });
+                }
+            } else {
+                for k in 0..sugg.len() {
+                    row(ui, k);
+                }
             }
             ui.add_space(8.0);
         }
@@ -220,17 +241,47 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             }
             ui.add_space(2.0);
         };
-        if columns > 1 {
-            // Down the first column, then down the next, as the keys walk the commands.
-            let per = menu.items.len().div_ceil(columns).max(1);
-            ui.columns(columns, |cols| {
-                for (k, &c) in menu.items.iter().enumerate() {
-                    command_row(&mut cols[k / per], k, c);
+        // The cell that opens the folded commands, or folds them again.
+        let mut more_cell = |ui: &mut egui::Ui| {
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(34.0)), Sense::click());
+            let face = if resp.hovered() { "controls/list_row_hover" } else { "controls/list_row_normal" };
+            super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
+            let font = FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into()));
+            let ink = super::rows::label_colour(m, false, false);
+            for dx in [-7.0, 0.0, 7.0] {
+                ui.painter().circle_filled(pos2(r.min.x + 32.0 + dx, r.center().y), 2.0, ink);
+            }
+            let label = if open { "Less" } else { "More" };
+            ui.painter().text(pos2(r.min.x + 52.0, r.center().y), Align2::LEFT_CENTER, label, font, ink);
+            turn |= resp.clicked();
+            ui.add_space(2.0);
+        };
+        // The commands `from` on in `cells` cells, the last one the fold's when `more`: down the first column, then down
+        // the next, as the keys walk them (`fold_step`).
+        let mut block = |ui: &mut egui::Ui, from: usize, cells: usize, more: bool| {
+            let mut cell = |ui: &mut egui::Ui, i: usize| {
+                if more && i + 1 == cells { more_cell(ui) } else { command_row(ui, from + i, menu.items[from + i]) }
+            };
+            if columns > 1 {
+                let per = cells.div_ceil(columns).max(1);
+                ui.columns(columns, |cols| {
+                    for i in 0..cells {
+                        cell(&mut cols[i / per], i);
+                    }
+                });
+            } else {
+                for i in 0..cells {
+                    cell(ui, i);
                 }
-            });
-        } else {
-            for (k, &c) in menu.items.iter().enumerate() {
-                command_row(ui, k, c);
+            }
+        };
+        match fold {
+            None => block(ui, 0, menu.items.len(), false),
+            Some(cells) => {
+                block(ui, 0, cells, !open);
+                if open {
+                    block(ui, cells, menu.items.len() - cells + 1, true);
+                }
             }
         }
     });
@@ -249,7 +300,13 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             })
             .collect();
         let follow = m.moved("suggest family", k * 1000 + c);
-        p.panel_at("suggest family", None, 260.0, pos2(panel.max.x + 6.0, row.min.y - 8.0), |ui| {
+        // Beside the panel, or under the row where the panel leaves no room at its right (a skin's wide one).
+        let at = if panel.max.x + 6.0 + 260.0 <= p.ctx.content_rect().max.x {
+            pos2(panel.max.x + 6.0, row.min.y - 8.0)
+        } else {
+            pos2(row.min.x, row.max.y + 2.0)
+        };
+        p.panel_at("suggest family", None, 260.0, at, |ui| {
             let out = super::kit::list(
                 ui,
                 m,
@@ -317,6 +374,15 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         return;
     }
     let Some(am) = w.action_menu.as_mut() else { return };
+    if turn {
+        am.more = !open;
+        // Folded again, the cursor is on a command that shows.
+        if open && fold.is_some_and(|cells| am.sel + 1 >= cells) {
+            am.sel = 0;
+        }
+        w.sounds.push(crate::audio::Ui::Select as u32);
+        return;
+    }
     if let Some(k) = arrow {
         am.sel = k;
         w.suggest_sel = None;
