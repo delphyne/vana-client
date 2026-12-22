@@ -2042,6 +2042,8 @@ pub struct ActionMenu {
     /// comes back with the cursor on that row rather than on its command. The mod filling the rows gives what comes
     /// next there (Gambits leaves the action just sent out until it can't be used).
     pub row: Option<usize>,
+    /// Ours (the modern UI, not retail): the commands a skin folds away are opened (modern/combat.rs).
+    pub more: bool,
 }
 
 /// The cursor row's Right function (table 0x1036f240 @8): Disengage / Call for help swap (FUN_1012acc0, plays nothing;
@@ -2264,7 +2266,7 @@ pub(super) fn check(w: &mut World, id: Option<u32>, kind: u8, typed: bool) {
 }
 
 pub(super) fn open_menu(w: &World) -> ActionMenu {
-    ActionMenu { items: current_items(w, false), sel: 0, call_help: false, hold: None, row: None }
+    ActionMenu { items: current_items(w, false), sel: 0, call_help: false, hold: None, row: None, more: false }
 }
 
 /// FUN_1012b4b0 each frame: the rows are rebuilt (the window follows their count, the cursor kept in range); the

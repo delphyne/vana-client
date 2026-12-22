@@ -372,8 +372,12 @@ impl Modern {
         let bits =
             look.where_line as u8 | (look.status_icons as u8) << 1 | ((look.vitals || look.macro_bar) as u8) << 2;
         PLACES_LOOK.store(bits, std::sync::atomic::Ordering::Relaxed);
-        let columns = look.combat_columns.clamp(1, 15) as u8 | (look.command_columns.clamp(1, 15) as u8) << 4;
-        MENU_COLUMNS.store(columns, std::sync::atomic::Ordering::Relaxed);
+        let byte = |n: usize, at: u32| (n.min(0xff) as u32) << (8 * at);
+        let shape = byte(look.combat_columns, 0)
+            | byte(look.command_columns, 1)
+            | byte(look.combat_rows, 2)
+            | byte(look.combat_suggestion_columns, 3);
+        MENU_SHAPE.store(shape, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// A new frame for the tab groups: last frame's members kept, this frame's started.
@@ -1024,22 +1028,51 @@ static SKIN_PLACES: std::sync::Mutex<std::collections::BTreeMap<String, Place>> 
 /// bit 1 the status icons are along it, bit 2 the vitals strip or the macro bar is shown.
 static PLACES_LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// The columns a skin gave the battle menu (the low four bits) and the main menu (the high four), for their keys
-/// (`Modern::set_hud`): one each unless a skin says.
-static MENU_COLUMNS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0x11);
+/// The shape a skin gave the menus, for their keys (client/mod.rs, command.rs), a byte each from the lowest: the battle
+/// menu's columns, the main menu's, the battle menu's rows before the rest fold away (0: all) and its suggestions'
+/// columns.
+static MENU_SHAPE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x0100_0101);
 
-/// The columns the battle menu's commands stand in (ui.skin.panel("combat", {columns = n})).
-pub fn combat_columns() -> usize {
-    (MENU_COLUMNS.load(std::sync::atomic::Ordering::Relaxed) & 0xf).max(1) as usize
+fn menu_shape(byte: u32) -> usize {
+    (MENU_SHAPE.load(std::sync::atomic::Ordering::Relaxed) >> (8 * byte) & 0xff) as usize
 }
 
-/// The columns the main menu's rows stand in; `sub`, those of an open category's rows, which have the menu's
-/// only where they stand in its panel (a narrow screen) and one beside it.
+/// The columns the battle menu's commands stand in.
+pub fn combat_columns() -> usize {
+    menu_shape(0).max(1)
+}
+
+/// The rows of commands the battle menu shows before the rest fold away; 0 for all.
+pub fn combat_rows() -> usize {
+    menu_shape(2)
+}
+
+/// The columns the battle menu's suggestions stand in, read across.
+pub fn suggestion_columns() -> usize {
+    menu_shape(3).max(1)
+}
+
+/// The columns the main menu's rows stand in; a submenu beside the menu (`sub`, not on a narrow screen) has one.
 pub(super) fn command_columns(sub: bool) -> usize {
     if sub && !NARROW_PLACES.load(std::sync::atomic::Ordering::Relaxed) {
         return 1;
     }
-    (MENU_COLUMNS.load(std::sync::atomic::Ordering::Relaxed) >> 4).max(1) as usize
+    menu_shape(1).max(1)
+}
+
+/// Ours (not retail): where `n` commands in `columns` fold when only `rows` rows of them show (0: all): the cells that
+/// show, the last of them the one that opens the rest. None when they all fit.
+pub fn menu_fold(n: usize, columns: usize, rows: usize) -> Option<usize> {
+    let cells = columns * rows;
+    (cells > 1 && n > cells).then_some(cells)
+}
+
+/// `column_step` for commands that may fold (`menu_fold`): the first cells keep their places when the rest open under
+/// them as a block of their own, closed by the cell that folds them again.
+pub fn fold_step(k: usize, n: usize, columns: usize, rows: usize, right: bool) -> Option<usize> {
+    let Some(cells) = menu_fold(n, columns, rows) else { return column_step(k, n, columns, right) };
+    let (from, len) = if k < cells { (0, cells) } else { (cells, n - cells + 1) };
+    column_step(k - from, len, columns, right).map(|x| x + from).filter(|&x| x < n)
 }
 
 /// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward, one after another: the
@@ -2588,10 +2621,27 @@ pub(super) fn one_line(
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{column_step, display_key, layout_of, name_lines};
+    use super::{column_step, display_key, fold_step, layout_of, menu_fold, name_lines};
 
     /// Left and Right between a menu's columns: the row level with the cursor's, a shorter last column's last
     /// row, and none at the edges or with one column.
+    #[test]
+    fn fold_step_keeps_the_first_cells() {
+        // Seven commands in three columns, two rows showing: five, and the cell that opens the rest.
+        assert_eq!(menu_fold(7, 3, 2), Some(6));
+        assert_eq!((menu_fold(6, 3, 2), menu_fold(7, 3, 0), menu_fold(3, 1, 1)), (None, None, None));
+        // 0 1 | 2 3 | 4 5, then 6 and the closing cell under them.
+        let step = |k, right| fold_step(k, 7, 3, 2, right);
+        assert_eq!((step(0, true), step(1, true), step(3, true)), (Some(2), Some(3), Some(5)));
+        assert_eq!((step(5, false), step(4, true), step(0, false)), (Some(3), None, None));
+        // The last command: nothing at its left, and the closing cell at its right is no command.
+        assert_eq!((step(6, false), step(6, true)), (None, None));
+        // Five under the first six: 6 7 | 8 9 | 10 and the closing cell.
+        assert_eq!((fold_step(9, 11, 3, 2, true), fold_step(10, 11, 3, 2, false)), (None, Some(8)));
+        // Nothing folded: the columns as they were.
+        assert_eq!(fold_step(1, 10, 2, 0, true), column_step(1, 10, 2, true));
+    }
+
     #[test]
     fn column_step_moves_across() {
         // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 3, 3 and none).
