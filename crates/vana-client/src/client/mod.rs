@@ -21626,6 +21626,36 @@ fn draw_scene(
 }
 
 /// The effect generators: their tick, sounds and lights, the GPU update, then the draw.
+/// Linux only, for the GPU out-of-memory crashes seen there (workspace handoffs/todo.md): once a minute with the
+/// effects census, what the device holds (wgpu's allocator report), the texture bytes uploaded since launch
+/// (TEXTURE_BYTES, which nothing takes from), and the renderer's skinned model cache against the models actors
+/// hold now and the looks loaded on the CPU (World::models).
+#[cfg(target_os = "linux")]
+fn gpu_census(gpu: &crate::render::Gpu, w: &World, r: &ZoneRenderer) {
+    let in_use: HashSet<usize> =
+        w.actors.values().flat_map(|a| [&a.character, &a.next]).flatten().map(|m| Arc::as_ptr(m) as usize).collect();
+    let (n, bytes, used, building) = r.model_census(gpu, &in_use);
+    let mb = |b: u64| b as f64 / 1e6;
+    let device = gpu.device.generate_allocator_report().map_or_else(
+        || "no allocator report".to_string(),
+        |a| {
+            format!(
+                "{:.1} MB allocated in {:.1} MB of blocks ({} allocations)",
+                mb(a.total_allocated_bytes),
+                mb(a.total_reserved_bytes),
+                a.allocations.len()
+            )
+        },
+    );
+    log::info!(
+        "gpu memory: {device}; textures uploaded since launch {:.1} MB; skinned models on the GPU {n} ({:.1} MB of \
+         images with mips), {used} worn now, {building} going up; looks loaded {}",
+        mb(crate::render::TEXTURE_BYTES.load(std::sync::atomic::Ordering::Relaxed)),
+        mb(bytes),
+        w.models.len()
+    );
+}
+
 fn draw_effects(
     cx: &mut WorldDraw,
     gfx: &Gfx,
@@ -21778,6 +21808,8 @@ fn draw_effects(
                 e.1,
                 top.join(", ")
             );
+            #[cfg(target_os = "linux")]
+            gpu_census(&gfx.gpu, w, r);
         }
         w.ambient = w.effects.ambient(minute);
         // Effect sounds (fx/sound.rs) to the sound thread; without audio they are dropped.
