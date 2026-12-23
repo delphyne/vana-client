@@ -236,6 +236,16 @@ impl MatUp {
     }
 }
 
+/// The bytes TexUp::new allocates for an image: level 0's format (level0) with its full mip chain. Its material
+/// maps are not counted (they go up once per material and are shared). Linux only: the GPU memory census
+/// (ZoneRenderer::model_census), for the out-of-memory crashes seen there.
+#[cfg(target_os = "linux")]
+pub fn texture_bytes(gpu: &Gpu, t: &crate::dat::zone::Texture, srgb: bool) -> u64 {
+    let kind = level0(gpu, t, srgb).0;
+    let levels = super::mipgen::level_count(t.width, t.height);
+    (0..levels).map(|k| level_bytes(kind, (t.width >> k).max(1), (t.height >> k).max(1))).sum()
+}
+
 fn level_bytes(kind: super::mipgen::Kind, w: u32, h: u32) -> u64 {
     use super::mipgen::Kind;
     let (w, h) = (w as u64, h as u64);
