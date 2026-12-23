@@ -67,11 +67,18 @@ fn shows(tab: u8, mode: u16, battle_in_all: bool) -> bool {
 }
 /// Lines kept in the window's scroll.
 const KEEP: usize = 300;
-/// The default room: most of the screen's width (the user's arrangement), eight or nine lines.
-fn default_room(ctx: &egui::Context) -> Vec2 {
-    let w = ctx.content_rect().width();
+/// The default room: most of the screen's width (the user's arrangement), eight or nine lines. A skin may give the
+/// width, no wider than the screen, and the lines (ui.skin.panel("chat", {width = ..., lines = ...})) in the chat's
+/// `font` size.
+fn default_room(m: &Modern, ctx: &egui::Context, font: f32) -> Vec2 {
+    let look = m.hud.get();
+    let screen = ctx.content_rect().width();
+    // Half a line over, so rounding never takes the last one.
+    let row = || ctx.fonts_mut(|f| f.row_height(&FontId::proportional(font)));
+    let h = look.chat_lines.map_or(174.0, |n| (n + 0.5) * row());
     // Most of a wide screen; all of one too narrow for anything to stand beside it (a phone's).
-    vec2(if w < NARROW { w } else { w * 0.8715 }, 174.0)
+    let own = if screen < NARROW { screen } else { screen * 0.8715 };
+    vec2(look.chat_width.map_or(own, |w| if w < 0.0 { screen + w } else { w }.max(240.0).min(screen)), h)
 }
 /// A screen narrower than this gives the chat window its whole width.
 const NARROW: f32 = 700.0;
@@ -758,7 +765,7 @@ pub fn panel(p: &mut Panels, w: &mut World) {
     let tab = m.chat_tab.get();
     let battle_in_all = *p.battle_in_all;
     let font = FontId::proportional(*p.chat_font);
-    let room = p.room("chat", default_room(p.ctx));
+    let room = p.room("chat", default_room(p.m, p.ctx, *p.chat_font));
     let wrap = wrap_width(m, room);
     let row = p.ctx.fonts_mut(|f| f.row_height(&font));
     let mut rule = w.log_rule;
@@ -967,7 +974,12 @@ fn full(p: &mut Panels, w: &mut World) {
     let hidden = std::mem::take(p.chat_hidden);
     let r = p.show(
         "chat",
-        Show { size: default_room(p.ctx), resizable: true, height: Some(height), ..Default::default() },
+        Show {
+            size: default_room(p.m, p.ctx, *p.chat_font),
+            resizable: true,
+            height: Some(height),
+            ..Default::default()
+        },
         |ui, room| {
             ui.spacing_mut().item_spacing.y = 0.0;
             button = tabs(ui, m, 1.0, &v.unread, &hidden);
@@ -1185,7 +1197,7 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     if total < 0.5 {
         // Gone: what sits on it sits on its bottom.
         let at = p.resolve("chat", &p.place("chat"), 0.0);
-        let r = Rect::from_min_size(at, vec2(p.room("chat", default_room(p.ctx)).x, 0.0));
+        let r = Rect::from_min_size(at, vec2(p.room("chat", default_room(p.m, p.ctx, *p.chat_font)).x, 0.0));
         p.this.insert("chat".into(), r);
         p.rooms.insert("chat".into(), Rect::from_min_max(pos2(r.min.x, r.max.y - full), r.max));
         m.chat_edge.set(Some((r, true)));
@@ -1200,7 +1212,11 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     // above them is rounded to pixels from the moving top, which made the text hop a pixel as the height changed.
     let floor = {
         let place = p.place("chat");
-        let y = p.resolve("chat", &place, height).y + height - m.theme.room_margin().bottom as f32;
+        let at = p.resolve("chat", &place, height);
+        // Moved with the window when that is moved out of a rounded corner of the screen.
+        let wide = p.room("chat", default_room(p.m, p.ctx, *p.chat_font)).x.min(p.ctx.content_rect().width());
+        let shift = p.corner_shift("chat", Rect::from_min_size(at, vec2(wide, height))).y;
+        let y = at.y + shift + height - m.theme.room_margin().bottom as f32;
         (y * ppp).round() / ppp
     };
     let mut button = (Rect::NOTHING, false);
@@ -1210,7 +1226,7 @@ pub fn draw(p: &mut Panels, v: &ChatView, s: Shown, lift: bool) {
     let r = p.show(
         "chat",
         Show {
-            size: default_room(p.ctx),
+            size: default_room(p.m, p.ctx, *p.chat_font),
             resizable: true,
             height: Some(height),
             fold: total / height,
