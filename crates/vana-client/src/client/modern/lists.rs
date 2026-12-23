@@ -538,6 +538,8 @@ fn list(p: &mut Panels, w: &mut World) {
             found = search_rows(ui, m, w, icons, text, *sel, hits);
             return;
         }
+        // Under the rows, or it would take their taps.
+        let dragged = kit::drag_wheel(ui, m, "list", m.theme.row(ROW));
         let top = ui.cursor().min;
         if win.rows.is_empty() {
             let empty = match (win.kind, win.list_mode) {
@@ -606,7 +608,8 @@ fn list(p: &mut Panels, w: &mut World) {
                 ui.label(egui::RichText::new(hint).size(m.theme.small).color(m.theme.color("gold")));
             }
         }
-        wheel = kit::drag_wheel(ui, m, ui.min_rect(), "list", m.theme.row(ROW));
+        kit::drag_area(ui, "list", ui.min_rect());
+        wheel = dragged;
         if wheel == 0.0 && ui.rect_contains_pointer(ui.max_rect()) {
             // The wheel's events (line notches; pixel deltas as 50 points a notch), not egui's smoothed scroll.
             wheel = ui.input(|i| {

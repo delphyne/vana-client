@@ -224,15 +224,20 @@ pub fn pad_arrows(p: &egui::Painter, m: &Modern, at: egui::Pos2) {
     }
 }
 
-/// Ours (not retail): a finger's drag over `rect` as the wheel's notches, a notch a `row` of travel, for the lists
+/// Ours (not retail): a finger's drag over a list as the wheel's notches, a notch a `row` of travel, for the lists
 /// that scroll by the wheel's events and not in a scroll area (the item, magic and equipment lists keep retail's
-/// own scroll). Only in the touch sizes: with a mouse a drag there moves the window, as before. Dragging down is
-/// the wheel up. The rows over `rect` keep their clicks.
-pub fn drag_wheel(ui: &Ui, m: &Modern, rect: Rect, salt: &str, row: f32) -> f32 {
+/// own scroll). Only while a finger points: with a mouse a drag there moves the window, as before. Dragging down is
+/// the wheel up.
+///
+/// Called before the rows, over the area `drag_area` was told last frame: egui gives a press to the topmost widget
+/// under it, and takes no click for a row under one that only senses drags, so an area laid over the rows after them
+/// took every tap on them.
+pub fn drag_wheel(ui: &Ui, m: &Modern, salt: &str, row: f32) -> f32 {
     if !m.theme.touch() {
         return 0.0;
     }
     let id = ui.scope_id().with(("drag wheel", salt));
+    let Some(rect) = ui.data(|d| d.get_temp::<Rect>(id.with("area"))) else { return 0.0 };
     let resp = ui.interact(rect, id, Sense::drag());
     if !resp.dragged() {
         ui.data_mut(|d| d.remove::<f32>(id));
@@ -242,6 +247,12 @@ pub fn drag_wheel(ui: &Ui, m: &Modern, rect: Rect, salt: &str, row: f32) -> f32 
     let notches = (far / row.max(1.0)).trunc();
     ui.data_mut(|d| d.insert_temp(id, far - notches * row.max(1.0)));
     notches
+}
+
+/// The area `drag_wheel` of the same `ui` and `salt` senses next frame: the list as it was drawn.
+pub fn drag_area(ui: &Ui, salt: &str, rect: Rect) {
+    let id = ui.scope_id().with(("drag wheel", salt)).with("area");
+    ui.data_mut(|d| d.insert_temp(id, rect));
 }
 
 /// The confirm and cancel buttons' names on the badges: the default layout's (client/gamepad.rs: A confirms, B
@@ -1126,6 +1137,57 @@ pub fn from_steps(hsv: [usize; 3]) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A finger's tap on a row of a list that `drag_wheel` scrolls clicks the row, and its drag over the rows scrolls:
+    /// neither takes the other's.
+    #[test]
+    fn a_tap_reaches_a_row_and_a_drag_scrolls() {
+        use crate::client::egui_pass;
+        let run = |to: egui::Vec2| {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            m.theme.set_finger(true);
+            let (mut clicked, mut wheel, mut second) = (None, 0.0, Rect::NOTHING);
+            for k in 0..14 {
+                let mut raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 600.0))),
+                    time: Some(k as f64 / 60.0),
+                    ..Default::default()
+                };
+                let at = second.center() + to * ((k as f32 - 4.0) / 6.0).clamp(0.0, 1.0);
+                if k >= 3 {
+                    raw.events.push(egui::Event::PointerMoved(at));
+                }
+                if k == 4 || k == 11 {
+                    raw.events.push(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: k == 4,
+                        modifiers: Default::default(),
+                    });
+                }
+                egui_pass(&ctx, raw, |ui| {
+                    egui::Area::new(egui::Id::unique("list")).movable(true).show(ui.ctx(), |ui| {
+                        wheel += drag_wheel(ui, &m, "t", 40.0);
+                        for n in 0..5 {
+                            let (r, resp) = ui.allocate_exact_size(vec2(300.0, 40.0), Sense::click());
+                            if n == 1 && k == 2 {
+                                second = r;
+                            }
+                            if resp.clicked() {
+                                clicked = Some(n);
+                            }
+                        }
+                        drag_area(ui, "t", ui.min_rect());
+                    });
+                });
+            }
+            (clicked, wheel)
+        };
+        assert_eq!(run(vec2(0.0, 0.0)), (Some(1), 0.0));
+        assert_eq!(run(vec2(0.0, 85.0)), (None, 2.0));
+    }
 
     #[test]
     fn open_lists_draw_over_raised_windows() {
