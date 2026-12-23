@@ -351,13 +351,17 @@ fn list(
         });
     });
     ui.add_space(4.0);
+    // Under the rows, or it would take their taps.
+    let dragged = super::kit::drag_wheel(ui, m, "equip", m.theme.row(ROW));
+    // A finger's drag over the rows scrolls them; a mouse's carries the piece.
+    let sense = if m.theme.touch() { Sense::click() } else { Sense::click_and_drag() };
     let top = ui.cursor().min;
     let list_on = v.focus == Focus::List;
     if v.rows.is_empty() {
         ui.label(egui::RichText::new("Nothing you can wear there now.").size(m.theme.ui).color(m.theme.color("muted")));
     }
     for (k, x) in v.rows.iter().skip(v.scroll).take(MODERN_ROWS).enumerate() {
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click_and_drag());
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), sense);
         if x.reach != Reach::Far {
             resp.dnd_set_drag_payload(Gear::Row(x.clone()));
         }
@@ -416,7 +420,8 @@ fn list(
         Rect::from_min_max(pos2(ui.max_rect().max.x + 6.0, top.y), pos2(ui.max_rect().max.x + 14.0, ui.cursor().min.y));
     super::kit::bar(ui.painter(), m, track, v.rows.len(), MODERN_ROWS, v.scroll);
     let area = Rect::from_min_max(top, pos2(ui.max_rect().max.x, ui.cursor().min.y.max(top.y + m.theme.row(ROW))));
-    mouse.wheel = super::kit::drag_wheel(ui, m, area, "equip", m.theme.row(ROW));
+    super::kit::drag_area(ui, "equip", area);
+    mouse.wheel = dragged;
     if mouse.wheel == 0.0 && ui.rect_contains_pointer(area) {
         mouse.wheel = ui.input(|i| {
             i.events
