@@ -1697,18 +1697,22 @@ impl<'a> Panels<'a> {
         {
             return anchored(a, t, size);
         }
+        // From the content's own top left: a camera's strip at the screen's side is outside it (a phone).
         let s = self.ctx.content_rect();
         // A bottom-placed panel's bottom on a whole pixel (its height changing must not move it).
         let ppp = self.ctx.pixels_per_point();
-        let y =
-            if BOTTOM.contains(&id) { (s.height() * place.b * ppp).round() / ppp - h } else { s.height() * place.y };
+        let y = if BOTTOM.contains(&id) {
+            ((s.min.y + s.height() * place.b) * ppp).round() / ppp - h
+        } else {
+            s.min.y + s.height() * place.y
+        };
         if place.x >= 0.0 {
-            return pos2(s.width() * place.x, y);
+            return pos2(s.min.x + s.width() * place.x, y);
         }
         // From the right edge, and left of the command column there while it is open, as retail's minimap keeps left of
         // the windows at the edge.
         let rects = self.m.rects.borrow();
-        let mut right = s.width() * (1.0 + place.x);
+        let mut right = s.min.x + s.width() * (1.0 + place.x);
         if !COLUMN.contains(&id) {
             for r in COLUMN.iter().filter_map(|c| self.this.get(*c).or(rects.get(*c))) {
                 if r.max.x > right - w && r.min.y < y + h.max(1.0) && r.max.y > y {
@@ -2240,12 +2244,12 @@ impl<'a> Panels<'a> {
         } else if shown.response.dragged() && (moved || m.dragging.borrow().as_deref() == Some(id)) {
             *m.dragging.borrow_mut() = Some(id.to_string());
             m.arranging.set(true);
-            place.x = r.min.x / sw;
+            place.x = (r.min.x - screen.min.x) / sw;
             if bottom {
                 // From its top and the height it is placed by: a drawn rect a pixel taller crept it down every frame.
-                place.b = (r.min.y + if h > 0.0 { h } else { r.height() }) / sh;
+                place.b = (r.min.y - screen.min.y + if h > 0.0 { h } else { r.height() }) / sh;
             } else {
-                place.y = r.min.y / sh;
+                place.y = (r.min.y - screen.min.y) / sh;
             }
             changed = true;
         }
@@ -2265,7 +2269,7 @@ impl<'a> Panels<'a> {
             let tall = if room.y > 0.0 { room.y } else { r.height() };
             (place.w, place.h) = ((room.x + g.x).max(240.0), (tall + g.y).max(60.0));
             if bottom && place.anchor.is_none() {
-                place.b = (r.min.y + if h > 0.0 { h } else { r.height() } + g.y) / sh;
+                place.b = (r.min.y - screen.min.y + if h > 0.0 { h } else { r.height() } + g.y) / sh;
             }
             m.arranging.set(true);
             changed = true;
@@ -2735,6 +2739,30 @@ mod layout_tests {
 mod panel_tests {
     use super::*;
     use crate::client::egui_pass;
+
+    /// Places are shares of the content, from its own top left: with a camera's strip at the screen's left a panel at the
+    /// left starts beside the strip and one at the right ends at the screen's right.
+    #[test]
+    fn places_start_at_the_contents_corner() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(678.0, 466.0));
+        let ctx = egui::Context::default();
+        let m = Modern::new(&ctx);
+        let strip = egui::epaint::MarginF32 { left: 84.0, top: 20.0, ..Default::default() };
+        let raw = egui::RawInput {
+            screen_rect: Some(screen),
+            safe_area_insets: Some(egui::SafeAreaInsets(strip)),
+            ..Default::default()
+        };
+        egui_pass(&ctx, raw, |ui| {
+            let (mut layout, mut ps) = (Layout::new(), PanelState::default());
+            let p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+            let size = vec2(144.0, 100.0);
+            let at = |id: &str, x: f32| p.resolve_sized(id, &Place { x, y: 0.0, b: 1.0, ..Default::default() }, size);
+            assert_eq!(at("chat", 0.0), pos2(84.0, 366.0));
+            assert_eq!(at("cast", 0.0), pos2(84.0, 20.0));
+            assert!((at("party", -0.0001).x - (678.0 - 144.0)).abs() < 0.1);
+        });
+    }
 
     /// A group whose shown tab closes is drawn that frame: by the next member to come, or (one that came before it)
     /// in egui's second pass.

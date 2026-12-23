@@ -330,11 +330,15 @@ fn place_at(p: &Panels, id: &str, min: Pos2, size: Vec2) -> super::Place {
     // Free of any edge: only an edge window has one to be free of.
     (pl.anchor, pl.float, pl.edge) = (None, p.m.drawers.borrow().contains(id), 0);
     let right = pl.x < 0.0;
-    pl.x = if right { ((min.x + size.x) / sw - 1.0).clamp(-1.0, -0.0001) } else { (min.x / sw).clamp(0.0, 0.99) };
-    if BOTTOM.contains(&id) {
-        pl.b = ((min.y + size.y) / sh).clamp(0.05, 1.0);
+    pl.x = if right {
+        ((min.x - s.min.x + size.x) / sw - 1.0).clamp(-1.0, -0.0001)
     } else {
-        pl.y = (min.y / sh).clamp(0.0, 0.99);
+        ((min.x - s.min.x) / sw).clamp(0.0, 0.99)
+    };
+    if BOTTOM.contains(&id) {
+        pl.b = ((min.y - s.min.y + size.y) / sh).clamp(0.05, 1.0);
+    } else {
+        pl.y = ((min.y - s.min.y) / sh).clamp(0.0, 0.99);
     }
     pl
 }
