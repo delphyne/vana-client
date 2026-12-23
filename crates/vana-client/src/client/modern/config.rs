@@ -2504,7 +2504,10 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             .clamp(PAGE_W, (p.ctx.content_rect().width() - 260.0).max(PAGE_W)),
         _ => PAGE_W,
     };
-    p.panel("window", Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }), NAV_W + 32.0 + page_w + 16.0 + DETAIL_W, |ui| {
+    let closed = std::cell::Cell::new(false);
+    let title = Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false });
+    let size = vec2(NAV_W + 32.0 + page_w + 16.0 + DETAIL_W, 0.0);
+    p.show("window", super::Show { title, size, closed: Some(&closed), ..Default::default() }, |ui, _| {
         ui.horizontal_top(|ui| {
             // No page is lit while the hits of every page show.
             nav_list(ui, m, if find.is_some() { usize::MAX } else { entry }, open && c.m_sub.is_none(), &mut click);
@@ -2623,6 +2626,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         });
         help_line(ui, m, &help);
     });
+    if closed.get() {
+        return close(w);
+    }
     if let (Some(k), Some(s)) = (nr_click, w.settings.as_mut()) {
         s.nr_pick(k);
         w.sounds.push(Se::Select as u32);
@@ -2713,11 +2719,16 @@ pub fn sample(p: &mut Panels, s: &SettingsUi) {
     }
     refresh_hits(None, &mut c, &v, Some(s));
     let all: Vec<Line> = view(&c, Some(s)).into_iter().filter(|l| l.shape.is_none()).collect();
-    p.panel(
+    let closed = std::cell::Cell::new(false);
+    p.show(
         "window",
-        Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }),
-        NAV_W + 32.0 + PAGE_W + 16.0 + DETAIL_W,
-        |ui| {
+        super::Show {
+            title: Some(Title { icon: Some("icons/config"), text: "Settings", note: None, name: false }),
+            size: vec2(NAV_W + 32.0 + PAGE_W + 16.0 + DETAIL_W, 0.0),
+            closed: Some(&closed),
+            ..Default::default()
+        },
+        |ui, _| {
             ui.horizontal_top(|ui| {
                 nav_list(ui, m, usize::MAX, true, &mut None);
                 ui.add_space(16.0);
@@ -2903,6 +2914,16 @@ fn choose(w: &mut World, k: usize) {
     settings_follow(w);
 }
 
+/// Closes the window, whatever page, search or prompt it is on: Escape on the page list, and the title row's close
+/// button.
+fn close(w: &mut World) {
+    if let Some(c) = w.config.as_mut() {
+        c.stack.clear();
+    }
+    let out = configui::Out { closed: true, sounds: vec![Se::Close], ..Default::default() };
+    super::super::config_out(w, out);
+}
+
 /// The keys while the page shows, every page the kit's: on the list Up / Down choose and Enter or Right open, Escape
 /// closes Config; on a page Up / Down move between its stops, Left / Right change a value at once (Tab turns a page's
 /// tabs), Enter steps an option or presses a button, Escape goes back to the list. True when taken.
@@ -2915,11 +2936,7 @@ pub fn key(w: &mut World, key: egui::Key, shift: bool) -> bool {
     let n = PAGES.len();
     if !c.m_open {
         match entry_key(&mut c.m_entry, n, key) {
-            (_, true) => {
-                let out = configui::Out { closed: true, sounds: vec![Se::Close], ..Default::default() };
-                c.stack.clear();
-                super::super::config_out(w, out);
-            }
+            (_, true) => close(w),
             (kit::Act::Press(_, k), _) => choose(w, k),
             (a, _) => w.sounds.extend(a.sound().map(|s| s as u32)),
         }

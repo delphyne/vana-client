@@ -1266,6 +1266,8 @@ struct Show<'s> {
     full: Option<f32>,
     /// Takes no input outside the layout editor (the top bar's boxes): clicks fall through to the world.
     inert: bool,
+    /// Ours: the title row has a close button, and whether it was clicked this frame goes here.
+    closed: Option<&'s std::cell::Cell<bool>>,
 }
 
 impl Default for Show<'_> {
@@ -1282,6 +1284,7 @@ impl Default for Show<'_> {
             cap: 0.0,
             full: None,
             inert: false,
+            closed: None,
         }
     }
 }
@@ -1820,7 +1823,18 @@ impl<'a> Panels<'a> {
                         ui.add_space(6.0);
                     }
                     if let Some(t) = &title {
-                        title_row(ui, m, t);
+                        let mut r = title_row(ui, m, t);
+                        if let Some(closed) = o.closed {
+                            // Contents wider than the panel asked for widen it past the title row: the frame's right
+                            // side is last frame's, before a mod's scale. A frame that runs past the screen's right edge
+                            // has the cross at that edge, or where egui cuts the contents (before the scale too).
+                            let wide = m.sizes.borrow().get(id).map_or(0.0, |l| l.x);
+                            let (k, fx) = placed.map_or((1.0, 0.0), |p| (p.scale.max(0.01), p.origin.0));
+                            let pivot = r.min.x - margin.leftf() + wide * fx;
+                            let edge = (pivot + (screen.max.x - pivot) / k).min(ui.clip_rect().max.x);
+                            r.max.x = r.max.x.max(r.min.x + wide - margin.sum().x).min(edge);
+                            closed.set(title_close(ui, m, r));
+                        }
                         ui.add_space(6.0);
                     }
                     add(ui, room);
@@ -2261,8 +2275,24 @@ fn status_art() -> &'static HashMap<u16, &'static str> {
     })
 }
 
-fn title_row(ui: &mut Ui, m: &Modern, t: &Title) {
-    title_row_in(ui, m, t, m.theme.color("gold"));
+fn title_row(ui: &mut Ui, m: &Modern, t: &Title) -> Rect {
+    title_row_in(ui, m, t, m.theme.color("gold"))
+}
+
+/// Ours: the close button at the right end of a title row (`r`), a cross; true when clicked.
+fn title_close(ui: &mut Ui, m: &Modern, r: Rect) -> bool {
+    let r = Rect::from_center_size(pos2(r.max.x - 14.0, r.center().y), vec2(28.0, 28.0));
+    let resp = ui.interact(r, ui.scope_id().with("title close"), Sense::click());
+    let colour = if resp.hovered() {
+        ui.painter().rect_filled(r, 4.0, m.theme.color("surface"));
+        m.theme.color("text")
+    } else {
+        m.theme.color("muted")
+    };
+    let (c, s) = (r.shrink(9.0), egui::Stroke::new(2.0, colour));
+    ui.painter().line_segment([c.left_top(), c.right_bottom()], s);
+    ui.painter().line_segment([c.right_top(), c.left_bottom()], s);
+    resp.clicked()
 }
 
 /// A title row in another colour (the target's name in its retail name colour).
@@ -2270,7 +2300,7 @@ fn title_row(ui: &mut Ui, m: &Modern, t: &Title) {
 /// Ours: the note keeps to the room the title leaves (a long target name over "Commands" ran under the title). A name
 /// note breaks in two as retail's target window breaks a name (FUN_101c9fa0, see `name_lines`), and the row grows to
 /// hold both lines; another note is cut. A title too long for the row leaves the note at least 40% of it.
-fn title_row_in(ui: &mut Ui, m: &Modern, t: &Title, colour: egui::Color32) {
+fn title_row_in(ui: &mut Ui, m: &Modern, t: &Title, colour: egui::Color32) -> Rect {
     const GAP: f32 = 12.0;
     let width = ui.available_width();
     let icon = t.icon.and_then(|i| m.art.sprite(i));
@@ -2316,6 +2346,7 @@ fn title_row_in(ui: &mut Ui, m: &Modern, t: &Title, colour: egui::Color32) {
         let g = one_line(&painter, l, small.clone(), muted, room);
         painter.galley(pos2(r.max.x - g.size().x, top + k as f32 * line_h), g, muted);
     }
+    r
 }
 
 /// A name in at most two lines of `room`, as retail's target window breaks one (FUN_101c9fa0): one line when it fits
@@ -2444,6 +2475,79 @@ mod panel_tests {
                 });
                 assert_eq!(drawn.into_inner(), [*want], "{open:?} frame {f}");
             }
+        }
+    }
+
+    /// A click on the cross at the end of a title row is told once; one on the title beside it is not. The cross is in the
+    /// frame's corner with contents wider than the panel asks for and with a mod's scale, and at the screen's edge
+    /// where the frame runs past it.
+    #[test]
+    fn the_title_rows_cross_closes() {
+        for (contents, scale, x) in [
+            (300.0, 1.0, 0.3),
+            (500.0, 1.0, 0.3),
+            (500.0, 1.5, 0.3),
+            (500.0, 0.5, 0.3),
+            (2000.0, 1.0, 0.3),
+            // Cut by egui before the scale, the frame's corner on screen.
+            (2000.0, 0.5, 0.3),
+            // Moved left to fit before the scale, which takes it past the edge again.
+            (500.0, 1.5, 0.8),
+        ] {
+            cross_closes(contents, scale, x);
+        }
+    }
+
+    fn cross_closes(contents: f32, scale: f32, x: f32) {
+        let ctx = egui::Context::default();
+        egui_pass(&ctx, egui::RawInput::default(), |_| {});
+        let m = Modern::new(&ctx);
+        let mut layout = Layout::new();
+        layout.insert("a".into(), Place { x, y: 0.3, ..Default::default() });
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
+        let (mut frame, mut panel) = (0, Rect::NOTHING);
+        let mut run = |events: Vec<egui::Event>| {
+            frame += 1;
+            let time = Some(f64::from(frame) * 0.5);
+            let raw = egui::RawInput { screen_rect: Some(screen), time, events, ..Default::default() };
+            let clicked = std::cell::Cell::new(false);
+            egui_pass(&ctx, raw, |ui| {
+                m.new_frame();
+                let mut ps = PanelState::default();
+                let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                let placed = super::super::lua::Placed { x: None, y: None, scale, alpha: 1.0, origin: (0.0, 0.0) };
+                p.placed.insert("a".into(), placed);
+                let closed = std::cell::Cell::new(false);
+                let title = Some(Title { icon: None, text: "Settings", note: None, name: false });
+                let show = Show { title, size: vec2(400.0, 0.0), closed: Some(&closed), ..Default::default() };
+                panel = p
+                    .show("a", show, |ui, _| {
+                        ui.allocate_space(vec2(contents, 20.0));
+                    })
+                    .unwrap();
+                clicked.set(clicked.get() | closed.get());
+                *m.rects.borrow_mut() = std::mem::take(&mut p.this);
+            });
+            (clicked.get(), panel)
+        };
+        let mut r = Rect::NOTHING;
+        for _ in 0..4 {
+            r = run(Vec::new()).1;
+        }
+        let y = r.min.y + (f32::from(MARGIN.top) + 14.0) * scale;
+        let cut = r.min.x + (screen.max.x - r.min.x) * scale;
+        let cross = (r.max.x - f32::from(MARGIN.right) * scale).min(screen.max.x).min(cut) - 14.0 * scale;
+        for (x, want) in [(cross, 1), (cross - 60.0 * scale, 0)] {
+            let at = pos2(x, y);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let frames = [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], Vec::new()];
+            let told = frames.into_iter().filter(|e| run(e.clone()).0).count();
+            assert_eq!(told, want, "{contents} x{scale} from {x}: at {at:?} of {r:?}");
         }
     }
 
