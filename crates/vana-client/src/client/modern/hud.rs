@@ -938,6 +938,12 @@ pub struct HudLook {
     pub party_frame: bool,
     pub party_numbers: bool,
     pub party_own: bool,
+    /// The chat window's width until the player sizes it, under 0 that much less than the screen's (none: the client's own, chat.rs `default_room`).
+    pub chat_width: Option<f32>,
+    /// The lines of text its room holds until the player sizes it (none: the client's own height).
+    pub chat_lines: Option<f32>,
+    /// The panels the player cannot move or size, a bit each in `LOCKS`' order (mod.rs `Panels::locked`).
+    pub locked: u8,
     /// The target: a plate of one line and a thin bar in place of the window, and its width.
     pub target_plate: bool,
     pub target_width: f32,
@@ -979,6 +985,9 @@ impl Default for HudLook {
             party_frame: true,
             party_numbers: true,
             party_own: true,
+            chat_width: None,
+            chat_lines: None,
+            locked: 0,
             target_plate: false,
             target_width: 340.0,
             where_line: false,
@@ -1015,6 +1024,10 @@ pub enum PropValue {
     Form(String),
 }
 
+/// The panels a skin may lock (`HudLook::locked`).
+pub const LOCKS: [&str; 8] = ["chat", "party", "target", "vitals", "macro bar", "cast", "pending", "combat"];
+const LOCKED: &str = "it stays where the skin puts it: not moved or sized by the player (false)";
+
 /// The panels' properties a skin may set: panel, property, what it takes, and what it is.
 pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("party", "width", Prop::Num(120.0, 600.0), "the window's width in points (340)"),
@@ -1025,8 +1038,15 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("party", "frame", Prop::Flag, "one framed window (true), else each row a plate of its own"),
     ("party", "numbers", Prop::Flag, "a row's HP, MP and TP numbers (true), else the name over thin bars"),
     ("party", "own", Prop::Flag, "your own row in the list (true)"),
+    (
+        "chat",
+        "width",
+        Prop::Num(-4000.0, 4000.0),
+        "its width in points until the player sizes it, or under 0 how much narrower than the screen (most of the screen)",
+    ),
+    ("chat", "lines", Prop::Num(1.0, 24.0), "the lines of text it holds until the player sizes it (eight or nine)"),
     ("target", "form", Prop::Form(&["window", "plate"]), "the window, or a plate of one line and a thin bar"),
-    ("target", "width", Prop::Num(160.0, 600.0), "its width in points (340)"),
+    ("target", "width", Prop::Num(120.0, 600.0), "its width in points (340)"),
     ("where", "form", Prop::Form(&["panel", "line"]), "the panel, or one line on the top row"),
     ("network", "form", Prop::Form(&["full", "meter"]), "the whole box, or its meter and percentage alone"),
     ("status", "form", Prop::Form(&["panel", "icons"]), "the panel, or the icons alone along the top row"),
@@ -1041,9 +1061,22 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("command", "width", Prop::Num(160.0, 600.0), "the main menu's width in points (250)"),
     ("command", "title", Prop::Flag, "the title row (true)"),
     ("command", "columns", Prop::Num(1.0, 4.0), "how many columns its rows stand in (1)"),
+    ("chat", "locked", Prop::Flag, LOCKED),
+    ("party", "locked", Prop::Flag, LOCKED),
+    ("target", "locked", Prop::Flag, LOCKED),
+    ("vitals", "locked", Prop::Flag, LOCKED),
+    ("macro bar", "locked", Prop::Flag, LOCKED),
+    ("cast", "locked", Prop::Flag, LOCKED),
+    ("pending", "locked", Prop::Flag, LOCKED),
+    ("combat", "locked", Prop::Flag, LOCKED),
 ];
 
 impl HudLook {
+    /// Whether a skin locked the panel (`LOCKS`).
+    pub fn locks(&self, id: &str) -> bool {
+        LOCKS.iter().position(|p| *p == id).is_some_and(|k| self.locked & 1 << k != 0)
+    }
+
     /// The look from what the skins set, by "panel.property"; anything not set is the client's own.
     pub fn from_props(get: impl Fn(&str) -> Option<PropValue>) -> HudLook {
         let flag = |k: &str, d: bool| match get(k) {
@@ -1065,6 +1098,11 @@ impl HudLook {
             party_frame: flag("party.frame", d.party_frame),
             party_numbers: flag("party.numbers", d.party_numbers),
             party_own: flag("party.own", d.party_own),
+            chat_width: num("chat.width"),
+            chat_lines: num("chat.lines").map(f32::round),
+            locked: (0..LOCKS.len())
+                .filter(|&k| flag(&format!("{}.locked", LOCKS[k]), false))
+                .fold(0, |b, k| b | 1 << k),
             target_plate: form("target.form", "plate"),
             target_width: num("target.width").unwrap_or(d.target_width),
             where_line: form("where.form", "line"),
@@ -1274,9 +1312,12 @@ fn row_menu(m: &Modern, resp: &egui::Response, slot: usize) {
 /// plate's edge is the lock's red and the word stands after the name, in place of the full panel's arrows.
 fn target_plate(p: &mut Panels, v: &TargetView) {
     let m = p.m;
+    let width = (p.ctx.content_rect().width() - 16.0).min(m.hud.get().target_width);
+    if width < 240.0 {
+        return narrow_target(p, v, width);
+    }
     let (name_h, bar_h, cast_h) = (22.0, 8.0, if v.cast.is_some() { 26.0 } else { 0.0 });
     let height = 16.0 + name_h + 4.0 + bar_h + cast_h;
-    let width = (p.ctx.content_rect().width() - 16.0).min(m.hud.get().target_width);
     let show = super::Show {
         size: vec2(width + SLIM.sum().x, 0.0),
         height: Some(SLIM.sum().y + height),
@@ -1326,6 +1367,55 @@ fn target_plate(p: &mut Panels, v: &TargetView) {
             if let Some(f) = f {
                 bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, at + 16.0), pos2(r.max.x, at + 22.0)), *f);
             }
+        }
+    });
+}
+
+/// The target plate as narrow as a party list's, and drawn as its rows are (`slim_row`): the name, the HP bar with its
+/// percent beside it, and where a row has its MP a cast's bar, with what is cast or readied under that. The room for a
+/// cast is there without one, so the plate keeps its height.
+fn narrow_target(p: &mut Panels, v: &TargetView, width: f32) {
+    const HEIGHT: f32 = 58.0;
+    let m = p.m;
+    let show = super::Show {
+        size: vec2(width + SLIM.sum().x, 0.0),
+        height: Some(SLIM.sum().y + HEIGHT),
+        frame: "none",
+        margin: Some(SLIM),
+        ..Default::default()
+    };
+    p.show("target", show, |ui, _| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+        let painter = ui.painter();
+        // Its edge alone says it is locked on.
+        let edge = if v.locked { m.theme.color("hp") } else { m.theme.color("bronze").gamma_multiply(0.8) };
+        plate(painter, m, r, edge, false);
+        let r = r.shrink2(vec2(8.0, 4.0));
+        let muted = m.theme.color("muted");
+        let figure = FontId::proportional(m.theme.small - 2.0);
+        let line = r.min.y + 9.0;
+        let mut end = r.max.x;
+        if let Some(d) = v.distance {
+            let at = pos2(end, line);
+            end = painter.text(at, Align2::RIGHT_CENTER, format!("{d:.1}"), figure.clone(), muted).min.x - 6.0;
+        }
+        let font = FontId::new(m.theme.small, FontFamily::Name(super::NAME.into()));
+        let (name, font) = super::kit::fit(ui, &v.name, &font, end - r.min.x, 0.8);
+        painter.text(pos2(r.min.x, line), Align2::LEFT_CENTER, name, font, v.colour.unwrap_or(m.theme.color("gold")));
+        let top = r.min.y + 19.0;
+        if let Some((pct, f)) = v.hp {
+            // The room of the widest percent whatever this one is, so the bar's end holds still.
+            let room = painter.layout_no_wrap("100%".into(), figure.clone(), muted).size().x + 6.0;
+            painter.text(pos2(r.max.x, top + 4.0), Align2::RIGHT_CENTER, format!("{pct}%"), figure.clone(), muted);
+            bar(ui, m, "hp", Rect::from_min_max(pos2(r.min.x, top), pos2(r.max.x - room, top + 8.0)), f);
+        }
+        if let Some((cast, f)) = &v.cast {
+            if let Some(f) = f {
+                bar(ui, m, "mp", Rect::from_min_max(pos2(r.min.x, top + 11.0), pos2(r.max.x, top + 16.0)), *f);
+            }
+            let text = format!("{} {cast}", if f.is_some() { "Casting" } else { "Readying" });
+            let (text, font) = super::kit::fit(ui, &text, &figure, r.width(), 0.8);
+            painter.text(pos2(r.min.x, r.max.y - 7.0), Align2::LEFT_CENTER, text, font, m.theme.color("tp"));
         }
     });
 }
@@ -2192,6 +2282,30 @@ mod tests {
             for prop in ["width", "title", "columns"] {
                 assert!(PROPS.iter().any(|p| p.0 == panel && p.1 == prop), "{panel}.{prop}");
             }
+        }
+    }
+
+    /// The chat window's width is the client's own until a skin gives one, and `width` is a property it lists.
+    #[test]
+    fn chat_width_by_skin() {
+        assert_eq!(HudLook::from_props(|_| None).chat_width, None);
+        let set = HudLook::from_props(|k| (k == "chat.width").then_some(PropValue::Num(530.0)));
+        assert_eq!(set.chat_width, Some(530.0));
+        assert!(PROPS.iter().any(|p| p.0 == "chat" && p.1 == "width" && matches!(p.2, Prop::Num(..))));
+    }
+
+    /// A skin locks panels one by one, and every panel of `LOCKS` lists the property.
+    #[test]
+    fn locks_by_skin() {
+        let own = HudLook::from_props(|_| None);
+        assert!(LOCKS.iter().all(|p| !own.locks(p)));
+        let skin =
+            HudLook::from_props(|k| matches!(k, "chat.locked" | "combat.locked").then_some(PropValue::Flag(true)));
+        let locked: Vec<_> = LOCKS.iter().filter(|p| skin.locks(p)).collect();
+        assert_eq!(locked, [&"chat", &"combat"]);
+        assert!(!skin.locks("minimap"));
+        for panel in LOCKS {
+            assert!(PROPS.iter().any(|p| p.0 == panel && p.1 == "locked" && matches!(p.2, Prop::Flag)), "{panel}");
         }
     }
 

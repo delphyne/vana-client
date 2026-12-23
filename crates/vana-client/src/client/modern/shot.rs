@@ -889,8 +889,10 @@ pub fn shot(width: u32, height: u32, scale: u32, backdrop: Option<&Path>, out: &
     }
     if !opts.skin.is_empty() {
         let mut all = super::super::lua::Skin::default();
+        let (window, ppp) = ([width, height], m.theme.zoom([width, height], scale));
         for dir in &opts.skin {
-            let (skin, _) = super::super::lua::skin_alone(dir, &opts.skin_set).map_err(anyhow::Error::msg)?;
+            let (skin, _) =
+                super::super::lua::skin_alone(dir, &opts.skin_set, window, ppp).map_err(anyhow::Error::msg)?;
             all.absorb(skin);
         }
         m.apply_skin(&ctx, &all);

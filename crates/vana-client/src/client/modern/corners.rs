@@ -51,18 +51,22 @@ pub fn out_of(r: Rect, screen: Rect, radius: f32) -> Vec2 {
     out
 }
 
-/// The lower corners' radius for the frame of a panel at `r` when it lies along the glass's bottom edge from
-/// side to side, with the rect the frame is drawn on: two points in from the glass at the sides and the bottom, so
-/// its line runs just inside the glass's edge and round its corners in place of running under them (the user,
-/// 2026-12-08: the chat window's outline "doesn't follow the shape of the phone, so the border disappears into
-/// the corners"). None for any other panel, and on a screen with square corners.
-pub fn on_glass(r: Rect, screen: Rect, radius: f32) -> Option<(Rect, u8)> {
+/// For the frame of a panel at `r` lying along the glass's bottom edge and reaching one of its sides or both: the rect
+/// the frame is drawn on and its lower corners' radii, left and right (None: the frame's own). Where it meets the glass
+/// it is two points in from it, so its line runs just inside the glass's edge and round its corners in place of running
+/// under them (the user, 2026-12-08: the chat window's outline "doesn't follow the shape of the phone, so the border
+/// disappears into the corners"). None for any other panel, and on a screen with square corners.
+pub fn on_glass(r: Rect, screen: Rect, radius: f32) -> Option<(Rect, [Option<u8>; 2])> {
     const IN: f32 = 2.0;
-    if radius <= IN || r.width() < screen.width() - 2.0 || r.max.y < screen.max.y - 2.0 {
+    let sides = [r.min.x <= screen.min.x + 1.0, r.max.x >= screen.max.x - 1.0];
+    if radius <= IN || sides == [false; 2] || r.max.y < screen.max.y - 2.0 {
         return None;
     }
-    let body = Rect::from_min_max(pos2(screen.min.x + IN, r.min.y), pos2(screen.max.x - IN, screen.max.y - IN));
-    Some((body, (radius - IN).min(255.0) as u8))
+    let body = Rect::from_min_max(
+        pos2(if sides[0] { screen.min.x + IN } else { r.min.x }, r.min.y),
+        pos2(if sides[1] { screen.max.x - IN } else { r.max.x }, screen.max.y - IN),
+    );
+    Some((body, sides.map(|on| on.then_some((radius - IN).min(255.0) as u8))))
 }
 
 /// More room under the chat window's contents on a glass with rounded corners, in points: its frame's line bends
@@ -98,7 +102,12 @@ mod tests {
         let chat = Rect::from_min_size(pos2(0.0, 700.0), vec2(600.0, 200.0));
         assert_eq!(on_glass(chat, screen, 0.0), None);
         let (body, low) = on_glass(chat, screen, 59.0).unwrap();
-        assert_eq!((body.min.x, body.max.x, body.max.y, low), (2.0, 598.0, 898.0, 57));
+        assert_eq!((body.min.x, body.max.x, body.max.y, low), (2.0, 598.0, 898.0, [Some(57); 2]));
+        // Short of the right side: the glass's corner at the left alone.
+        let short = Rect::from_min_size(pos2(0.0, 700.0), vec2(400.0, 200.0));
+        let (body, low) = on_glass(short, screen, 59.0).unwrap();
+        assert_eq!((body.min.x, body.max.x, low), (2.0, 400.0, [Some(57), None]));
+        assert_eq!(on_glass(short.translate(vec2(100.0, 0.0)), screen, 59.0), None);
         assert_eq!(on_glass(chat.translate(vec2(0.0, -50.0)), screen, 59.0), None);
         assert_eq!((margin(0.0), margin(59.0)), (0, 10));
     }

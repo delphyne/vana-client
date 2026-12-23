@@ -1617,6 +1617,10 @@ impl<'a> Panels<'a> {
     /// A panel's place: the saved one, else its default (a bottom-placed panel saved before it had one keeps the
     /// default bottom).
     fn place(&self, id: &str) -> Place {
+        // A locked panel's saved place stays saved, unused until the skin unlocks it.
+        if self.m.hud.get().locks(id) {
+            return default_place(id);
+        }
         // The recasts' window takes the one Timers window's saved place, the buffs' and debuffs' windows steps under it
         // (its sections' order) until they are moved.
         let below = |k: f32| {
@@ -1737,6 +1741,28 @@ impl<'a> Panels<'a> {
         cur
     }
 
+    /// How far `show` moves panel `id`, standing at `r`, out of the screen's rounded corners (corners.rs).
+    fn corner_shift(&self, id: &str, r: Rect) -> Vec2 {
+        let corner = self.m.theme.corner();
+        if corner <= 0.0 || (self.layout.contains_key(id) && !self.m.hud.get().locks(id)) {
+            return Vec2::ZERO;
+        }
+        // The chat window and the party list on the screen's bottom edge stay on it, a corner included: moved clear they
+        // left a gap under them (corners.rs `out_of`, of a chat window as wide as the screen).
+        let screen = self.ctx.viewport_rect();
+        if BOTTOM.contains(&id) && r.max.y >= screen.max.y - 2.0 {
+            return Vec2::ZERO;
+        }
+        corners::out_of(r, screen, corner)
+    }
+
+    /// Whether the player's drag leaves `id` where it is: a skin locked it (ui.skin.panel's `locked`), or the panel its
+    /// group is held to, which the drag would move.
+    fn locked(&self, id: &str) -> bool {
+        let look = self.m.hud.get();
+        look.locked != 0 && (look.locks(id) || look.locks(&self.root(id)))
+    }
+
     /// The host of the tab group `id` is in: the panel it is tabbed into, itself when others are tabbed into it.
     fn host(&self, id: &str) -> Option<String> {
         if let Some(h) = self.place(id).tab.filter(|h| h != id) {
@@ -1813,6 +1839,9 @@ impl<'a> Panels<'a> {
 
     /// A panel's place moved by `d` points (kept on its side of the screen).
     fn translate(&mut self, id: &str, d: Vec2) {
+        if self.locked(id) {
+            return;
+        }
         let s = self.ctx.content_rect();
         let (sw, sh) = (s.width().max(1.0), s.height().max(1.0));
         let mut p = self.place(id);
@@ -1959,19 +1988,15 @@ impl<'a> Panels<'a> {
         // panel's to stand on. Only a panel at the place the client or the skin gave it: one the player has put
         // somewhere stays there, a corner included (the user, 2026-12-08: "if the user does it on purposes, you
         // should probably allow it").
-        let corner = m.theme.corner();
-        let pos = if corner <= 0.0 || self.layout.get(id).is_some() {
-            pos
-        } else {
-            let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
-            pos + corners::out_of(Rect::from_min_size(pos, vec2(w, h)), ctx.viewport_rect(), corner)
-        };
+        let locked = self.locked(key);
+        let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
+        let pos = pos + self.corner_shift(id, Rect::from_min_size(pos, vec2(w, h)));
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
             .order(if id == edit::EDITOR { Order::Foreground } else { Order::Middle })
             .current_pos(pos)
             // The editor's window moves under the editor too (where it is kept: edit.rs toolbar).
-            .movable((at.is_none() && !self.editing && held.is_none()) || id == edit::EDITOR)
+            .movable((at.is_none() && !self.editing && held.is_none() && !locked) || id == edit::EDITOR)
             .interactable(!o.inert || self.editing)
             .constrain(at.is_none() && !exact && held.is_none())
             .show(ctx, |ui| {
@@ -2065,7 +2090,7 @@ impl<'a> Panels<'a> {
                         .unwrap_or_else(|| borders::window(m, frame, showing)),
                 };
                 back.set(bg, paint::faded(shape, alpha));
-                if !o.resizable {
+                if !o.resizable || m.hud.get().locks(id) {
                     return None;
                 }
                 // The glyph sits left of the frame's corner ornament; the whole corner takes the drag.
@@ -2703,6 +2728,81 @@ mod panel_tests {
                 });
                 assert_eq!(drawn.into_inner(), [*want], "{open:?} frame {f}");
             }
+        }
+    }
+
+    /// On a screen with round corners a chat window and a party list short of its width stay on its bottom edge; one of
+    /// them off that edge, and any other panel, is moved out of the corner as before.
+    #[test]
+    fn the_bottom_panels_stay_on_a_round_glass() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(951.0, 669.0));
+        let ctx = egui::Context::default();
+        let m = Modern::new(&ctx);
+        m.theme.set_corner(59.0);
+        let raw = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        egui_pass(&ctx, raw, |ui| {
+            let (mut layout, mut ps) = (Layout::new(), PanelState::default());
+            let p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+            let chat = Rect::from_min_max(pos2(0.0, 469.0), pos2(803.0, 669.0));
+            let party = Rect::from_min_max(pos2(807.0, 420.0), pos2(951.0, 669.0));
+            assert_eq!(p.corner_shift("chat", chat), Vec2::ZERO);
+            assert_eq!(p.corner_shift("party", party), Vec2::ZERO);
+            assert!(p.corner_shift("vitals", chat).y < 0.0);
+            assert_ne!(p.corner_shift("chat", chat.translate(vec2(0.0, -5.0))), Vec2::ZERO);
+        });
+    }
+
+    /// A panel a skin locked stands at its default place with a saved one kept, and neither its drag nor that of a panel
+    /// held to it moves it; unlocked, the saved place is back and the drag moves it.
+    #[test]
+    fn a_locked_panel_stays() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
+        let run = |locked: bool, grab: &str| {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            m.set_hud(hud::HudLook::from_props(|k| (k == "cast.locked").then_some(hud::PropValue::Flag(locked))));
+            let mut layout = Layout::new();
+            layout.insert("cast".into(), Place { x: 0.5, y: 0.5, ..Default::default() });
+            let held = Anchor { to: "cast".into(), from: [0.0, 0.0], at: [0.0, 1.0], off: [0.0, 4.0] };
+            layout.insert("b".into(), Place { anchor: Some(held), ..Default::default() });
+            let (mut first, mut last) = (None, None);
+            for k in 0..12 {
+                let mut raw =
+                    egui::RawInput { screen_rect: Some(screen), time: Some(k as f64 / 60.0), ..Default::default() };
+                let from = m.rects.borrow().get(grab).map(|r: &Rect| r.min + vec2(6.0, 6.0));
+                if let Some(at) = from.filter(|_| k == 3) {
+                    raw.events.push(egui::Event::PointerMoved(at));
+                    raw.events.push(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    });
+                    first = m.rects.borrow().get("cast").copied();
+                }
+                if let Some(at) = first.filter(|_| k > 3) {
+                    raw.events.push(egui::Event::PointerMoved(at.min + vec2(6.0 + 12.0 * k as f32, 6.0)));
+                }
+                egui_pass(&ctx, raw, |ui| {
+                    m.new_frame();
+                    let mut ps = PanelState::default();
+                    let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                    p.panel("cast", None, 240.0, |ui| drop(ui.label("cast")));
+                    p.panel("b", None, 240.0, |ui| drop(ui.label("b")));
+                    *m.rects.borrow_mut() = std::mem::take(&mut p.this);
+                });
+                last = m.rects.borrow().get("cast").copied();
+            }
+            (first.unwrap().min, last.unwrap().min, layout["cast"].x)
+        };
+        for grab in ["cast", "b"] {
+            let (from, to, saved) = run(true, grab);
+            assert!(from.x < 100.0, "at the default place: {from:?}");
+            assert_eq!((from, saved), (to, 0.5), "{grab}");
+            let (from, to, saved) = run(false, grab);
+            assert!((from.x - 800.0).abs() < 1.0, "at the saved place: {from:?}");
+            assert!(to.x > from.x + 20.0 && saved > 0.5, "{grab}: {from:?} {to:?}");
         }
     }
 
