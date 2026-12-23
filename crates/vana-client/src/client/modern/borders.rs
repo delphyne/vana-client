@@ -212,9 +212,11 @@ pub fn edge_radius(m: &Modern, own: u8) -> u8 {
 /// corners of its own.
 pub fn on_glass(m: &Modern, frame: &str, r: Rect, screen: Rect) -> Option<Shape> {
     let style = m.border_style.get();
-    let (body, low) = super::corners::on_glass(r, screen, m.theme.corner()).filter(|_| style != Style::Pack)?;
+    let (body, low) =
+        super::corners::on_glass(r, screen, m.theme.corner()).filter(|_| style != Style::Pack && frame != "none")?;
     let top = m.theme.look.radius.round() as u8;
-    Some(Shape::Vec(shapes(m, frame, body, CornerRadius { nw: top, ne: top, sw: low, se: low }, style)))
+    let [sw, se] = low.map(|r| r.unwrap_or(top));
+    Some(Shape::Vec(shapes(m, frame, body, CornerRadius { nw: top, ne: top, sw, se }, style)))
 }
 
 /// An edge window's frame in the current style: `ext` runs past the screen's edge on the anchored side, whose corners

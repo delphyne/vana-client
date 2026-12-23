@@ -242,7 +242,7 @@ windows, rows and tabs look is the theme's (see [Modern UI themes](../../modern-
 
 | `what` | Styles |
 | --- | --- |
-| `"corners"` | `ignore` (the standard), `avoid` (on a screen with rounded corners a panel still at the place the client or a skin gave it is moved out of a corner, a panel along the bottom edge is framed to the glass, and the chat line has a little more room under it; a desktop window has no rounded corners, so there it changes nothing) |
+| `"corners"` | `ignore` (the standard), `avoid` (on a screen with rounded corners a panel still at the place the client or a skin gave it is moved out of a corner, the chat and party windows on the bottom edge stay there, a window along that edge is framed to the glass, and the chat line has a little more room under it; a desktop window has no rounded corners, so there it changes nothing) |
 
 **Parameters**
 
@@ -316,8 +316,10 @@ properties of the same panel stay, and where two mods set the same one the newes
 | `party` | `frame` | boolean | `true` | One framed window. `false`: no window, each row a plate of its own with the world showing between them. |
 | `party` | `numbers` | boolean | `true` | A row's HP, MP and TP numbers, its sub job and its status icons. `false`: the job, the name, and thin HP and MP bars; a member elsewhere has the zone's name under the name. |
 | `party` | `own` | boolean | `true` | Your own row in the list. `false` for a skin that shows your HP, MP and TP elsewhere; alone, the list is then not drawn. |
+| `chat` | `width` | number, -4000 to 4000 | most of the screen (all of one under 700 wide) | The chat window's width in points, no narrower than 240 and no wider than the screen, until the player sizes it. Under 0 it is the screen's width less that much (what a phone's camera takes at its side is not counted), which leaves room for a panel beside it. |
+| `chat` | `lines` | number, 1 to 24 | eight or nine | The lines of text the chat window holds at its fullest, until the player sizes it. |
 | `target` | `form` | `"window"`, `"plate"` | `"window"` | The window, or a plate of one line (the name, the distance and HP percent) over a thin bar, the cast under it. |
-| `target` | `width` | number, 160 to 600 | 340 | Its width in points (a plate is never wider than the screen). |
+| `target` | `width` | number, 120 to 600 | 340 | Its width in points (a plate is never wider than the screen). A plate under 240 is drawn as a slim party row is: the name, the HP bar with its percent beside it, and room under them for a cast's bar and name. |
 | `where` | `form` | `"panel"`, `"line"` | `"panel"` | The location panel with its compass, or one line (zone, grid, weather, time, day) on the top row, left of the network box. |
 | `network` | `form` | `"full"`, `"meter"` | `"full"` | The network box with its sent and received figures, or the meter and percentage alone. |
 | `status` | `form` | `"panel"`, `"icons"` | `"panel"` | Your status icons in their panel, or the icons alone along the top row, as many to a row as fit before the location line. |
@@ -335,6 +337,11 @@ properties of the same panel stay, and where two mods set the same one the newes
 | `command` | `title` | boolean | `true` | The title row. Without it, on a narrow screen, the row that goes back names the open category. |
 | `command` | `columns` | number, 1 to 4 | 1 | How many columns the rows stand in: down the first, then down the next. Up and Down walk them in their order as before; Left and Right move to the column at that side, and open a category or go back only at the menu's edge. A submenu beside the menu stays one column. |
 
+`chat`, `party`, `target`, `vitals`, `macro bar`, `cast`, `pending` and `combat` also take `locked` (boolean, the
+client's own `false`): the panel stands where the skin or the client puts it, at the size they give it, and the player
+cannot drag or size it, in `/uiedit` either. What is on it still takes clicks. A place saved before is not used while the
+panel is locked, and is back when it is not. A panel held to a locked one (the focus target on the target) stays with it.
+
 The battle menu's rows take the `rows` and `target` metrics ([`ui.skin.metric`](#uiskinmetric)), as the main
 menu's do. The party properties reach the alliance windows too. Where a panel stands is not a property: see
 [`ui.skin.place`](#uiskinplace).
@@ -343,7 +350,7 @@ menu's do. The party properties reach the alliance windows too. Where a panel st
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `panel` | `string` | yes | `"party"`, `"target"`, `"where"`, `"network"`, `"status"`, `"vitals"`, `"macro bar"`, `"combat"` or `"command"`. |
+| `panel` | `string` | yes | `"party"`, `"chat"`, `"target"`, `"where"`, `"network"`, `"status"`, `"vitals"`, `"macro bar"`, `"cast"`, `"pending"`, `"combat"` or `"command"`. |
 | `properties` | `table` or `false` | yes | The properties to set; `false` gives them all back. |
 
 **Returns** nothing.

@@ -824,6 +824,8 @@ fn overlay(
         links.rect_stroke(t, 6.0, Stroke::new(2.0, accent.gamma_multiply(0.6)), StrokeKind::Outside);
         links.text(a.center_top() - vec2(0.0, 6.0), Align2::CENTER_BOTTOM, "join", font.clone(), accent);
     }
+    // A panel a skin locked is not moved here either; one held to it can still be parted from it.
+    moves.retain(|(id, _)| !m.hud.get().locks(id));
     for (id, pl) in moves {
         p.layout.insert(id, pl);
         *p.changed = true;
