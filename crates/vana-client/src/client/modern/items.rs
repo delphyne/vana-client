@@ -142,6 +142,8 @@ fn list(p: &mut Panels, w: &mut World) {
             }
             ui.add_space(6.0);
         }
+        // Under the rows, or it would take their taps.
+        let dragged = super::kit::drag_wheel(ui, m, "items", m.theme.row(ROW));
         let top = ui.cursor().min;
         if rows.is_empty() {
             ui.label(egui::RichText::new("No items.").size(m.theme.ui).color(m.theme.color("muted")));
@@ -263,7 +265,8 @@ fn list(p: &mut Panels, w: &mut World) {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(hint).size(m.theme.small).color(m.theme.color("gold")));
         }
-        mouse.wheel = super::kit::drag_wheel(ui, m, ui.min_rect(), "items", m.theme.row(ROW));
+        super::kit::drag_area(ui, "items", ui.min_rect());
+        mouse.wheel = dragged;
         if mouse.wheel == 0.0 && ui.rect_contains_pointer(ui.max_rect()) {
             // The wheel's events (line notches; pixel deltas as 50 points a notch), not egui's smoothed scroll.
             mouse.wheel = ui.input(|i| {
