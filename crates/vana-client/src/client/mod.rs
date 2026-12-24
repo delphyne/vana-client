@@ -492,6 +492,28 @@ fn window_over_actions(w: &World) -> bool {
         || polmail::focused(w)
 }
 
+/// Ours, not retail's: whether one of the windows `window_over_actions` leaves out has the keys (their arms in
+/// `world_hud`), so a controller's d-pad gives it the arrows. The Mog House's gardening menus answered confirm and
+/// cancel only.
+fn window_keys(w: &World) -> bool {
+    garden::has_window(w)
+        // With no window of its own up, layout mode takes no arrow events.
+        || w.layout.is_some()
+        || w.linklist.is_some()
+        || w.currencies.is_some()
+        || w.unity.is_some()
+        || w.pupequip.is_some()
+        || w.merits_ui.is_some()
+        || w.jp_ui.is_some()
+        || w.ae_ui.is_some()
+        || w.cel_ui.is_some()
+        || w.fe_main.is_some()
+        || w.bluset.is_some()
+        || w.pupset.is_some()
+        || w.maze.screen.is_some()
+        || w.concierge_ui.is_some()
+}
+
 /// FUN_100c63d0: a jump starts when none runs (draw actor +0x8bc = 32 ticks).
 fn start_jump(w: &mut World, id: u32) {
     if let Some(a) = w.actors.get_mut(&id)
@@ -18962,7 +18984,8 @@ impl App {
         // A game controller through retail's pad word and stick bytes (client/gamepad.rs); the windows get the keys its
         // confirm / cancel / menu / d-pad slots stand for.
         let field = matches!(self.phase, Phase::World(_));
-        let menu = self.input.window_active() || matches!(&self.phase, Phase::World(w) if w.prompt.is_some());
+        let menu = self.input.window_active()
+            || matches!(&self.phase, Phase::World(w) if w.prompt.is_some() || window_keys(w));
         let palette = matches!(&self.phase, Phase::World(w) if w.palette.0 != 0);
         // A window has the keys (not the chat line): LB / RB turn its tabs.
         let tabs = match &self.phase {
