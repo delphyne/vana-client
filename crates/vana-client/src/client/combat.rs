@@ -2033,6 +2033,7 @@ pub mod cmd {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActionMenu {
     pub items: Vec<u8>,
+    /// The cursor's row. Ours: the number of rows while it is on the modern menu's More / Less (`menugrid::Cell::Fold`).
     pub sel: usize,
     /// DAT_10578174: Right on Disengage swapped it for Call for help (reset when the layout leaves battle).
     pub call_help: bool,
@@ -2044,6 +2045,13 @@ pub struct ActionMenu {
     pub row: Option<usize>,
     /// Ours (the modern UI, not retail): the commands a skin folds away are opened (modern/combat.rs).
     pub more: bool,
+}
+
+impl ActionMenu {
+    /// The cursor when the menu gets `n` rows: in range, and still on More / Less if it was there.
+    pub fn kept(&self, n: usize) -> usize {
+        if self.sel >= self.items.len() { n } else { self.sel.min(n.saturating_sub(1)) }
+    }
 }
 
 /// The cursor row's Right function (table 0x1036f240 @8): Disengage / Call for help swap (FUN_1012acc0, plays nothing;
@@ -2278,7 +2286,7 @@ pub(super) fn refresh_menu(w: &mut World) {
     if let Some(m) = &mut w.action_menu {
         m.call_help = call_help;
         if m.items != items {
-            m.sel = m.sel.min(items.len().saturating_sub(1));
+            m.sel = m.kept(items.len());
             m.items = items;
         }
     }
