@@ -337,7 +337,7 @@ properties of the same panel stay, and where two mods set the same one the newes
 | `command` | `title` | boolean | `true` | The title row. Without it, on a narrow screen, the row that goes back names the open category. |
 | `command` | `columns` | number, 1 to 4 | 1 | How many columns the rows stand in: down the first, then down the next. Up and Down walk them in their order as before; Left and Right move to the column at that side, and open a category or go back only at the menu's edge. A submenu beside the menu stays one column. |
 
-`chat`, `party`, `target`, `vitals`, `macro bar`, `cast`, `pending` and `combat` also take `locked` (boolean, the
+`chat`, `party`, `target`, `vitals`, `macro bar`, `cast`, `pending`, `combat` and `status` also take `locked` (boolean, the
 client's own `false`): the panel stands where the skin or the client puts it, at the size they give it, and the player
 cannot drag or size it, in `/uiedit` either. What is on it still takes clicks. A place saved before is not used while the
 panel is locked, and is back when it is not. A panel held to a locked one (the focus target on the target) stays with it.

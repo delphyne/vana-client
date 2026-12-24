@@ -382,10 +382,10 @@ fn keycap(
 /// The room between a row's keys (egui's item spacing).
 const KEY_GAP: f32 = 8.0;
 
-/// A palette key's width for the screen: KEY_W, or what lets a row of ten fit beside the frame and `extra` (the
-/// macro bar's row label), 30 at least.
-fn palette_key(ctx: &egui::Context, extra: f32) -> f32 {
-    ((ctx.content_rect().width() - 44.0 - extra - 9.0 * KEY_GAP) / 10.0).floor().clamp(30.0, KEY_W)
+/// A palette key's width where there is `room` for the panel: KEY_W, or what lets a row of ten fit beside the frame
+/// and `extra` (the macro bar's row label), 30 at least.
+fn palette_key(room: f32, extra: f32) -> f32 {
+    ((room - 44.0 - extra - 9.0 * KEY_GAP) / 10.0).floor().clamp(30.0, KEY_W)
 }
 
 /// A panel's width for a row of ten keys `key` wide, the frame's margins in.
@@ -563,7 +563,7 @@ fn held_palette(p: &mut Panels, w: &World) {
     let (m, ctx) = (p.m, p.ctx);
     let screen = ctx.content_rect();
     // The keys at their own width, narrower when ten would not fit the screen.
-    let key = vec2(palette_key(ctx, 0.0), KEY_H);
+    let key = vec2(palette_key(screen.width(), 0.0), KEY_H);
     let width = if key.x < KEY_W { palette_width(key.x) } else { 10.0 * (KEY_W + 6.0) + 44.0 };
     let h = m.rects.borrow().get("macro palette").map_or(120.0, |r| r.height());
     // On the chat window, else the screen's bottom (a faded chat window folds into the screen's edge), until the
@@ -621,7 +621,11 @@ fn macro_bar(p: &mut Panels, w: &mut World) {
         return;
     }
     let Some(mac) = w.macros.as_ref() else { return };
-    let key = vec2(palette_key(ctx, LABEL + KEY_GAP), m.theme.control(36.0));
+    // No wider than the screen, or than the chat window where a skin gives that a width: it leaves room beside it for
+    // another panel, which the bar on it would cover.
+    let screen = ctx.content_rect().width();
+    let chat = look.chat_width.and_then(|_| m.rects.borrow().get("chat").map(|r| r.width()));
+    let key = vec2(palette_key(chat.map_or(screen, |w| w.min(screen)), LABEL + KEY_GAP), m.theme.control(36.0));
     // On the chat window by default, over the compact party window's strip when that is up (mod.rs
     // `default_place`); moved and docked as any panel.
     let width = palette_width(key.x) + LABEL + KEY_GAP;
@@ -985,4 +989,19 @@ fn equip_sets(p: &mut Panels, w: &mut World, gu: &GameUi, v: &esmenu::View) {
         enter(w);
     }
     social::act(w, gu, opt, esmenu::set_opt, |w, gu| macroedit::key(w, gu, egui::Key::Enter));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row of ten keys and the bar's label column fit in the room they are given, down to the least key.
+    #[test]
+    fn ten_keys_fit_the_room() {
+        for room in [470.0, 651.0, 803.0, 1100.0] {
+            let key = palette_key(room, 42.0);
+            assert!(key > 30.0 && palette_width(key) + 42.0 <= room, "{room}: {key}");
+        }
+        assert_eq!((palette_key(4000.0, 42.0), palette_key(100.0, 42.0)), (KEY_W, 30.0));
+    }
 }
