@@ -3934,6 +3934,18 @@ impl ZoneRenderer {
         a
     }
 
+    /// The skinned model cache for the GPU memory census (Linux only; client/mod.rs logs it once a minute): the
+    /// models on the GPU, their images' bytes with mips (as build_step uploads them), how many of them `in_use`
+    /// (the model addresses actors hold) names, and the models still going up. Nothing leaves `models` until the
+    /// zone's renderer goes, which this is here to measure.
+    #[cfg(target_os = "linux")]
+    pub fn model_census(&self, gpu: &Gpu, in_use: &std::collections::HashSet<usize>) -> (usize, u64, usize, usize) {
+        let bytes =
+            self.models.values().flat_map(|(ch, _)| &ch.textures).map(|t| upload::texture_bytes(gpu, t, true)).sum();
+        let used = self.models.keys().filter(|k| in_use.contains(k)).count();
+        (self.models.len(), bytes, used, self.builds.len())
+    }
+
     /// A skinned actor of a model. A new model goes up over the next frames under the copy budget; None until
     /// then (the actor is not drawn).
     pub fn skinned_actor(

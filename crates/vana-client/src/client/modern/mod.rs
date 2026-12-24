@@ -1120,17 +1120,26 @@ pub fn fold_step(k: usize, n: usize, columns: usize, rows: usize, right: bool) -
     column_step(k - from, len, columns, right).map(|x| x + from).filter(|&x| x < n)
 }
 
-/// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward, one after another: the
-/// row level with it in the next column that way (a shorter last column's last row), or none at the menu's edge
+/// Ours (not retail): the first row and the length of column `col` when `n` rows fill `columns` downward, one after
+/// another, as evenly as they go: the first columns hold the rows left over, so none is empty while another has two.
+pub(super) fn column_span(col: usize, n: usize, columns: usize) -> (usize, usize) {
+    let (per, over) = (n / columns, n % columns);
+    (col * per + col.min(over), per + usize::from(col < over))
+}
+
+/// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward (`column_span`): the
+/// row level with it in the next column that way (a shorter column's last row), or none at the menu's edge
 /// or with one column.
 pub fn column_step(k: usize, n: usize, columns: usize, right: bool) -> Option<usize> {
     if columns < 2 || n == 0 {
         return None;
     }
-    let per = n.div_ceil(columns);
-    let (col, row) = (k / per, k % per);
+    let span = |col| column_span(col, n, columns);
+    let col = (0..columns).find(|&c| k < span(c).0 + span(c).1)?;
+    let row = k - span(col).0;
     let to = if right { col + 1 } else { col.checked_sub(1)? };
-    (to * per < n).then(|| (to * per + row).min(n - 1))
+    let (from, len) = if to < columns { span(to) } else { (n, 0) };
+    (len > 0).then(|| from + row.min(len - 1))
 }
 
 /// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
@@ -1148,12 +1157,22 @@ static NARROW_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// Ours (not retail): on a narrow screen the action menu, the category window it opens and the list that opens
 /// are one panel at one place, each standing in for the one before it (the id the three are shown under); on a
 /// wider screen each is a panel of its own, the list on the categories on the menu.
-pub(super) fn action_panel<'a>(ctx: &Context, own: &'a str) -> &'a str {
-    if narrow(ctx) { "combat" } else { own }
+pub(super) fn action_panel<'a>(ctx: &Context, m: &Modern, own: &'a str) -> &'a str {
+    if one_action_panel(ctx, m) { "combat" } else { own }
+}
+
+/// Whether the screen is `narrow`, or too short for a full list under the top bar with the rows a skin asks for (a
+/// phone held sideways).
+pub(super) fn one_action_panel(ctx: &Context, m: &Modern) -> bool {
+    let full = lists::ROOM + lists::pitch(m) * super::magic::VISIBLE as f32;
+    narrow(ctx) || ctx.content_rect().height() < full
 }
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
+/// How near the screen's bottom edge the target is taken to be on it (`corner_shift`): the gap it keeps to the party list
+/// and a little over.
+const EDGE: f32 = 6.0;
 /// The right edge's column (the main menu, its submenu and the windows it opens): the panels placed from the right
 /// keep left of it; the edge windows stay put under it.
 const COLUMN: [&str; 3] = ["command", "command sub", "window"];
@@ -1542,6 +1561,8 @@ struct Show<'s> {
     inert: bool,
     /// The room inside the frame in place of the frame's own (a slim panel that draws its ground itself).
     margin: Option<egui::Margin>,
+    /// Ours: the title row has a close button, and whether it was clicked this frame goes here.
+    closed: Option<&'s std::cell::Cell<bool>>,
 }
 
 impl Default for Show<'_> {
@@ -1559,6 +1580,7 @@ impl Default for Show<'_> {
             full: None,
             inert: false,
             margin: None,
+            closed: None,
         }
     }
 }
@@ -1838,6 +1860,11 @@ impl<'a> Panels<'a> {
         if BOTTOM.contains(&id) && r.max.y >= screen.max.y - 2.0 {
             return Vec2::ZERO;
         }
+        // The target is there too when a skin stands it on a party list that is not drawn, the gap between the two over
+        // the edge: it goes down onto the edge. Moved in from the side it stood on the chat window.
+        if id == "target" && r.max.y >= screen.max.y - EDGE {
+            return vec2(0.0, screen.max.y - r.max.y);
+        }
         corners::out_of(r, screen, corner)
     }
 
@@ -1939,6 +1966,11 @@ impl<'a> Panels<'a> {
         }
         self.layout.insert(id.to_string(), p);
         *self.changed = true;
+    }
+
+    /// Draws the panel shown under `id` over the others from now on.
+    pub(super) fn to_top(&self, id: &str) {
+        self.ctx.move_to_top(egui::LayerId::new(Order::Middle, Id::unique(("modern panel", id))));
     }
 
     /// The panel itself: the pack's window frame behind its title row and contents, moved by a drag on its background
@@ -2150,7 +2182,18 @@ impl<'a> Panels<'a> {
                         ui.add_space(6.0);
                     }
                     if let Some(t) = &title {
-                        title_row(ui, m, t);
+                        let mut r = title_row(ui, m, t);
+                        if let Some(closed) = o.closed {
+                            // Contents wider than the panel asked for widen it past the title row: the frame's right
+                            // side is last frame's, before a mod's scale. A frame that runs past the screen's right edge
+                            // has the cross at that edge, or where egui cuts the contents (before the scale too).
+                            let wide = m.sizes.borrow().get(id).map_or(0.0, |l| l.x);
+                            let (k, fx) = placed.map_or((1.0, 0.0), |p| (p.scale.max(0.01), p.origin.0));
+                            let pivot = r.min.x - margin.leftf() + wide * fx;
+                            let edge = (pivot + (screen.max.x - pivot) / k).min(ui.clip_rect().max.x);
+                            r.max.x = r.max.x.max(r.min.x + wide - margin.sum().x).min(edge);
+                            closed.set(title_close(ui, m, r));
+                        }
                         ui.add_space(6.0);
                     }
                     if pans {
@@ -2604,8 +2647,26 @@ fn status_art() -> &'static HashMap<u16, &'static str> {
     })
 }
 
-fn title_row(ui: &mut Ui, m: &Modern, t: &Title) {
-    title_row_in(ui, m, t, m.theme.color("gold"));
+fn title_row(ui: &mut Ui, m: &Modern, t: &Title) -> Rect {
+    title_row_in(ui, m, t, m.theme.color("gold"))
+}
+
+/// Ours: the close button at the right end of a title row (`r`), a cross; true when clicked.
+fn title_close(ui: &mut Ui, m: &Modern, r: Rect) -> bool {
+    let r = Rect::from_center_size(pos2(r.max.x - 14.0, r.center().y), vec2(28.0, 28.0));
+    // A finger's size where a skin asks for one.
+    let hit = r.expand((m.theme.control(28.0) - 28.0) / 2.0);
+    let resp = ui.interact(hit, ui.scope_id().with("title close"), Sense::click());
+    let colour = if resp.hovered() {
+        ui.painter().rect_filled(r, 4.0, m.theme.color("surface"));
+        m.theme.color("text")
+    } else {
+        m.theme.color("muted")
+    };
+    let (c, s) = (r.shrink(9.0), egui::Stroke::new(2.0, colour));
+    ui.painter().line_segment([c.left_top(), c.right_bottom()], s);
+    ui.painter().line_segment([c.right_top(), c.left_bottom()], s);
+    resp.clicked()
 }
 
 /// A title row in another colour (the target's name in its retail name colour).
@@ -2613,7 +2674,7 @@ fn title_row(ui: &mut Ui, m: &Modern, t: &Title) {
 /// Ours: the note keeps to the room the title leaves (a long target name over "Commands" ran under the title). A name
 /// note breaks in two as retail's target window breaks a name (FUN_101c9fa0, see `name_lines`), and the row grows to
 /// hold both lines; another note is cut. A title too long for the row leaves the note at least 40% of it.
-fn title_row_in(ui: &mut Ui, m: &Modern, t: &Title, colour: egui::Color32) {
+fn title_row_in(ui: &mut Ui, m: &Modern, t: &Title, colour: egui::Color32) -> Rect {
     const GAP: f32 = 12.0;
     let width = ui.available_width();
     let icon = t.icon.and_then(|i| m.art.sprite(i));
@@ -2659,6 +2720,7 @@ fn title_row_in(ui: &mut Ui, m: &Modern, t: &Title, colour: egui::Color32) {
         let g = one_line(&painter, l, small.clone(), muted, room);
         painter.galley(pos2(r.max.x - g.size().x, top + k as f32 * line_h), g, muted);
     }
+    r
 }
 
 /// A name in at most two lines of `room`, as retail's target window breaks one (FUN_101c9fa0): one line when it fits
@@ -2706,7 +2768,7 @@ pub(super) fn one_line(
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{column_step, display_key, fold_step, layout_of, menu_fold, name_lines};
+    use super::{column_span, column_step, display_key, fold_step, layout_of, menu_fold, name_lines};
 
     /// Left and Right between a menu's columns: the row level with the cursor's, a shorter last column's last
     /// row, and none at the edges or with one column.
@@ -2729,7 +2791,7 @@ mod layout_tests {
 
     #[test]
     fn column_step_moves_across() {
-        // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 3, 3 and none).
+        // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 2, 2, 2).
         assert_eq!(column_step(1, 10, 2, true), Some(6));
         assert_eq!(column_step(6, 10, 2, false), Some(1));
         assert_eq!(column_step(6, 10, 2, true), None);
@@ -2737,6 +2799,12 @@ mod layout_tests {
         assert_eq!(column_step(5, 11, 2, true), Some(10));
         assert_eq!(column_step(10, 11, 2, false), Some(4));
         assert_eq!(column_step(8, 9, 4, true), None);
+        assert_eq!((column_step(2, 9, 4, true), column_step(6, 9, 4, true)), (Some(4), Some(8)));
+        // Six in four columns: 0 1 | 2 3 | 4 | 5. Three in four: the last column has none.
+        assert_eq!([0, 1, 2, 3].map(|c| column_span(c, 6, 4)), [(0, 2), (2, 2), (4, 1), (5, 1)]);
+        assert_eq!((column_step(3, 6, 4, true), column_step(4, 6, 4, true)), (Some(4), Some(5)));
+        assert_eq!((column_step(5, 6, 4, false), column_step(4, 6, 4, false)), (Some(4), Some(2)));
+        assert_eq!((column_step(5, 6, 4, true), column_step(2, 3, 4, true)), (None, None));
         assert_eq!(column_step(3, 10, 1, true), None);
         assert_eq!(column_step(0, 0, 2, true), None);
     }
@@ -2874,6 +2942,11 @@ mod panel_tests {
             assert_eq!(p.corner_shift("chat", chat), Vec2::ZERO);
             assert_eq!(p.corner_shift("party", party), Vec2::ZERO);
             assert!(p.corner_shift("vitals", chat).y < 0.0);
+            // The target on a party list that is not drawn: down onto the edge, not in over the chat window.
+            let target = Rect::from_min_max(pos2(807.0, 603.0), pos2(951.0, 665.0));
+            assert_eq!(p.corner_shift("target", target), vec2(0.0, 4.0));
+            assert_ne!(p.corner_shift("target", target.translate(vec2(0.0, -10.0))), Vec2::ZERO);
+            assert!(p.corner_shift("target", target.translate(vec2(0.0, -10.0))).y <= 0.0);
             assert_ne!(p.corner_shift("chat", chat.translate(vec2(0.0, -5.0))), Vec2::ZERO);
         });
     }
@@ -2929,6 +3002,79 @@ mod panel_tests {
             let (from, to, saved) = run(false, grab);
             assert!((from.x - 800.0).abs() < 1.0, "at the saved place: {from:?}");
             assert!(to.x > from.x + 20.0 && saved > 0.5, "{grab}: {from:?} {to:?}");
+        }
+    }
+
+    /// A click on the cross at the end of a title row is told once; one on the title beside it is not. The cross is in the
+    /// frame's corner with contents wider than the panel asks for and with a mod's scale, and at the screen's edge
+    /// where the frame runs past it.
+    #[test]
+    fn the_title_rows_cross_closes() {
+        for (contents, scale, x) in [
+            (300.0, 1.0, 0.3),
+            (500.0, 1.0, 0.3),
+            (500.0, 1.5, 0.3),
+            (500.0, 0.5, 0.3),
+            (2000.0, 1.0, 0.3),
+            // Cut by egui before the scale, the frame's corner on screen.
+            (2000.0, 0.5, 0.3),
+            // Moved left to fit before the scale, which takes it past the edge again.
+            (500.0, 1.5, 0.8),
+        ] {
+            cross_closes(contents, scale, x);
+        }
+    }
+
+    fn cross_closes(contents: f32, scale: f32, x: f32) {
+        let ctx = egui::Context::default();
+        egui_pass(&ctx, egui::RawInput::default(), |_| {});
+        let m = Modern::new(&ctx);
+        let mut layout = Layout::new();
+        layout.insert("a".into(), Place { x, y: 0.3, ..Default::default() });
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
+        let (mut frame, mut panel) = (0, Rect::NOTHING);
+        let mut run = |events: Vec<egui::Event>| {
+            frame += 1;
+            let time = Some(f64::from(frame) * 0.5);
+            let raw = egui::RawInput { screen_rect: Some(screen), time, events, ..Default::default() };
+            let clicked = std::cell::Cell::new(false);
+            egui_pass(&ctx, raw, |ui| {
+                m.new_frame();
+                let mut ps = PanelState::default();
+                let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                let placed = super::super::lua::Placed { x: None, y: None, scale, alpha: 1.0, origin: (0.0, 0.0) };
+                p.placed.insert("a".into(), placed);
+                let closed = std::cell::Cell::new(false);
+                let title = Some(Title { icon: None, text: "Settings", note: None, name: false });
+                let show = Show { title, size: vec2(400.0, 0.0), closed: Some(&closed), ..Default::default() };
+                panel = p
+                    .show("a", show, |ui, _| {
+                        ui.allocate_space(vec2(contents, 20.0));
+                    })
+                    .unwrap();
+                clicked.set(clicked.get() | closed.get());
+                *m.rects.borrow_mut() = std::mem::take(&mut p.this);
+            });
+            (clicked.get(), panel)
+        };
+        let mut r = Rect::NOTHING;
+        for _ in 0..4 {
+            r = run(Vec::new()).1;
+        }
+        let y = r.min.y + (m.theme.margin().topf() + 14.0) * scale;
+        let cut = r.min.x + (screen.max.x - r.min.x) * scale;
+        let cross = (r.max.x - m.theme.margin().rightf() * scale).min(screen.max.x).min(cut) - 14.0 * scale;
+        for (x, want) in [(cross, 1), (cross - 60.0 * scale, 0)] {
+            let at = pos2(x, y);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let frames = [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], Vec::new()];
+            let told = frames.into_iter().filter(|e| run(e.clone()).0).count();
+            assert_eq!(told, want, "{contents} x{scale} from {x}: at {at:?} of {r:?}");
         }
     }
 

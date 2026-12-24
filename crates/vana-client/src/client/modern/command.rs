@@ -260,10 +260,12 @@ fn rows(
     if columns > 1 {
         // Ours (not retail; a skin's, ui.skin.panel("command", {columns = n})): down the first column, then down
         // the next, as the keys walk the rows (their order is the same whatever the columns).
-        let per = list.len().div_ceil(columns).max(1);
         ui.columns(columns, |cols| {
-            for (k, e) in list.iter().enumerate() {
-                one(&mut cols[k / per], k, e);
+            for (c, ui) in cols.iter_mut().enumerate() {
+                let (from, len) = super::column_span(c, list.len(), columns);
+                for (k, e) in list.iter().enumerate().skip(from).take(len) {
+                    one(ui, k, e);
+                }
             }
         });
     } else {

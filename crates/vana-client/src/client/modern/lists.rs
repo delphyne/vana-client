@@ -14,6 +14,20 @@ use egui::{Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
 use std::time::Instant;
 
 const ROW: f32 = 34.0;
+/// Over and under a list's rows: the top bar, the panel's margins, its title and the lines under the rows.
+pub(super) const ROOM: f32 = 150.0;
+/// The lines under the rows (`cost_lines`, `registry_lines`).
+const FOOT: f32 = 72.0;
+
+/// A row's height with the space to the next.
+pub(super) fn pitch(m: &super::Modern) -> f32 {
+    m.theme.row(ROW) + 3.0
+}
+
+/// How many of a list's rows go in `room` points, at most retail's twelve and no fewer than three.
+fn fitting(room: f32, pitch: f32) -> usize {
+    ((room / pitch).floor().max(3.0) as usize).min(VISIBLE)
+}
 
 /// A row's look: under the cursor, Manual Sort's picked one.
 #[derive(Clone, Copy, PartialEq)]
@@ -336,15 +350,24 @@ pub(super) fn over_menu(w: &World) -> bool {
     w.cats.is_some() || list_open(w)
 }
 
+/// Whether the one panel the action windows share has been drawn this frame: a tap in it just opened the next window,
+/// whose rows would take the same tap (they have the same ids). That one shows from the next frame.
+fn standing(p: &Panels, id: &str) -> bool {
+    id == "combat" && p.this.contains_key(id)
+}
+
 /// The category window (mgcmenu, magselec, abimenu, abiselec, commenu, Monstrosity's): its rows by name.
 fn cats(p: &mut Panels, w: &mut World) {
     let Some(c) = w.cats else { return };
     let m = p.m;
     // On a narrow screen the list it opened stands in its place (`super::action_panel`).
-    if super::narrow(p.ctx) && list_open(w) {
+    if super::one_action_panel(p.ctx, m) && list_open(w) {
         return;
     }
-    let id = super::action_panel(p.ctx, "cats");
+    let id = super::action_panel(p.ctx, m, "cats");
+    if standing(p, id) {
+        return;
+    }
     let rows = magic::cat_rows(c.menu);
     let title = match c.menu {
         "menu    mgcmenu" | "menu    magselec" => "Magic",
@@ -493,9 +516,20 @@ fn registry_lines(ui: &mut Ui, m: &super::Modern, info: &registry::Info) {
     }
 }
 
+/// The cursor's row brought among the `rows` shown (their number follows the screen's height), the list's end at the
+/// bottom.
+fn keep_shown(win: &mut ListWin, rows: usize) {
+    let at = win.scroll + win.cursor;
+    if win.cursor >= rows {
+        win.scroll = at + 1 - rows;
+    }
+    win.scroll = win.scroll.min(win.rows.len().saturating_sub(rows));
+    win.cursor = at - win.scroll;
+}
+
 /// The open list: its rows from the scroll, the sort strip (Num+ focuses it), the cost box, the bar.
 fn list(p: &mut Panels, w: &mut World) {
-    let Some(win) = w.ability.as_ref().or(w.magic.as_ref()).filter(|x| !x.hidden).cloned() else { return };
+    let Some(mut win) = w.ability.as_ref().or(w.magic.as_ref()).filter(|x| !x.hidden).cloned() else { return };
     let m = p.m;
     let title = match win.kind {
         Kind::Magic => magic::type_label(win.ty),
@@ -518,7 +552,10 @@ fn list(p: &mut Panels, w: &mut World) {
     let mut ask_click: Option<bool> = None;
     let mut wheel = 0.0f32;
     // No wider than a narrow screen leaves beside the party list (`super::action_panel`'s one panel).
-    let id = super::action_panel(p.ctx, "list");
+    let id = super::action_panel(p.ctx, m, "list");
+    if standing(p, id) {
+        return;
+    }
     let width = if id == "list" { 360.0 } else { (p.ctx.content_rect().width() - 200.0).clamp(240.0, 360.0) };
     let rect = p.panel(id, Some(Title { icon: None, text: title, note: Some(&note), name: false }), width, |ui| {
         // The sort strip: its window's rows as the kit's buttons, the cursor's ringed while it has the keys.
@@ -550,7 +587,12 @@ fn list(p: &mut Panels, w: &mut World) {
             };
             ui.label(egui::RichText::new(empty).size(m.theme.ui).color(m.theme.color("muted")));
         }
-        for (k, &id) in win.rows.iter().skip(win.scroll).take(VISIBLE).enumerate() {
+        // As many rows as there is height for, the lines under them kept room for where this row has any.
+        let foot = !cost_lines(w, &win).is_empty() || win.manual > 0 || registry_info(w, &win).is_some();
+        let rows = fitting(ui.available_height() - if foot { FOOT } else { 0.0 }, pitch(m));
+        magic::show_rows(rows);
+        keep_shown(&mut win, rows);
+        for (k, &id) in win.rows.iter().skip(win.scroll).take(rows).enumerate() {
             let (name, right, off) = row_view(w, win.kind, id);
             let picked = win.manual == 2 && win.scroll + k == win.picked;
             let look = if k == win.cursor && win.sort_focus.is_none() {
@@ -583,7 +625,7 @@ fn list(p: &mut Panels, w: &mut World) {
             pos2(ui.max_rect().max.x + 6.0, top.y),
             pos2(ui.max_rect().max.x + 14.0, ui.cursor().min.y),
         );
-        kit::bar(ui.painter(), m, track, win.rows.len(), VISIBLE, win.scroll);
+        kit::bar(ui.painter(), m, track, win.rows.len(), rows, win.scroll);
         // The cost box for the cursor's row, and Manual Sort's hint.
         let lines = cost_lines(w, &win);
         let info = registry_info(w, &win);
@@ -625,6 +667,13 @@ fn list(p: &mut Panels, w: &mut World) {
         }
     });
     let Some(_) = rect else { return };
+    // In the menu's place it may reach over the chat window, which drew over it.
+    if id == "combat" {
+        p.to_top(id);
+    }
+    if let Some(x) = list_mut(w).filter(|_| search.is_none()) {
+        (x.scroll, x.cursor) = (win.scroll, win.cursor);
+    }
     if let Some((_, _, hits, _)) = &search {
         search_mouse(w, p.gu, &found, hits);
         return;
@@ -695,8 +744,10 @@ pub fn key(w: &mut World, key: egui::Key) -> bool {
         return true;
     }
     let n = win.rows.len();
-    let stops =
-        [kit::Stop::Buttons { n: sort_labels(menu).len(), off: 0, pair: None }, kit::Stop::List { n, page: VISIBLE }];
+    let stops = [
+        kit::Stop::Buttons { n: sort_labels(menu).len(), off: 0, pair: None },
+        kit::Stop::List { n, page: magic::rows_shown() },
+    ];
     let mut at = match win.sort_focus {
         Some(c) => kit::At::new(0, c as usize - 1),
         None => kit::At::new(1, win.scroll + win.cursor),
@@ -709,8 +760,8 @@ pub fn key(w: &mut World, key: egui::Key) -> bool {
         let i = at.sub.min(n.saturating_sub(1));
         if i < win.scroll {
             win.scroll = i;
-        } else if i >= win.scroll + VISIBLE {
-            win.scroll = i + 1 - VISIBLE;
+        } else if i >= win.scroll + magic::rows_shown() {
+            win.scroll = i + 1 - magic::rows_shown();
         }
         win.cursor = i - win.scroll;
     }
@@ -720,4 +771,17 @@ pub fn key(w: &mut World, key: egui::Key) -> bool {
 
 fn list_mut(w: &mut World) -> Option<&mut ListWin> {
     if w.ability.is_some() { w.ability.as_mut() } else { w.magic.as_mut() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fitting;
+
+    /// Retail's twelve where there is room, fewer on a short screen.
+    #[test]
+    fn a_short_screen_shows_fewer_rows() {
+        assert_eq!(fitting(2000.0, 37.0), 12);
+        assert_eq!(fitting(560.0, 54.0), 10);
+        assert_eq!(fitting(40.0, 54.0), 3);
+    }
 }
