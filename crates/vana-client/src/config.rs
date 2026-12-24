@@ -1250,7 +1250,10 @@ impl Config {
 
     /// The frame limit in effect: FFXI_FRAME_LIMIT overrides the file (test runs), 0 = unlimited.
     pub fn frame_limit(&self) -> u32 {
-        std::env::var("FFXI_FRAME_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(self.frame_limit)
+        let limit = std::env::var("FFXI_FRAME_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(self.frame_limit);
+        // iOS (not retail): a redraw asked for while one is drawn waits for the next event there (winit 0.30 stops its
+        // timer), so with no limit the picture froze. The timer of a limit over any screen's rate draws them all.
+        if cfg!(target_os = "ios") && limit == 0 { 300 } else { limit }
     }
 }
 
