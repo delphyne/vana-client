@@ -1069,8 +1069,15 @@ static NARROW_PLACES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// Ours (not retail): on a narrow screen the action menu, the category window it opens and the list that opens
 /// are one panel at one place, each standing in for the one before it (the id the three are shown under); on a
 /// wider screen each is a panel of its own, the list on the categories on the menu.
-pub(super) fn action_panel<'a>(ctx: &Context, own: &'a str) -> &'a str {
-    if narrow(ctx) { "combat" } else { own }
+pub(super) fn action_panel<'a>(ctx: &Context, m: &Modern, own: &'a str) -> &'a str {
+    if one_action_panel(ctx, m) { "combat" } else { own }
+}
+
+/// Whether the screen is `narrow`, or too short for a full list under the top bar with the rows a skin asks for (a
+/// phone held sideways).
+pub(super) fn one_action_panel(ctx: &Context, m: &Modern) -> bool {
+    let full = lists::ROOM + lists::pitch(m) * super::magic::VISIBLE as f32;
+    narrow(ctx) || ctx.content_rect().height() < full
 }
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
@@ -1816,6 +1823,11 @@ impl<'a> Panels<'a> {
         }
         self.layout.insert(id.to_string(), p);
         *self.changed = true;
+    }
+
+    /// Draws the panel shown under `id` over the others from now on.
+    pub(super) fn to_top(&self, id: &str) {
+        self.ctx.move_to_top(egui::LayerId::new(Order::Middle, Id::unique(("modern panel", id))));
     }
 
     /// The panel itself: the pack's window frame behind its title row and contents, moved by a drag on its background
