@@ -1075,21 +1075,6 @@ pub(super) fn column_span(col: usize, n: usize, columns: usize) -> (usize, usize
     (col * per + col.min(over), per + usize::from(col < over))
 }
 
-/// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward (`column_span`): the
-/// row level with it in the next column that way (a shorter column's last row), or none at the menu's edge
-/// or with one column.
-pub fn column_step(k: usize, n: usize, columns: usize, right: bool) -> Option<usize> {
-    if columns < 2 || n == 0 {
-        return None;
-    }
-    let span = |col| column_span(col, n, columns);
-    let col = (0..columns).find(|&c| k < span(c).0 + span(c).1)?;
-    let row = k - span(col).0;
-    let to = if right { col + 1 } else { col.checked_sub(1)? };
-    let (from, len) = if to < columns { span(to) } else { (n, 0) };
-    (len > 0).then(|| from + row.min(len - 1))
-}
-
 /// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
 /// handheld's or a phone's panel). The chat window takes its whole width there (chat.rs) and the main menu opens its
 /// categories in its own panel (command.rs).
@@ -2722,7 +2707,7 @@ pub(super) fn one_line(
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{column_span, column_step, display_key, layout_of, menu_fold, name_lines};
+    use super::{column_span, display_key, layout_of, menu_fold, name_lines};
 
     #[test]
     fn menu_fold_keeps_a_cell_for_the_rest() {
@@ -2731,26 +2716,10 @@ mod layout_tests {
         assert_eq!((menu_fold(6, 3, 2), menu_fold(7, 3, 0), menu_fold(3, 1, 1)), (None, None, None));
     }
 
-    /// Left and Right between the main menu's columns: the row level with the cursor's, a shorter last column's last
-    /// row, and none at the edges or with one column.
     #[test]
-    fn column_step_moves_across() {
-        // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 2, 2, 2).
-        assert_eq!(column_step(1, 10, 2, true), Some(6));
-        assert_eq!(column_step(6, 10, 2, false), Some(1));
-        assert_eq!(column_step(6, 10, 2, true), None);
-        assert_eq!(column_step(1, 10, 2, false), None);
-        assert_eq!(column_step(5, 11, 2, true), Some(10));
-        assert_eq!(column_step(10, 11, 2, false), Some(4));
-        assert_eq!(column_step(8, 9, 4, true), None);
-        assert_eq!((column_step(2, 9, 4, true), column_step(6, 9, 4, true)), (Some(4), Some(8)));
-        // Six in four columns: 0 1 | 2 3 | 4 | 5. Three in four: the last column has none.
+    fn column_span_spreads_evenly() {
+        // Six in four columns: 0 1 | 2 3 | 4 | 5.
         assert_eq!([0, 1, 2, 3].map(|c| column_span(c, 6, 4)), [(0, 2), (2, 2), (4, 1), (5, 1)]);
-        assert_eq!((column_step(3, 6, 4, true), column_step(4, 6, 4, true)), (Some(4), Some(5)));
-        assert_eq!((column_step(5, 6, 4, false), column_step(4, 6, 4, false)), (Some(4), Some(2)));
-        assert_eq!((column_step(5, 6, 4, true), column_step(2, 3, 4, true)), (None, None));
-        assert_eq!(column_step(3, 10, 1, true), None);
-        assert_eq!(column_step(0, 0, 2, true), None);
     }
 
     /// Columns that fit are left alone; too wide, the first gives way to its least width, then the second.

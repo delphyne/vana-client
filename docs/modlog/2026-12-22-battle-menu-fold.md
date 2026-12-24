@@ -7,7 +7,7 @@ Nothing of retail's: the commands, their order and what each does are as before;
   alike: Up and Down to the line over or under, wrapping between the last and the first; Left and Right to the cell
   beside, and past a line's end to the next line or the one before. With several columns, Right no longer opens Magic's
   categories, swaps Disengage or opens a family's spells: the row's arrow, clicked or tapped, does the first two, Enter
-  the last. In one column the keys are as before.
+  the last. With everything in one column the keys are as before.
 - `suggestion_columns`: a mod's rows side by side, read across.
 - `columns` spreads the commands evenly, so four columns are all used by six commands (they stood 2, 2, 2 and none;
   `column_span`).
