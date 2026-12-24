@@ -3,6 +3,7 @@
 //! (client/mod.rs's menu dispatch) through `World::menu_click`.
 
 use super::super::{World, menu_disabled_on, monstrosity};
+use super::menugrid::{Cell, Grid};
 use super::{Panels, Title};
 use crate::audio::Ui as Se;
 
@@ -101,6 +102,7 @@ pub(super) fn sample() -> [Vec<(&'static str, &'static str, bool)>; 2] {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CmdMenu {
     pub top: usize,
+    /// The number of its rows while the cursor is on the row that goes back (a compact menu's, `key`).
     pub sub: Option<usize>,
     /// The submenu opens at the menu's left: no room at its right (the menu at the screen's right edge, its default).
     /// The category rows' arrows point that way.
@@ -125,8 +127,9 @@ fn disabled(w: &World, e: &Entry) -> bool {
 }
 
 /// Up / Down move (wrapping, 0001), Right / Enter open a category (0002), Left / Escape go back (0003), Enter on a row
-/// runs it; Escape on the top level closes the menu. Ours: where a skin stands the rows in columns, Left and Right
-/// move to the column at that side first, and do the above only at the menu's edge.
+/// runs it; Escape on the top level closes the menu. Ours: where a skin stands the rows in columns, the arrows only
+/// move, by the cells on the screen (menugrid.rs), and a category opens with Enter; in a category that has the menu's
+/// place, the row that goes back is a cell too.
 pub fn key(w: &mut World, key: egui::Key) {
     use egui::Key as K;
     let mut c = w.cmd;
@@ -136,40 +139,39 @@ pub fn key(w: &mut World, key: egui::Key) {
         Kind::Sub(s) => Some(s),
         Kind::Row(..) | Kind::Roe | Kind::Gm => None,
     };
-    if matches!(key, K::ArrowLeft | K::ArrowRight) {
-        let right = key == K::ArrowRight;
-        let across = match c.sub {
-            None => super::column_step(c.top, top.len(), super::command_columns(false), right),
-            Some(k) => super::column_step(k, sub.map_or(1, |s| s.len()), super::command_columns(true), right),
-        };
-        if let Some(k) = across {
-            match c.sub {
-                None => c.top = k,
-                Some(_) => c.sub = Some(k),
-            }
-            w.sounds.push(Se::Cursor as u32);
-            w.cmd = c;
-            return;
+    // The rows of the list the cursor is in. In columns a category has the menu's place, under the row that goes back.
+    let (n, columns, back) = match c.sub {
+        None => (top.len(), super::command_columns(false), false),
+        Some(_) => {
+            let columns = super::command_columns(true);
+            (sub.map_or(1, |s| s.len()), columns, columns > 1)
         }
+    };
+    let k = c.sub.unwrap_or(c.top);
+    let at = if back && k >= n { Cell::Suggestion(0) } else { Cell::Command(k.min(n - 1)) };
+    let grid = Grid { suggestions: usize::from(back), across: 1, commands: n, columns, rows: 0, more: false };
+    if let Some(to) = grid.step(at, key) {
+        let k = if let Cell::Command(k) = to { k } else { n };
+        match c.sub {
+            None => c.top = k,
+            Some(_) => c.sub = Some(k),
+        }
+        w.sounds.push(Se::Cursor as u32);
+        w.cmd = c;
+        return;
     }
     match (c.sub, key) {
-        (None, K::ArrowDown | K::ArrowUp) => {
-            let n = top.len();
-            c.top = if key == K::ArrowDown { (c.top + 1) % n } else { (c.top + n - 1) % n };
-            w.sounds.push(Se::Cursor as u32);
-        }
-        (Some(k), K::ArrowDown | K::ArrowUp) => {
-            let n = sub.map_or(1, |s| s.len());
-            c.sub = Some(if key == K::ArrowDown { (k + 1) % n } else { (k + n - 1) % n });
-            w.sounds.push(Se::Cursor as u32);
-        }
+        // Right gets here in one column only.
         (None, K::ArrowRight | K::Enter) if sub.is_some() => {
             c.sub = Some(0);
             w.sounds.push(Se::Select as u32);
         }
         (None, K::Enter) => pick(w, top[c.top]),
         (Some(k), K::Enter) => {
-            if let Some(e) = sub.and_then(|s| s.get(k)) {
+            if back && k >= n {
+                c.sub = None;
+                w.sounds.push(Se::Cancel as u32);
+            } else if let Some(e) = sub.and_then(|s| s.get(k)) {
                 pick(w, e);
             }
         }
@@ -259,7 +261,7 @@ fn rows(
     };
     if columns > 1 {
         // Ours (not retail; a skin's, ui.skin.panel("command", {columns = n})): down the first column, then down
-        // the next, as the keys walk the rows (their order is the same whatever the columns).
+        // the next (`menugrid::Grid::lines` has the same cells for the keys).
         ui.columns(columns, |cols| {
             for (c, ui) in cols.iter_mut().enumerate() {
                 let (from, len) = super::column_span(c, list.len(), columns);
@@ -308,6 +310,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     if let (true, Kind::Sub(list), Some(sub)) = (super::narrow(p.ctx), &list_top[c.top].kind, c.sub) {
         let (cat, list) = (list_top[c.top], *list);
         let (mut back, mut sub_click) = (false, None);
+        let on_back = columns > 1 && sub >= list.len();
         // Without its title row the row that goes back names the category.
         let (title, back_label) = if titled {
             (Some(Title { icon: Some(cat.icon), text: cat.label, note: None, name: false }), "Menu")
@@ -316,7 +319,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         };
         p.panel("command", title, width, |ui| {
             let resp =
-                super::rows::menu_row(ui, m, "controls/arrow_left", back_label, false, false, false, false, false);
+                super::rows::menu_row(ui, m, "controls/arrow_left", back_label, on_back, false, false, false, false);
             super::kit::pad_badge(
                 ui.painter(),
                 m,
