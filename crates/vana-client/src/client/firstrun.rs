@@ -236,12 +236,14 @@ impl FirstRun {
                     .corner_radius(6.0)
                     .inner_margin(32.0)
                     .show(ui, |ui| {
-                        ui.set_max_width(620.0);
+                        let screen = ctx.content_rect().size();
+                        ui.set_max_width(620f32.min(screen.x - 72.0));
                         ui.style_mut().spacing.button_padding = egui::vec2(14.0, 8.0);
                         if let Some(m) = m {
                             ui.visuals_mut().override_text_color = Some(m.plain_colour("text"));
                         }
-                        ui.vertical(|ui| {
+                        // Scrolls on a screen too short for it.
+                        egui::ScrollArea::vertical().max_height(screen.y - 72.0).show(ui, |ui| {
                             ui.label(egui::RichText::new("FINAL FANTASY XI game files").size(30.0).color(gold));
                             ui.add_space(10.0);
                             match stage {

@@ -582,8 +582,8 @@ Milestone 1:
 - The menus' properties (2026-12-11, combat.rs, command.rs, hud.rs `PROPS`): a skin sets the battle menu's and
   the main menu's `width`, `title` (false: no title row), the battle menu's `suggestions` (the most rows of a mod's it
   shows; `suggest::refresh_root` cuts the slot's value, so the cursor never reaches the rest) and `columns` (1 to 4, the rows laid down one column, then the next, with `Ui::columns`; the suggestions and a submenu
-  beside the main menu stay one column). Up and Down walk the rows in their order as before; Left and Right move to the column at that side
-  (`column_step`) and keep their own work (a category opened or left, a command's Right) for the menu's edge. The battle
+  beside the main menu stay one column). In columns the arrow keys go by the cells on the screen and only
+  move (`menugrid.rs`, 2026-12-24); a category opens with Enter or a click. The battle
   menu's rows now take the skin's `rows` and `target` (they were 34 and 46 points whatever the skin said); a
   suggestion's two lines grow only to `target`. A suggestion a mod gives no reason is one line, a command's
   height. With nothing set both menus are as they were. Not drawn by

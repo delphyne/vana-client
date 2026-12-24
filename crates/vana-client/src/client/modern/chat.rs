@@ -268,122 +268,133 @@ fn settings(
         .show(ctx, |ui| {
             let bg = ui.painter().add(egui::Shape::Noop);
             let inner = egui::Frame::NONE.inner_margin(m.theme.margin()).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
-                    ui.painter().text(
-                        pos2(r.min.x, r.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        "Font Size",
-                        FontId::proportional(m.theme.ui),
-                        m.theme.color("text"),
-                    );
-                    let now = *size;
-                    let mut step = |ui: &mut Ui, label: &str, d: f32| {
-                        let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-                        let can = FONT_SIZES.contains(&(now + d));
-                        let face = if !can {
-                            "controls/button_disabled"
-                        } else if resp.hovered() {
-                            "controls/button_hover"
-                        } else {
-                            "controls/button_normal"
+                // Scrolls on a screen too short for it.
+                let room = ctx.content_rect().height() - m.theme.margin().sum().y - 12.0;
+                egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
+                        ui.painter().text(
+                            pos2(r.min.x, r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            "Font Size",
+                            FontId::proportional(m.theme.ui),
+                            m.theme.color("text"),
+                        );
+                        let now = *size;
+                        let mut step = |ui: &mut Ui, label: &str, d: f32| {
+                            let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+                            let can = FONT_SIZES.contains(&(now + d));
+                            let face = if !can {
+                                "controls/button_disabled"
+                            } else if resp.hovered() {
+                                "controls/button_hover"
+                            } else {
+                                "controls/button_normal"
+                            };
+                            super::chrome::nine(
+                                ui.painter(),
+                                m,
+                                face,
+                                r,
+                                super::chrome::Scale::Fixed(0.5),
+                                Color32::WHITE,
+                            );
+                            let c = if can { m.theme.color("text") } else { m.theme.color("muted") };
+                            ui.painter().text(
+                                r.center(),
+                                egui::Align2::CENTER_CENTER,
+                                label,
+                                FontId::proportional(m.theme.title),
+                                c,
+                            );
+                            if can && resp.clicked() {
+                                *size += d;
+                                changed = true;
+                            }
                         };
-                        super::chrome::nine(ui.painter(), m, face, r, super::chrome::Scale::Fixed(0.5), Color32::WHITE);
-                        let c = if can { m.theme.color("text") } else { m.theme.color("muted") };
+                        step(ui, "\u{2212}", -1.0);
+                        let (r, _) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::hover());
                         ui.painter().text(
                             r.center(),
                             egui::Align2::CENTER_CENTER,
-                            label,
-                            FontId::proportional(m.theme.title),
-                            c,
+                            format!("{}", now as u32),
+                            FontId::proportional(m.theme.ui),
+                            m.theme.color("gold"),
                         );
-                        if can && resp.clicked() {
-                            *size += d;
-                            changed = true;
+                        step(ui, "+", 1.0);
+                    });
+                    ui.add_space(6.0);
+                    // The battle lines on All, or on the Battle tab alone (not retail).
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
+                        ui.painter().text(
+                            pos2(r.min.x, r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            "Battle in All",
+                            FontId::proportional(m.theme.ui),
+                            m.theme.color("text"),
+                        );
+                        for (val, label) in [(true, "Shown"), (false, "Hidden")] {
+                            if super::craft::button(ui, m, label, 80.0, *battle_in_all == val, false)
+                                && *battle_in_all != val
+                            {
+                                *battle_in_all = val;
+                                changed = true;
+                            }
                         }
-                    };
-                    step(ui, "\u{2212}", -1.0);
-                    let (r, _) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::hover());
-                    ui.painter().text(
-                        r.center(),
-                        egui::Align2::CENTER_CENTER,
-                        format!("{}", now as u32),
-                        FontId::proportional(m.theme.ui),
-                        m.theme.color("gold"),
-                    );
-                    step(ui, "+", 1.0);
-                });
-                ui.add_space(6.0);
-                // The battle lines on All, or on the Battle tab alone (not retail).
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
-                    ui.painter().text(
-                        pos2(r.min.x, r.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        "Battle in All",
-                        FontId::proportional(m.theme.ui),
-                        m.theme.color("text"),
-                    );
-                    for (val, label) in [(true, "Shown"), (false, "Hidden")] {
-                        if super::craft::button(ui, m, label, 80.0, *battle_in_all == val, false)
-                            && *battle_in_all != val
-                        {
-                            *battle_in_all = val;
-                            changed = true;
+                    });
+                    ui.add_space(6.0);
+                    // An action's lines that differ only in their number as one line (BattleMod's condensing; not retail).
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
+                        ui.painter().text(
+                            pos2(r.min.x, r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            "Condense",
+                            FontId::proportional(m.theme.ui),
+                            m.theme.color("text"),
+                        );
+                        for (val, label) in [(true, "On"), (false, "Off")] {
+                            if super::craft::button(ui, m, label, 80.0, *condense == val, false) && *condense != val {
+                                *condense = val;
+                                changed = true;
+                            }
                         }
-                    }
-                });
-                ui.add_space(6.0);
-                // An action's lines that differ only in their number as one line (BattleMod's condensing; not retail).
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
-                    ui.painter().text(
-                        pos2(r.min.x, r.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        "Condense",
-                        FontId::proportional(m.theme.ui),
-                        m.theme.color("text"),
-                    );
-                    for (val, label) in [(true, "On"), (false, "Off")] {
-                        if super::craft::button(ui, m, label, 80.0, *condense == val, false) && *condense != val {
-                            *condense = val;
-                            changed = true;
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                // The tabs (not retail): each lit while it shows; a hidden tab's lines still show on All.
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
-                    ui.painter().text(
-                        pos2(r.min.x, r.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        "Tabs",
-                        FontId::proportional(m.theme.ui),
-                        m.theme.color("text"),
-                    );
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        for row in (1..TABS.len()).collect::<Vec<_>>().chunks(3) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                for &i in row {
-                                    let shown = tab_shown(hidden, i);
-                                    if super::craft::button(ui, m, TABS[i].0, 104.0, shown, false) {
-                                        if shown {
-                                            hidden.push(TABS[i].0.to_string());
-                                        } else {
-                                            hidden.retain(|h| h != TABS[i].0);
+                    });
+                    ui.add_space(6.0);
+                    // The tabs (not retail): each lit while it shows; a hidden tab's lines still show on All.
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(96.0, 28.0), Sense::hover());
+                        ui.painter().text(
+                            pos2(r.min.x, r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            "Tabs",
+                            FontId::proportional(m.theme.ui),
+                            m.theme.color("text"),
+                        );
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            for row in (1..TABS.len()).collect::<Vec<_>>().chunks(3) {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    for &i in row {
+                                        let shown = tab_shown(hidden, i);
+                                        if super::craft::button(ui, m, TABS[i].0, 104.0, shown, false) {
+                                            if shown {
+                                                hidden.push(TABS[i].0.to_string());
+                                            } else {
+                                                hidden.retain(|h| h != TABS[i].0);
+                                            }
+                                            changed = true;
                                         }
-                                        changed = true;
                                     }
-                                }
-                            });
-                        }
+                                });
+                            }
+                        });
                     });
                 });
             });
