@@ -290,7 +290,12 @@ pub fn button(ctx: &egui::Context, show: bool) {
     // it on the design canvas, 2026-12-07). Else in the column, down by the UI's lift, which leaves it where it was
     // on the screen.
     let at = match super::touch::panel(ctx, "chat") {
-        Some(chat) => egui::pos2(chat.max.x - size - 8.0, chat.max.y - size - 26.0),
+        // A window over the chat window would have it on its rows: at the foot of the column then.
+        Some(chat) => {
+            let at = egui::pos2(chat.max.x - size - 8.0, chat.max.y - size - 26.0);
+            let own = egui::Rect::from_min_size(at, egui::Vec2::splat(size));
+            if super::touch::window_over(ctx, own) { super::touch::column_end(ctx) } else { at }
+        }
         None => egui::pos2(screen.right() - size - 12.0 * k, screen.top() + (12.0 + 2.0 * 54.0) * k + lift(ctx)),
     };
     egui::Area::new(egui::Id::unique("ios keyboard button")).order(egui::Order::Foreground).fixed_pos(at).show(

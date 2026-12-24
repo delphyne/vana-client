@@ -399,6 +399,10 @@ fn escape_closes(w: &World) -> bool {
 /// field of theirs is typed in: the Mods window's (`modern::mods_typing`), and none of the Controller window's.
 #[cfg(target_os = "ios")]
 fn keyboard_wanted(w: &World) -> bool {
+    // A menu over the windows (an item's, a party member's) takes the keys, but nothing is typed in it.
+    if w.ctx_menu_open {
+        return false;
+    }
     let window_only = modern::pad_takes_keys(w) || (modern::mods_takes_keys(w) && !modern::mods_typing(w));
     text_field_open(w) && !window_only
 }

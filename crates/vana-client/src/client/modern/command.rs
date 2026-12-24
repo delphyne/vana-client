@@ -294,10 +294,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     // On a screen with no room for the menu beside the window it opened (a phone), the window stands alone: the
     // menu drew over it, and nothing in the window could be reached. The menu is back when the window closes.
     // (Room for the window, the menu and a submenu: the submenu opens over the window's place.)
+    // iOS (not retail): the menu ends left of the round buttons' column (src/ios/touch.rs).
+    let column = if cfg!(target_os = "ios") { 100.0 } else { 0.0 };
     if m.rects
         .borrow()
         .get("window")
-        .is_some_and(|r| r.width() + SUB_GAP + width + SUB_GAP + SUB_WIDTH > p.ctx.content_rect().width())
+        .is_some_and(|r| r.width() + SUB_GAP + width + SUB_GAP + SUB_WIDTH > p.ctx.content_rect().width() - column)
     {
         return;
     }

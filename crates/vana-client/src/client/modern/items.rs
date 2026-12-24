@@ -383,6 +383,9 @@ fn info(p: &mut Panels, w: &World) {
     let cmp_icon = cmp.as_ref().and_then(|(cid, _)| m.item_icon(p.ctx, &cache, *cid));
     // Narrower where the window it describes a row of leaves less room beside it (ours; a small screen).
     let right = p.ctx.content_rect().right() - super::BESIDE;
+    // iOS (not retail): and the round buttons' column (src/ios/touch.rs).
+    #[cfg(target_os = "ios")]
+    let right = right - crate::ios::touch::column(p.ctx);
     let beside = m.rects.borrow().get("window").map_or(f32::INFINITY, |r| right - r.max.x - 8.0);
     let width = 420f32.min(beside.max(170.0));
     // With no room beside it either, under the window, where a screen held upright has some.

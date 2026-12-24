@@ -210,6 +210,72 @@ pub fn panel(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
     ctx.memory(|m| m.area_rect(egui::Id::unique(("modern panel", id))))
 }
 
+/// How wide the round buttons' column at the screen's right is, in egui's units.
+pub fn column(ctx: &egui::Context) -> f32 {
+    68.0 * points(ctx)
+}
+
+/// The modern interface's windows, which the round buttons would cover (they are drawn over everything and take the
+/// taps): those with the keys (client/modern/mod.rs `focus_panel`) and what stands beside them, not the HUD's panels.
+const WINDOWS: [&str; 29] = [
+    "command",
+    "command sub",
+    "window",
+    "controller",
+    "cats",
+    "list",
+    "iteminfo",
+    "loot",
+    "check",
+    "blklist",
+    "chatctrl",
+    "comment",
+    "map0",
+    "mapv2",
+    "mapv3",
+    "maplist",
+    "mapscan",
+    "scanlist",
+    "friendlist",
+    "msglist",
+    "msgline",
+    "results",
+    "arealist",
+    "linklist",
+    "levelsync",
+    "region info",
+    "palette",
+    "uimodes",
+    "mods",
+];
+
+/// The panels on the chat window that the keyboard's button gives way to as well: the action menu (with the magic and
+/// ability lists in its place on a short screen) and the prompts.
+const ON_CHAT: [&str; 6] = ["combat", "confirm", "choice", "event input", "mogdoor", "raise"];
+
+/// Where a modern panel `wide` across at `at` stands: a window that has the room to the left keeps clear of the column.
+pub fn beside_column(ctx: &egui::Context, id: &str, at: egui::Pos2, wide: f32) -> egui::Pos2 {
+    let screen = ctx.content_rect();
+    let x = screen.right() - column(ctx) - wide;
+    if WINDOWS.contains(&id) { egui::pos2(at.x.min(x.max(screen.left())), at.y) } else { at }
+}
+
+/// A window is over `at` (last frame's places, those drawn this frame or the last).
+pub fn window_over(ctx: &egui::Context, own: egui::Rect) -> bool {
+    WINDOWS.iter().chain(&ON_CHAT).any(|id| {
+        let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique(("modern panel", *id)));
+        ctx.memory(|m| m.areas().is_visible(&layer)) && panel(ctx, id).is_some_and(|r| r.intersects(own))
+    })
+}
+
+/// The column's last place, under the next-target button's, for the keyboard's button while a window is over its own.
+pub fn column_end(ctx: &egui::Context) -> egui::Pos2 {
+    let k = points(ctx);
+    let size = 44.0 * k;
+    let screen = ctx.content_rect();
+    egui::pos2(screen.right() - size - 12.0 * k, screen.bottom() - size - 8.0 * k)
+}
+
 /// `round_button` with its top left at `at`.
 pub fn round_button_at(
     ctx: &egui::Context,

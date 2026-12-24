@@ -1070,6 +1070,11 @@ fn focus_panel(w: &World) -> Option<&'static str> {
 
 /// How wide a window may be on the screen.
 pub(super) fn across(ctx: &Context) -> f32 {
+    // iOS (not retail): less the round buttons' column on a screen held sideways (src/ios/touch.rs).
+    #[cfg(target_os = "ios")]
+    if ctx.content_rect().width() > ctx.content_rect().height() {
+        return ctx.content_rect().width() - crate::ios::touch::column(ctx);
+    }
     ctx.content_rect().width()
 }
 
@@ -2152,6 +2157,9 @@ impl<'a> Panels<'a> {
         let locked = self.locked(key);
         let w = if o.resizable { room.x } else { m.rects.borrow().get(id).map_or(o.size.x, |r| r.width()) };
         let pos = pos + self.corner_shift(id, Rect::from_min_size(pos, vec2(w, h)));
+        // iOS (not retail): the windows keep clear of the round buttons (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        let pos = crate::ios::touch::beside_column(ctx, id, pos, w);
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
             .order(if id == edit::EDITOR { Order::Foreground } else { Order::Middle })
