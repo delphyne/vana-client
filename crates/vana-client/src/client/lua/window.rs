@@ -1181,6 +1181,15 @@ impl Window {
         ev
     }
 
+    /// The modern UI's close button in the title row (ours): the window closes as Escape closes it, the line being
+    /// typed kept and ended as a click elsewhere ends it, and the mod gets 'close'.
+    pub fn close(&mut self) -> (Vec<Event>, Vec<Se>) {
+        let mut ev = self.end_edit();
+        (self.open, self.focus) = (false, false);
+        ev.push(Event::Close);
+        (ev, vec![Se::Cancel])
+    }
+
     /// Turns tabs or a choice by `d` (wrapping).
     fn turn(&mut self, i: usize, d: isize) -> (Vec<Event>, Vec<Se>) {
         if let Some(Elem::Tabs { id, items, at } | Elem::Choice { id, items, at, .. }) = self.elems.get_mut(i)
@@ -2635,6 +2644,37 @@ mod tests {
         assert_eq!(w.at, 1);
         assert_eq!(w.key(K::Escape).0, vec![Event::Close]);
         assert!(!w.open);
+    }
+
+    /// The title row's close button closes as Escape does; a line being typed is ended and kept first, as a click
+    /// elsewhere ends it (Escape there would undo it and leave the window open).
+    #[test]
+    fn close_button() {
+        let mut w = Window::new("w");
+        (w.open, w.focus) = (true, true);
+        assert_eq!(w.close(), (vec![Event::Close], vec![Se::Cancel]));
+        assert!(!w.open && !w.focus);
+
+        let mut w = Window::new("w");
+        w.elems = vec![Elem::Input {
+            id: "name".into(),
+            label: String::new(),
+            text: String::new(),
+            max: 10,
+            filter: false,
+            key: false,
+            lines: 1,
+        }];
+        (w.open, w.focus) = (true, true);
+        w.settle();
+        w.key(K::Enter);
+        assert!(w.edit);
+        if let Some(Elem::Input { text, .. }) = w.elems.get_mut(0) {
+            *text = "abc".into();
+        }
+        let (ev, _) = w.close();
+        assert_eq!(ev, vec![Event::Text { id: "name".into(), text: "abc".into(), done: true }, Event::Close]);
+        assert!(!w.open && !w.focus && !w.edit);
     }
 
     /// A dropdown: Enter opens its list on the item held, Up / Down move, Enter picks, Escape closes it unchanged; a
