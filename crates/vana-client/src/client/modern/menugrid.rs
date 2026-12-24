@@ -1,6 +1,7 @@
-//! Where the arrow keys (a controller's pad) go in the battle menu (ours, not retail): by the cells as they stand on
-//! the screen. The suggestions, the commands and the cell that folds them are lines of one grid, whatever columns a
-//! skin gives each (`ui.skin.panel("combat", ...)`). With one column the walk is the list's own, up and down.
+//! Where the arrow keys (a controller's pad) go in the battle menu and the main menu (ours, not retail): by the cells
+//! as they stand on the screen, and in columns nothing opens but by Enter or a click. The suggestions, the commands and the cell that folds them are lines of one grid, whatever columns a
+//! skin gives each (`ui.skin.panel("combat", ...)`). With one column the walk is the list's own, up and down. The main menu (command.rs) has
+//! commands alone, under the row that goes back in a category.
 
 use super::{column_span, menu_fold};
 use egui::Key;
@@ -8,6 +9,7 @@ use egui::Key;
 /// What the cursor can be on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cell {
+    /// A row over the commands: a suggestion, or the main menu's row that goes back.
     Suggestion(usize),
     Command(usize),
     /// The cell that opens the folded commands, or folds them again (More, Less). `ActionMenu::sel` is the number of
@@ -72,7 +74,7 @@ impl Grid {
     /// The cell an arrow key goes to. Up and Down: the line over or under, the last and the first being neighbours, in
     /// the column the cursor is in (a short line's last cell). Left and Right: the cell beside, and past a line's end
     /// the line before's last or the next one's first. None where the key moves nothing: the menu is one line, or
-    /// Left and Right in one column, where Right is the row's own.
+    /// Left and Right with everything in one column, where Right is the row's own.
     pub fn step(&self, at: Cell, key: Key) -> Option<Cell> {
         let lines = self.lines(self.open(at));
         let (l, c) = lines.iter().enumerate().find_map(|(l, (_, x))| Some((l, x.iter().position(|&x| x == at)?)))?;
@@ -84,7 +86,7 @@ impl Grid {
         let to = match key {
             Key::ArrowUp => level(over),
             Key::ArrowDown => level(under),
-            Key::ArrowLeft | Key::ArrowRight if *columns < 2 => return None,
+            Key::ArrowLeft | Key::ArrowRight if lines.iter().all(|&(columns, _)| columns < 2) => return None,
             Key::ArrowLeft if c > 0 => line[c - 1],
             Key::ArrowLeft => over.1[over.1.len() - 1],
             Key::ArrowRight => line.get(c + 1).copied().unwrap_or(under.1[0]),
@@ -136,7 +138,7 @@ mod tests {
     /// Right then Left, and Left then Right, come back; Right alone goes through every cell.
     #[test]
     fn across_is_one_ring() {
-        for (suggestions, across) in [(0, 1), (3, 2), (4, 4), (5, 4)] {
+        for (suggestions, across) in [(0, 1), (1, 1), (3, 1), (3, 2), (4, 4), (5, 4)] {
             for commands in 1..14 {
                 for columns in 2..5 {
                     for (rows, more) in [(0, false), (1, false), (1, true), (2, false), (2, true)] {
@@ -154,6 +156,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The main menu's category in two columns, under the row that goes back.
+    #[test]
+    fn a_row_over_the_columns() {
+        // Back / C0 C3 / C1 C4 / C2.
+        let g = grid(1, 1, 5, 2, 0, false);
+        assert_eq!([U, D, L, R].map(|k| g.step(C(3), k)), [Some(S(0)), Some(C(4)), Some(C(0)), Some(C(1))]);
+        assert_eq!([U, D, L, R].map(|k| g.step(S(0), k)), [Some(C(2)), Some(C(0)), Some(C(2)), Some(C(0))]);
+        assert_eq!((g.step(C(4), D), g.step(C(2), D), g.step(C(0), L)), (Some(C(2)), Some(S(0)), Some(S(0))));
     }
 
     /// With no skin: the suggestions and the commands are one list, and Left and Right are the row's own.
