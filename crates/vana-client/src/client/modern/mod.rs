@@ -2207,7 +2207,15 @@ impl<'a> Panels<'a> {
                         ui.add_space(6.0);
                     }
                     if let Some(t) = &title {
-                        let mut r = title_row(ui, m, t);
+                        let mut r = match o.closed {
+                            // The title keeps clear of the cross (a long one is cut before it).
+                            Some(_) => {
+                                let w = ui.available_width();
+                                let r = ui.allocate_ui(vec2((w - 32.0).max(0.0), 0.0), |ui| title_row(ui, m, t)).inner;
+                                Rect::from_min_size(r.min, vec2(w, r.height()))
+                            }
+                            None => title_row(ui, m, t),
+                        };
                         if let Some(closed) = o.closed {
                             // Contents wider than the panel asked for widen it past the title row: the frame's right
                             // side is last frame's, before a mod's scale. A frame that runs past the screen's right edge
