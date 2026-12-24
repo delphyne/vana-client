@@ -280,14 +280,16 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                             });
                         }
                     });
-                    if let Some((n, max)) = qty {
-                        ui.add_space(8.0);
-                        mouse.key = count_row(ui, m, gu, &gu.title_msg(0x3e).unwrap_or_default(), *n, *max);
-                    }
-                    if let Some(mv) = money {
-                        ui.add_space(8.0);
-                        (mouse.key, mouse.money) = money_row(ui, m, gu, *mv, None);
-                    }
+                    super::kit::foot(ui, "delivery picker", |ui| {
+                        if let Some((n, max)) = qty {
+                            ui.add_space(8.0);
+                            mouse.key = count_row(ui, m, gu, &gu.title_msg(0x3e).unwrap_or_default(), *n, *max);
+                        }
+                        if let Some(mv) = money {
+                            ui.add_space(8.0);
+                            (mouse.key, mouse.money) = money_row(ui, m, gu, *mv, None);
+                        }
+                    });
                 },
             );
         }

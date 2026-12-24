@@ -155,9 +155,11 @@ pub(super) fn list(
 ) -> Option<usize> {
     let mut click = None;
     let seen = egui::Id::unique((salt, "cursor seen"));
-    let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(cur);
-    ui.ctx().data_mut(|d| d.insert_temp(seen, cur));
-    let tall = 12.0 * (m.theme.row(ROW) + 2.0);
+    // What is asked under the list (`kit::foot` by its `salt`: the delivery box's) keeps its room.
+    let pitch = m.theme.row(ROW) + 2.0;
+    let tall = super::kit::over_foot(ui, salt, 12.0 * pitch, 3.0 * pitch);
+    let follow = ui.ctx().data(|d| d.get_temp::<(usize, f32)>(seen)) != Some((cur, tall));
+    ui.ctx().data_mut(|d| d.insert_temp(seen, (cur, tall)));
     egui::ScrollArea::vertical()
         .id_salt(salt)
         .max_height(tall)

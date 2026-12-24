@@ -922,7 +922,7 @@ pub(super) fn body(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Layout, MARGIN, Modern, PanelState, Panels, Place};
+    use super::super::{Layout, Modern, PanelState, Panels, Place};
     use super::*;
     use crate::client::egui_pass;
 
@@ -965,7 +965,8 @@ mod tests {
             for _ in 0..4 {
                 r = run(Vec::new()).1.unwrap();
             }
-            let at = pos2(r.max.x - f32::from(MARGIN.right) - 14.0, r.min.y + f32::from(MARGIN.top) + 14.0);
+            let margin = m.theme.margin();
+            let at = pos2(r.max.x - f32::from(margin.right) - 14.0, r.min.y + f32::from(margin.top) + 14.0);
             let button = |pressed| egui::Event::PointerButton {
                 pos: at,
                 button: egui::PointerButton::Primary,

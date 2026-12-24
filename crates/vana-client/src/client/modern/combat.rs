@@ -6,6 +6,7 @@
 use super::super::magic::Kind;
 use super::super::suggest::Action;
 use super::super::{World, combat, listsearch, magic, monstrosity, suggest};
+use super::menugrid::{Cell, Grid};
 use super::{Panels, Title, paint};
 use egui::{Align2, Color32, FontFamily, FontId, Sense, pos2, vec2};
 
@@ -95,15 +96,27 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let title = if engaged { "Battle" } else { "Commands" };
     let (mut clicked, mut arrow) = (None, None);
     // Ours (not retail): a skin may give the menu a width, leave out its title row and give columns for its commands
-    // (ui.skin.panel("combat", ...)); Left and Right then move between the columns (client/mod.rs). The rows take
+    // (ui.skin.panel("combat", ...)); the keys go by the cells on the screen (menugrid.rs). The rows take
     // the skin's row height and least pressed height.
     let look = m.hud.get();
     let columns = look.combat_columns.max(1);
     let across = look.combat_suggestion_columns.max(1);
     // It may also show only so many rows of commands: the last cell then opens the rest under them, and they are open
     // too while the cursor is on one of them.
-    let fold = super::menu_fold(menu.items.len(), columns, look.combat_rows);
-    let open = fold.is_none_or(|cells| menu.more || (on_sugg.is_none() && menu.sel + 1 >= cells));
+    let grid = Grid {
+        suggestions: sugg.len(),
+        across,
+        commands: menu.items.len(),
+        columns,
+        rows: look.combat_rows,
+        more: menu.more,
+    };
+    let fold = grid.fold();
+    // The cursor is on the cell that opens them (menugrid.rs); with nothing folded it is on the last command.
+    let last = menu.items.len().saturating_sub(1);
+    let sel = if fold.is_some() { menu.sel } else { menu.sel.min(last) };
+    let on_more = on_sugg.is_none() && sel > last;
+    let open = grid.open(if on_sugg.is_some() || on_more { Cell::Fold } else { Cell::Command(sel) });
     let mut turn = false;
     // iOS (not retail): a skin's wide menu ends left of the round buttons' column (src/ios/touch.rs).
     let column = if cfg!(target_os = "ios") { 79.0 } else { 0.0 };
@@ -211,7 +224,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         }
         let mut command_row = |ui: &mut egui::Ui, k: usize, c: u8| {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
-            let on = k == menu.sel && on_sugg.is_none();
+            let on = k == sel && on_sugg.is_none();
             // Nothing in it can be used now (status, recasts, MP / TP): greyed, still opens as retail's.
             let off = !magic::command_ready(w, c);
             let face = if on {
@@ -259,10 +272,16 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         // The cell that opens the folded commands, or folds them again.
         let mut more_cell = |ui: &mut egui::Ui| {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
-            let face = if resp.hovered() { "controls/list_row_hover" } else { "controls/list_row_normal" };
+            let face = if on_more {
+                "controls/list_row_selected"
+            } else if resp.hovered() {
+                "controls/list_row_hover"
+            } else {
+                "controls/list_row_normal"
+            };
             super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
             let font = FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into()));
-            let ink = super::rows::label_colour(m, false, false);
+            let ink = super::rows::label_colour(m, on_more, false);
             for dx in [-7.0, 0.0, 7.0] {
                 ui.painter().circle_filled(pos2(r.min.x + 32.0 + dx, r.center().y), 2.0, ink);
             }
@@ -272,7 +291,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             ui.add_space(2.0);
         };
         // The commands `from` on in `cells` cells, the last one the fold's when `more`: down the first column, then down
-        // the next, as the keys walk them (`fold_step`).
+        // the next (`menugrid::Grid::lines` has the same cells for the keys).
         let mut block = |ui: &mut egui::Ui, from: usize, cells: usize, more: bool| {
             let mut cell = |ui: &mut egui::Ui, i: usize| {
                 if more && i + 1 == cells { more_cell(ui) } else { command_row(ui, from + i, menu.items[from + i]) }
@@ -394,7 +413,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     if turn {
         am.more = !open;
         // Folded again, the cursor is on a command that shows.
-        if open && fold.is_some_and(|cells| am.sel + 1 >= cells) {
+        if open && am.sel < am.items.len() && fold.is_some_and(|cells| am.sel + 1 >= cells) {
             am.sel = 0;
         }
         w.sounds.push(crate::audio::Ui::Select as u32);

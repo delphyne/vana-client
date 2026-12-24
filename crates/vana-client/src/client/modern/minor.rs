@@ -906,7 +906,8 @@ fn block_list(p: &mut Panels, w: &mut World) {
             let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
             ui.ctx().data_mut(|d| d.insert_temp(seen, cursor));
             let focused = free && !main;
-            egui::ScrollArea::vertical().id_salt("blklist rows").max_height(tall(m)).auto_shrink([false, true]).show(
+            let tall = super::kit::over_foot(ui, "blklist", tall(m), 3.0 * (m.theme.row(ROW) + 2.0));
+            egui::ScrollArea::vertical().id_salt("blklist rows").max_height(tall).auto_shrink([false, true]).show(
                 ui,
                 |ui| {
                     for (k, name) in rows.iter().enumerate() {
@@ -937,12 +938,14 @@ fn block_list(p: &mut Panels, w: &mut World) {
                     }
                 },
             );
-            if main {
-                ui.add_space(8.0);
-                if button(ui, m, &caption(gu, blklist::MAIN, 1, "Delete"), 130.0, true, false) && free {
-                    delete = true;
+            super::kit::foot(ui, "blklist", |ui| {
+                if main {
+                    ui.add_space(8.0);
+                    if button(ui, m, &caption(gu, blklist::MAIN, 1, "Delete"), 130.0, true, false) && free {
+                        delete = true;
+                    }
                 }
-            }
+            });
         },
     );
     if !free {

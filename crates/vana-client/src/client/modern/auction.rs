@@ -64,8 +64,9 @@ fn item_rows(
 ) -> Option<usize> {
     let ctx = ui.ctx().clone();
     let seen = egui::Id::unique((salt, "auction cursor seen"));
-    let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(cur);
-    ctx.data_mut(|d| d.insert_temp(seen, cur));
+    // Also as the list gives rows up to what is asked under it.
+    let follow = ctx.data(|d| d.get_temp::<(usize, f32)>(seen)) != Some((cur, tall));
+    ctx.data_mut(|d| d.insert_temp(seen, (cur, tall)));
     let mut click = None;
     egui::ScrollArea::vertical().id_salt(salt).max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in rows.iter().enumerate() {
@@ -200,7 +201,8 @@ fn pane(
 ) -> f32 {
     ui.vertical(|ui| {
         ui.set_width(width(p));
-        let tall = |ui: &Ui| (fill - ui.min_rect().height()).max(tall(m));
+        let least = 3.0 * (m.theme.row(ROW) + 2.0);
+        let tall = |ui: &Ui| super::kit::over_foot(ui, "auction", (fill - ui.min_rect().height()).max(tall(m)), least);
         match p {
             Pane::Menu { name, sel, off, labels } => {
                 let v = MenuWin {
@@ -384,28 +386,30 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 }
                 ui.ctx().data_mut(|d| d.insert_temp(id, tallest));
             });
-            if let Some((step, max, val, item)) = v.money {
-                ui.add_space(10.0);
-                let name = info.item(item).map(|it| it.name.clone()).unwrap_or_default();
-                ui.label(egui::RichText::new(name).size(m.theme.ui).color(m.theme.color("gold")));
-                (mouse.key, mouse.money) = money_row(ui, m, gu, (step, max, val), v.money_btn);
-            }
-            if let Some((sel, item, price)) = v.shopsell {
-                ui.add_space(10.0);
-                let name = info.item(item).map(|it| it.name.clone()).unwrap_or_default();
-                ui.label(
-                    egui::RichText::new(format!("Put {name} up for {}?", crate::inventory::gil_text(price as i64)))
-                        .size(m.theme.ui)
-                        .color(m.theme.color("gold")),
-                );
-                ui.horizontal(|ui| {
-                    for (k, d) in [(1u16, "Sell"), (2, "Cancel")] {
-                        if button(ui, m, &caption(gu, "menu    shopsell", k, d), 110.0, sel == k, false) {
-                            mouse.shopsell = Some(k);
+            super::kit::foot(ui, "auction", |ui| {
+                if let Some((step, max, val, item)) = v.money {
+                    ui.add_space(10.0);
+                    let name = info.item(item).map(|it| it.name.clone()).unwrap_or_default();
+                    ui.label(egui::RichText::new(name).size(m.theme.ui).color(m.theme.color("gold")));
+                    (mouse.key, mouse.money) = money_row(ui, m, gu, (step, max, val), v.money_btn);
+                }
+                if let Some((sel, item, price)) = v.shopsell {
+                    ui.add_space(10.0);
+                    let name = info.item(item).map(|it| it.name.clone()).unwrap_or_default();
+                    ui.label(
+                        egui::RichText::new(format!("Put {name} up for {}?", crate::inventory::gil_text(price as i64)))
+                            .size(m.theme.ui)
+                            .color(m.theme.color("gold")),
+                    );
+                    ui.horizontal(|ui| {
+                        for (k, d) in [(1u16, "Sell"), (2, "Cancel")] {
+                            if button(ui, m, &caption(gu, "menu    shopsell", k, d), 110.0, sel == k, false) {
+                                mouse.shopsell = Some(k);
+                            }
                         }
-                    }
-                });
-            }
+                    });
+                }
+            });
         },
     );
     if !free {

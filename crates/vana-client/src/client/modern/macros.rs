@@ -311,7 +311,12 @@ fn books(ui: &mut Ui, m: &super::Modern, gu: &GameUi, b: &macroedit::Books, mous
             let seen = egui::Id::unique("macro book seen");
             let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(b.cur);
             ui.ctx().data_mut(|d| d.insert_temp(seen, b.cur));
-            let tall = 14.0 * (m.theme.row(ROW) + 2.0);
+            let tall = super::kit::over_foot(
+                ui,
+                "macro books",
+                14.0 * (m.theme.row(ROW) + 2.0),
+                3.0 * (m.theme.row(ROW) + 2.0),
+            );
             egui::ScrollArea::vertical()
                 .id_salt("macro books")
                 .max_height(tall)
@@ -829,7 +834,12 @@ fn equip_sets(p: &mut Panels, w: &mut World, gu: &GameUi, v: &esmenu::View) {
                         if super::lists::rows_or(ui, m, &mut found) {
                             return;
                         }
-                        let tall = 10.0 * (m.theme.row(ROW) + 4.0);
+                        let tall = super::kit::over_foot(
+                            ui,
+                            "set list",
+                            10.0 * (m.theme.row(ROW) + 4.0),
+                            3.0 * (m.theme.row(ROW) + 4.0),
+                        );
                         let follow = m.moved("equip set list", e.cur.unwrap_or(usize::MAX));
                         egui::ScrollArea::vertical()
                             .id_salt("set list")

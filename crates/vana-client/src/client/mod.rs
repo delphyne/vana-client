@@ -532,6 +532,28 @@ fn window_over_actions(w: &World) -> bool {
         || polmail::focused(w)
 }
 
+/// Ours, not retail's: whether one of the windows `window_over_actions` leaves out has the keys (their arms in
+/// `world_hud`), so a controller's d-pad gives it the arrows. The Mog House's gardening menus answered confirm and
+/// cancel only.
+fn window_keys(w: &World) -> bool {
+    garden::has_window(w)
+        // With no window of its own up, layout mode takes no arrow events.
+        || w.layout.is_some()
+        || w.linklist.is_some()
+        || w.currencies.is_some()
+        || w.unity.is_some()
+        || w.pupequip.is_some()
+        || w.merits_ui.is_some()
+        || w.jp_ui.is_some()
+        || w.ae_ui.is_some()
+        || w.cel_ui.is_some()
+        || w.fe_main.is_some()
+        || w.bluset.is_some()
+        || w.pupset.is_some()
+        || w.maze.screen.is_some()
+        || w.concierge_ui.is_some()
+}
+
 /// FUN_100c63d0: a jump starts when none runs (draw actor +0x8bc = 32 ticks).
 fn start_jump(w: &mut World, id: u32) {
     if let Some(a) = w.actors.get_mut(&id)
@@ -3483,59 +3505,55 @@ fn world_hud(
                     // Ours (the modern UI): the suggestions above the commands are rows of the same ring.
                     let sugg = if world.modern { world.battle_rows.len() } else { 0 };
                     let on_sugg = world.suggest_sel.filter(|&k| k < sugg);
-                    // A skin may stand them in columns (modern/combat.rs): Left and Right go to the one beside.
-                    let sugg_cols = modern::suggestion_columns();
-                    let beside = on_sugg
-                        .filter(|_| world.suggest_sub.is_none())
-                        .and_then(|k| suggest::across(k, sugg, sugg_cols, *key));
-                    // Else a family suggestion's submenu takes its keys first.
-                    let family = if beside.is_some() {
-                        world.suggest_sel = beside;
-                        world.sounds.push(crate::audio::Ui::Cursor as u32);
-                        true
+                    // The arrows go by the menu as it stands on the screen, in a skin's columns too
+                    // (modern/menugrid.rs); an open family submenu takes its keys first.
+                    use modern::menugrid::Cell;
+                    let Some(m) = world.action_menu.as_mut() else { continue };
+                    let n = m.items.len();
+                    let (across, columns, rows) = if world.modern {
+                        (modern::suggestion_columns(), modern::combat_columns(), modern::combat_rows())
                     } else {
-                        suggest::family_key(world, on_sugg, *key)
+                        (1, 1, 0)
                     };
+                    let grid =
+                        modern::menugrid::Grid { suggestions: sugg, across, commands: n, columns, rows, more: m.more };
+                    let at = match on_sugg {
+                        Some(k) => Cell::Suggestion(k),
+                        None if m.sel >= n && grid.fold().is_some() => Cell::Fold,
+                        None => Cell::Command(m.sel.min(n.saturating_sub(1))),
+                    };
+                    if let Cell::Command(k) = at {
+                        m.sel = k;
+                    }
+                    let submenu = on_sugg.is_some() && world.suggest_sub.is_some();
+                    if let Some(to) = grid.step(at, *key).filter(|_| !submenu) {
+                        // Commands the cursor had open stay open when it leaves them.
+                        m.more = grid.fold().is_some() && grid.open(at);
+                        world.suggest_sel = None;
+                        match to {
+                            Cell::Suggestion(k) => world.suggest_sel = Some(k),
+                            Cell::Command(k) => m.sel = k,
+                            Cell::Fold => m.sel = n,
+                        }
+                        world.sounds.push(crate::audio::Ui::Cursor as u32);
+                        continue;
+                    }
+                    let family = suggest::family_key(world, on_sugg, *key);
                     // A spell picked in the family's submenu has closed the menu.
                     let Some(m) = world.action_menu.as_mut() else { continue };
-                    let n = m.items.len().max(1);
                     let row = m.items.get(m.sel).copied();
                     match key {
                         _ if family => {}
-                        egui::Key::ArrowDown | egui::Key::ArrowUp => {
-                            let down = *key == egui::Key::ArrowDown;
-                            let next = on_sugg.and_then(|k| suggest::along(k, sugg, sugg_cols, down));
-                            world.suggest_sel = match (on_sugg, down) {
-                                (Some(_), _) if next.is_some() => next,
-                                (Some(_), down) => {
-                                    m.sel = if down { 0 } else { n - 1 };
-                                    None
-                                }
-                                (None, true) if sugg > 0 && m.sel + 1 == n => Some(0),
-                                (None, false) if sugg > 0 && m.sel == 0 => Some((sugg - 1) / sugg_cols * sugg_cols),
-                                (None, _) => {
-                                    m.sel = if down { (m.sel + 1) % n } else { (m.sel + n - 1) % n };
-                                    None
-                                }
-                            };
-                            world.sounds.push(crate::audio::Ui::Cursor as u32);
+                        // In one column Right is the command's own.
+                        egui::Key::ArrowRight if on_sugg.is_none() && columns < 2 => {
+                            combat::right(world);
                         }
-                        // Ours: where a skin stands the commands in columns (modern/combat.rs), Left and Right move
-                        // to the column at that side; Right at the last column is the command's as before.
-                        egui::Key::ArrowLeft | egui::Key::ArrowRight if on_sugg.is_none() => {
-                            let right = *key == egui::Key::ArrowRight;
-                            let (columns, rows) =
-                                if world.modern { (modern::combat_columns(), modern::combat_rows()) } else { (1, 0) };
-                            match modern::fold_step(m.sel, n, columns, rows, right) {
-                                Some(k) => {
-                                    m.sel = k;
-                                    world.sounds.push(crate::audio::Ui::Cursor as u32);
-                                }
-                                None if right => {
-                                    combat::right(world);
-                                }
-                                None => {}
-                            }
+                        // More and Less: the cursor stays at its place on the screen when the rest opens, and on the cell
+                        // when they fold.
+                        egui::Key::Enter if at == Cell::Fold => {
+                            m.more = !m.more;
+                            m.sel = if m.more { grid.fold().map_or(0, |cells| cells - 1) } else { n };
+                            world.sounds.push(crate::audio::Ui::Select as u32);
                         }
                         egui::Key::Enter if on_sugg.is_some() => {
                             if let Some(sg) = on_sugg.and_then(|k| world.battle_rows.get(k)).cloned() {
@@ -19151,7 +19169,8 @@ impl App {
         // A game controller through retail's pad word and stick bytes (client/gamepad.rs); the windows get the keys its
         // confirm / cancel / menu / d-pad slots stand for.
         let field = matches!(self.phase, Phase::World(_));
-        let menu = self.input.window_active() || matches!(&self.phase, Phase::World(w) if w.prompt.is_some());
+        let menu = self.input.window_active()
+            || matches!(&self.phase, Phase::World(w) if w.prompt.is_some() || window_keys(w));
         let palette = matches!(&self.phase, Phase::World(w) if w.palette.0 != 0);
         // A window has the keys (not the chat line): LB / RB turn its tabs.
         let tabs = match &self.phase {
