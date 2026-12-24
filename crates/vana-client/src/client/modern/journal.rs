@@ -275,10 +275,14 @@ fn nav_row(ui: &mut Ui, m: &super::Modern, text: &str, count: &str, on: bool, ke
 
 /// The rows, the cursor's kept in view as it moves (lit while the rows have the keys); a click takes the row.
 fn list(ui: &mut Ui, m: &super::Modern, lines: &[Line], cursor: usize, keys: bool, follow: bool, mouse: &mut Mouse) {
+    let row = m.theme.row(ROW);
+    let tall = super::kit::over_foot(ui, "journal", ROWS as f32 * row, 3.0 * row);
+    // Also as the list gives rows up to a longer description under it.
+    let follow = m.moved("journal list's height", tall as usize) || follow;
     egui::ScrollArea::vertical()
         .id_salt("journal list")
-        .max_height(ROWS as f32 * m.theme.row(ROW))
-        .min_scrolled_height(ROWS as f32 * m.theme.row(ROW))
+        .max_height(tall)
+        .min_scrolled_height(tall)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(cols().1);
@@ -653,10 +657,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(nav_w);
+                    let row = m.theme.row(ROW);
+                    let tall = super::kit::over_foot(ui, "journal nav", ROWS as f32 * row + DESC_H + 40.0, 3.0 * row);
                     egui::ScrollArea::vertical()
                         .id_salt("journal nav")
-                        .max_height(ROWS as f32 * m.theme.row(ROW) + DESC_H + 40.0)
-                        .min_scrolled_height(ROWS as f32 * m.theme.row(ROW) + DESC_H + 40.0)
+                        .max_height(tall)
+                        .min_scrolled_height(tall)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             let follow = m.moved("journal nav", chosen);
@@ -699,14 +705,18 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                         return;
                     }
                     list(ui, m, &lines, cursor, on_list, follow, &mut mouse);
-                    match (roe_desc, &desc) {
-                        (Some(d), _) => roe_description(ui, m, d),
-                        (None, Some((name, text))) => description(ui, m, name, text),
-                        (None, None) => {
-                            ui.add_space(8.0 + DESC_H);
+                    super::kit::foot(ui, "journal", |ui| {
+                        match (roe_desc, &desc) {
+                            (Some(d), _) => roe_description(ui, m, d),
+                            (None, Some((name, text))) => description(ui, m, name, text),
+                            (None, None) => {
+                                ui.add_space(8.0 + DESC_H);
+                            }
                         }
-                    }
-                    ui.label(egui::RichText::new("Type to search every list.").size(m.theme.small - 2.0).color(muted));
+                        ui.label(
+                            egui::RichText::new("Type to search every list.").size(m.theme.small - 2.0).color(muted),
+                        );
+                    });
                 });
             });
         },
