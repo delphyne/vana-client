@@ -15,6 +15,19 @@ use std::time::Instant;
 /// Rows shown at once (children 1..12).
 pub const VISIBLE: usize = 12;
 
+/// The rows of the open list on screen: `VISIBLE`, or as many as the modern list has the height for.
+static SHOWN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(VISIBLE);
+
+/// Ours (not retail): how many rows of the open list show, which its scrolling goes by.
+pub fn rows_shown() -> usize {
+    SHOWN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Sets `rows_shown` (1 to `VISIBLE`), as the list is drawn.
+pub fn show_rows(n: usize) {
+    SHOWN.store(n.clamp(1, VISIBLE), std::sync::atomic::Ordering::Relaxed);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Magic,
@@ -204,8 +217,8 @@ pub(super) fn ability_label(ty: u16) -> &'static str {
 /// The open list's row `id` under the cursor, scrolled into view. False when it is not in the list.
 pub(super) fn focus_row(win: &mut ListWin, id: u16) -> bool {
     let Some(at) = win.rows.iter().position(|&r| r == id) else { return false };
-    if at < win.scroll || at >= win.scroll + VISIBLE {
-        win.scroll = at.saturating_sub(VISIBLE / 2).min(win.rows.len().saturating_sub(VISIBLE));
+    if at < win.scroll || at >= win.scroll + rows_shown() {
+        win.scroll = at.saturating_sub(rows_shown() / 2).min(win.rows.len().saturating_sub(rows_shown()));
     }
     win.cursor = at - win.scroll;
     true
@@ -400,7 +413,7 @@ pub(super) fn ability_rows(w: &World, ty: u16) -> Vec<u16> {
 fn recall(w: &World, win: &mut ListWin) {
     let key = (win.kind != Kind::Magic, win.list_mode && win.kind == Kind::Magic, win.ty);
     if let Some(at) = w.list_memory.get(&key).and_then(|id| win.rows.iter().position(|r| r == id)) {
-        win.scroll = at.saturating_sub(VISIBLE - 1);
+        win.scroll = at.saturating_sub(rows_shown() - 1);
         win.cursor = at - win.scroll;
     }
 }
@@ -921,7 +934,7 @@ pub(super) fn enter(w: &mut World, kind: Kind) {
 pub(super) fn bar(w: &mut World, m: super::scrollbar::Msg) -> bool {
     let Some(win) = w.ability.as_mut().or(w.magic.as_mut()).filter(|x| !x.hidden) else { return false };
     let n = win.rows.len();
-    super::scrollbar::paged(m, &mut win.scroll, &mut win.cursor, n, VISIBLE)
+    super::scrollbar::paged(m, &mut win.scroll, &mut win.cursor, n, rows_shown())
 }
 
 /// FUN_10222150: Down / Up step and wrap; Right / Left are re-sent as 0x19 / 0x18, a page of the view with the screen
@@ -941,14 +954,14 @@ pub(super) fn step(win: &mut ListWin, key: egui::Key) -> bool {
             } else {
                 super::scrollbar::Msg::PageUp
             };
-            return super::scrollbar::paged(m, &mut win.scroll, &mut win.cursor, n, VISIBLE);
+            return super::scrollbar::paged(m, &mut win.scroll, &mut win.cursor, n, rows_shown());
         }
         _ => return false,
     }
     if at < win.scroll {
         win.scroll = at;
-    } else if at >= win.scroll + VISIBLE {
-        win.scroll = at + 1 - VISIBLE;
+    } else if at >= win.scroll + rows_shown() {
+        win.scroll = at + 1 - rows_shown();
     }
     win.cursor = at - win.scroll;
     true
@@ -1408,6 +1421,7 @@ pub(super) fn clock(secs: f32) -> String {
 /// The open category window, list and cost box. Returns the window rects that take clicks.
 pub fn draw(gu: &mut GameUi, w: &World, sw: f32, sh: f32) -> Vec<[f32; 4]> {
     let mut rects = Vec::new();
+    show_rows(VISIBLE);
     let frame = gu.cursor_frame();
     if let Some(c) = w.cats {
         let child = cat_rows(c.menu).get(c.sel).map_or(1, |r| r.0 as usize);
