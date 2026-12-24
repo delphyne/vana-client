@@ -116,12 +116,16 @@ pub fn round_button(
     slot: u8,
     icon: impl FnOnce(&egui::Painter, egui::Pos2, f32, f32),
 ) -> bool {
+    round_button_at(ctx, name, column_place(ctx, slot), icon)
+}
+
+/// The top left of the column's button `slot`.
+fn column_place(ctx: &egui::Context, slot: u8) -> egui::Pos2 {
     let k = points(ctx);
     let size = 44.0 * k;
     let screen = ctx.content_rect();
     let down = 12.0 * k + f32::from(slot) * 54.0 * k + super::keyboard::lift(ctx);
-    let at = clear_of_tabs(egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down), size, k);
-    round_button_at(ctx, name, at, icon)
+    clear_of_tabs(egui::pos2(screen.right() - size - 12.0 * k, screen.top() + down), size, k)
 }
 
 /// A round button's place moved left of any edge tab it would cover (`avoid`), and of the next one there.
@@ -275,41 +279,95 @@ pub fn target_button(ctx: &egui::Context, show: bool) -> bool {
             p.line_segment([c + d * r * 0.6, c + d * r * 1.6], line);
         }
     };
+    round_button_at(ctx, "target", target_place(ctx), icon)
+}
+
+/// The next-target button's top left.
+fn target_place(ctx: &egui::Context) -> egui::Pos2 {
     // In the modern interface: at the right end of what stands on the chat window (our vitals, the macro bar),
-    // over it, where a thumb is (the user's place for it on the design canvas). Else in the column.
-    let size = 44.0 * points(ctx);
-    match panel(ctx, "chat") {
-        Some(chat) => {
-            let top = ["vitals", "macro bar"]
-                .iter()
-                .filter_map(|id| panel(ctx, id))
-                .filter(|r| r.max.y <= chat.min.y + 1.0 && chat.min.y - r.min.y < 200.0)
-                .map(|r| r.min.y)
-                .fold(chat.min.y, f32::min);
-            // Left of an edge tab there, as the column's buttons are (the user, on the device, 2026-12-08: "the
-            // target button isn't ducking out of the way for panels like the menu button").
-            // And left of a panel standing there, or up over it (the user, the same day: "the target button
-            // can't cover the party").
-            let k = points(ctx);
-            let screen = ctx.content_rect();
-            // With the chat window short of the right side (a screen held sideways) it is in the round buttons' own
-            // column (the user, 2026-12-22: "the target button should be on the right not in middle fo the screen"),
-            // over the party list there, with room for the target's plate between them whether there is a target or
-            // not, so it holds still while it is tapped. Not where that reaches the close button.
-            let x = screen.right() - size - 12.0 * k;
-            if chat.max.x <= x {
-                let party = panel(ctx, "party").filter(|r| r.max.x > x).map_or(screen.bottom(), |r| r.min.y);
-                let y = party - 66.0 - size - 8.0;
-                if y >= screen.top() + (12.0 + 3.0 * 54.0) * k {
-                    return round_button_at(ctx, "target", egui::pos2(x, y), icon);
-                }
-            }
-            let at = clear_of_tabs(egui::pos2(chat.max.x - size, top - size - 8.0), size, k);
-            let at = clear_of_panels(at, size, k, ctx.content_rect());
-            round_button_at(ctx, "target", at, icon)
+    // over it, where a thumb is (the user's place for it on the design canvas). Else in the column, with the lock's
+    // button between it and the close button.
+    let k = points(ctx);
+    let size = 44.0 * k;
+    let Some(chat) = panel(ctx, "chat") else { return column_place(ctx, 5) };
+    let top = ["vitals", "macro bar"]
+        .iter()
+        .filter_map(|id| panel(ctx, id))
+        .filter(|r| r.max.y <= chat.min.y + 1.0 && chat.min.y - r.min.y < 200.0)
+        .map(|r| r.min.y)
+        .fold(chat.min.y, f32::min);
+    let screen = ctx.content_rect();
+    // With the chat window short of the right side (a screen held sideways) it is in the round buttons' own
+    // column (the user, 2026-12-22: "the target button should be on the right not in middle fo the screen"),
+    // over the party list there, with room for the target's plate between them whether there is a target or
+    // not, so it holds still while it is tapped. Not where that reaches the close button.
+    let x = screen.right() - size - 12.0 * k;
+    if chat.max.x <= x {
+        let party = panel(ctx, "party").filter(|r| r.max.x > x).map_or(screen.bottom(), |r| r.min.y);
+        let y = party - 66.0 - size - 8.0;
+        if y >= screen.top() + (12.0 + 3.0 * 54.0) * k {
+            return egui::pos2(x, y);
         }
-        None => round_button(ctx, "target", 4, icon),
     }
+    // Left of an edge tab there, as the column's buttons are (the user, on the device, 2026-12-08: "the
+    // target button isn't ducking out of the way for panels like the menu button").
+    // And left of a panel standing there, or up over it (the user, the same day: "the target button
+    // can't cover the party").
+    let at = clear_of_tabs(egui::pos2(chat.max.x - size, top - size - 8.0), size, k);
+    clear_of_panels(at, size, k, screen)
+}
+
+/// The button right over the next-target one while `show` (there is a target to lock on to): true when tapped, which
+/// locks on to it, or lets go when `locked` (the user, 2026-12-23: "it should be right above the target button, and
+/// should only appear when something is targeted"). A padlock, open until it is locked.
+pub fn lock_button(ctx: &egui::Context, show: bool, locked: bool) -> bool {
+    if !show {
+        return false;
+    }
+    let k = points(ctx);
+    let at = target_place(ctx) - egui::vec2(0.0, 54.0 * k);
+    // Beside the target's button where the column's own buttons are over it (a short screen held sideways).
+    let own = egui::Rect::from_min_size(at, egui::Vec2::splat(44.0 * k));
+    let taken = [1, 2, 3]
+        .iter()
+        .any(|&slot| egui::Rect::from_min_size(column_place(ctx, slot), own.size()).expand(5.0 * k).intersects(own));
+    let at = if taken && panel(ctx, "chat").is_some() { at + egui::vec2(-54.0 * k, 54.0 * k) } else { at };
+    round_button_at(ctx, "lock", at, |p, c, size, k| {
+        let (w, line) = (size * 0.17, egui::Stroke::new(2.5 * k, ink()));
+        let body = egui::Rect::from_min_max(c + egui::vec2(-w, -size * 0.02), c + egui::vec2(w, size * 0.24));
+        if locked {
+            p.rect_filled(body, 2.0 * k, ink());
+        }
+        p.rect_stroke(body, 2.0 * k, line, egui::StrokeKind::Middle);
+        // The shackle: both feet in the body, or lifted with its right foot out.
+        let (r, up) = (w * 0.68, if locked { 0.0 } else { size * 0.07 });
+        let top = body.min.y - size * 0.08 - up;
+        let mut arc = vec![egui::pos2(c.x - r, body.min.y)];
+        arc.extend((0..=12).map(|i| {
+            let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
+            egui::pos2(c.x + r * a.cos(), top + r * a.sin())
+        }));
+        if locked {
+            arc.push(egui::pos2(c.x + r, body.min.y));
+        }
+        p.add(egui::Shape::line(arc, line));
+    })
+}
+
+/// The column's button under the close button's place, where a skin asks for it (ui.skin.panel("macro bar", {button =
+/// true})): true when tapped, which shows the macro bar, or hides it when `up` (the user, 2026-12-23: "hiding it by
+/// default is great, but sometimes you need to pop it up"). The bar's two rows of keys, filled while it is up.
+pub fn macro_button(ctx: &egui::Context, up: bool) -> bool {
+    round_button(ctx, "macros", 3, |p, c, size, k| {
+        let (key, step) = (size * 0.13, size * 0.19);
+        for (x, y) in [-1.0, 0.0, 1.0].into_iter().flat_map(|x| [(x, -0.5), (x, 0.5)]) {
+            let r = egui::Rect::from_center_size(c + egui::vec2(x * step, y * step), egui::Vec2::splat(key));
+            if up {
+                p.rect_filled(r, k, ink());
+            }
+            p.rect_stroke(r, k, egui::Stroke::new(1.5 * k, ink()), egui::StrokeKind::Middle);
+        }
+    })
 }
 
 /// A finger's tap that is on no actor exactly: the actor `pick` finds at one of eight places a finger's

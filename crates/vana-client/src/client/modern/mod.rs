@@ -162,6 +162,8 @@ pub struct Modern {
     /// How the HUD's panels are drawn where a skin may say (ui.skin.panel; hud.rs `HudLook`): the client's own unless a
     /// skin does.
     pub(super) hud: std::cell::Cell<hud::HudLook>,
+    /// iOS (not retail): the macro bar shown or hidden by its round button, over what the skin says (`macro_turn`).
+    macro_up: std::cell::Cell<Option<bool>>,
     /// The panels kept out of the screen's rounded corners, which only a skin switches on
     /// (`ui.skin.style("corners", "avoid")`; corners.rs).
     corners: std::cell::Cell<bool>,
@@ -311,6 +313,7 @@ impl Modern {
             mod_keys: Default::default(),
             pad: Default::default(),
             hud: Default::default(),
+            macro_up: Default::default(),
             corners: Default::default(),
             top_row: Default::default(),
             images: Default::default(),
@@ -380,6 +383,22 @@ impl Modern {
     #[cfg(target_os = "ios")]
     pub fn panel_rects(&self) -> Vec<Rect> {
         self.rects.borrow().values().filter(|r| r.width() > 0.0 && r.height() > 0.0).copied().collect()
+    }
+
+    /// iOS (not retail): whether the macro bar is up, where a skin asks for its round button (src/ios/touch.rs).
+    #[cfg(target_os = "ios")]
+    pub fn macro_button(&self) -> Option<bool> {
+        let look = self.hud.get();
+        look.macro_button.then_some(look.macro_bar)
+    }
+
+    /// iOS (not retail): the macro bar's round button was tapped: shows the bar, or hides it.
+    #[cfg(target_os = "ios")]
+    pub fn macro_turn(&self) {
+        let mut look = self.hud.get();
+        look.macro_bar = !look.macro_bar;
+        self.macro_up.set(Some(look.macro_bar));
+        self.set_hud(look);
     }
 
     /// The HUD panels' look as the skins give it (`apply_skin`; modern-shot).
@@ -475,7 +494,13 @@ impl Modern {
         let slices = s.slices.iter().filter_map(|(k, v)| v.last().map(|e| (k.clone(), e.1))).collect();
         self.art.set_skin(ctx, &sprites, &slices, &frames);
         let style = |what: &str| s.styles.get(what).and_then(|v| v.last()).map(|e| e.1.as_str());
-        self.set_hud(hud::HudLook::from_props(|k| s.panels.get(k).and_then(|v| v.last()).map(|e| e.1.clone())));
+        let mut look = hud::HudLook::from_props(|k| s.panels.get(k).and_then(|v| v.last()).map(|e| e.1.clone()));
+        // What the bar's button said holds while the skin has the button; without it the skin's word is back.
+        if !look.macro_button {
+            self.macro_up.set(None);
+        }
+        look.macro_bar = self.macro_up.get().unwrap_or(look.macro_bar);
+        self.set_hud(look);
         self.corners.set(style("corners") == Some("avoid"));
         // The places a skin gives the panels (ui.skin.place): `default_place` reads them before its own.
         *SKIN_PLACES.lock().unwrap() =

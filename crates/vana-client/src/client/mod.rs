@@ -365,6 +365,33 @@ fn text_field_open(w: &World) -> bool {
     typing_elsewhere(w) || w.list_search.is_some()
 }
 
+/// iOS (not retail): whether Escape has something to close or cancel that `Input::window_active` does not count: a
+/// text field, or one of the windows `window_over_actions` leaves out though they take the keys. The round close
+/// button shows for these too; in the Mog House's gardening there was no way out without a keyboard or a controller
+/// (the user, on the device, 2026-12-23).
+#[cfg(target_os = "ios")]
+fn escape_closes(w: &World) -> bool {
+    text_field_open(w)
+        || garden::has_window(w)
+        // Laying out furniture, a held piece and a mannequin's windows included.
+        || w.layout.is_some()
+        || w.prompt.is_some()
+        || w.linklist.is_some()
+        || w.currencies.is_some()
+        || w.unity.is_some()
+        || w.pupequip.is_some()
+        || w.merits_ui.is_some()
+        || w.jp_ui.is_some()
+        || w.ae_ui.is_some()
+        || w.cel_ui.is_some()
+        || w.fe_main.is_some()
+        || w.bluset.is_some()
+        || w.pupset.is_some()
+        || w.maze.screen.is_some()
+        || w.concierge_ui.is_some()
+        || (w.modern && (w.ui_edit || w.uimodes_open))
+}
+
 /// iOS (not retail): whether the on-screen keyboard should be up for a text field. `text_field_open` is true
 /// while the Mods or the Controller window is open at all, since they take a desktop's keys; on the phone that
 /// brought the keyboard up over half of the window with no field picked, and the close button then only put the
@@ -16201,7 +16228,7 @@ impl App {
                 self.modern.as_ref().map_or(Vec::new(), |m| m.panel_rects()),
             );
             // With nothing of those open and the on-screen keyboard up, the button puts the keyboard away.
-            let closes = matches!(&self.phase, Phase::World(w) if self.input.window_active() || text_field_open(w));
+            let closes = matches!(&self.phase, Phase::World(w) if self.input.window_active() || escape_closes(w));
             if crate::ios::touch::escape_button(ctx, closes || crate::ios::keyboard::shown()) {
                 if closes { keyboard_gc::tap(KeyCode::Escape) } else { crate::ios::keyboard::dismiss() }
             }
@@ -16221,6 +16248,28 @@ impl App {
         #[cfg(target_os = "ios")]
         if crate::ios::touch::target_button(ctx, matches!(self.phase, Phase::World(_))) {
             keyboard_gc::tap(KeyCode::Tab);
+        }
+        // iOS (not retail): over it, a button that locks on to the target and off it, while there is one to lock on to
+        // (`target::lock`'s own rule), and not during an event or a sub-target's choice (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        if let Phase::World(w) = &mut self.phase {
+            let can = w.target.is_some_and(|t| t != w.my_id && w.entities.contains_key(&t)) && !w.dead();
+            let show = can && !event::active(w) && !target::sub_up(w);
+            if crate::ios::touch::lock_button(ctx, show, w.locked) {
+                target::lock(w, !w.locked, "the lock button");
+            }
+        }
+        // iOS (not retail): a button that shows and hides the macro bar, where a skin asks for one (src/ios/touch.rs).
+        #[cfg(target_os = "ios")]
+        if let (Phase::World(w), Some(m)) = (&self.phase, &self.modern)
+            && w.modern
+            && w.macros.is_some()
+            && !event::active(w)
+            && !w.lua.hides("macro bar")
+            && let Some(up) = m.macro_button()
+            && crate::ios::touch::macro_button(ctx, up)
+        {
+            m.macro_turn();
         }
         // iOS (not retail): a button that brings the on-screen keyboard up with no text field open (src/ios/keyboard.rs).
         #[cfg(target_os = "ios")]

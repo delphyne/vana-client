@@ -957,6 +957,8 @@ pub struct HudLook {
     pub vitals: bool,
     /// The macro bar: both palettes of the open set kept up, to click or tap (macros.rs `macro_bar`).
     pub macro_bar: bool,
+    /// iOS (not retail): a round button shows and hides the bar (src/ios/touch.rs `macro_button`).
+    pub macro_button: bool,
     /// A held macro palette drawn as the macro bar's one row.
     pub palette_row: bool,
     /// The macro bar's Ctrl and Alt labels; without them their column holds arrows that turn the set.
@@ -1000,6 +1002,7 @@ impl Default for HudLook {
             status_icons: false,
             vitals: false,
             macro_bar: false,
+            macro_button: false,
             palette_row: false,
             macro_labels: true,
             combat_width: None,
@@ -1060,6 +1063,8 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("status", "form", Prop::Form(&["panel", "icons"]), "the panel, or the icons alone along the top row"),
     ("vitals", "shown", Prop::Flag, "your HP, MP and TP as a strip over the chat window as well (false)"),
     ("macro bar", "shown", Prop::Flag, "both macro palettes kept up, to click or tap (false)"),
+    #[cfg(target_os = "ios")]
+    ("macro bar", "button", Prop::Flag, "a round button that shows and hides it (false)"),
     ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
     ("macro bar", "labels", Prop::Flag, "the rows' Ctrl and Alt labels (true), else arrows that turn the set"),
     ("combat", "width", Prop::Num(160.0, 4000.0), "the battle menu's width in points (270; 360 with suggestions)"),
@@ -1122,6 +1127,7 @@ impl HudLook {
             status_icons: form("status.form", "icons"),
             vitals: flag("vitals.shown", d.vitals),
             macro_bar: flag("macro bar.shown", d.macro_bar),
+            macro_button: flag("macro bar.button", d.macro_button),
             palette_row: flag("macro bar.held", d.palette_row),
             macro_labels: flag("macro bar.labels", d.macro_labels),
             combat_width: num("combat.width"),
