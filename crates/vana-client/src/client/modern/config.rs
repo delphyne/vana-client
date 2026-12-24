@@ -1875,7 +1875,7 @@ fn browse_list(
 ) -> Option<usize> {
     ui.label(egui::RichText::new(b.dir.display().to_string()).size(m.theme.small).color(m.theme.color("gold")));
     ui.add_space(4.0);
-    let tall = ui.ctx().content_rect().height() * 0.5;
+    let tall = kit::share(ui, 0.5);
     let out = kit::list(
         ui,
         m,
@@ -2153,7 +2153,7 @@ fn keys_page(
     );
     ui.add_space(6.0);
     let n = configui2::assign_rows(v, name);
-    let tall = ui.ctx().content_rect().height() * 0.55;
+    let tall = kit::share(ui, 0.55);
     let out = kit::list(
         ui,
         m,
@@ -2276,7 +2276,7 @@ pub fn lobby(p: &mut Panels, c: &mut ConfigUi, v: &mut Values, s: Option<&mut Se
             ui.horizontal_top(|ui| {
                 entry_list(ui, m, &LOBBY, entry, open, &mut click);
                 ui.add_space(16.0);
-                let tall = ui.ctx().content_rect().height() * TALL;
+                let tall = kit::share(ui, TALL);
                 egui::ScrollArea::vertical()
                     .id_salt("lobby config page")
                     .max_height(tall)
@@ -2510,7 +2510,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     // A screen too narrow for the list, the page and the details side by side (a phone, a small window) shows one
     // at a time: the list of pages, then the page it opens with a way back, and no details or key help.
     let full_w = NAV_W + 32.0 + page_w + 16.0 + DETAIL_W;
-    let room = p.ctx.content_rect().width() - NARROW_ROOM;
+    let room = super::across(p.ctx) - NARROW_ROOM;
     let narrow = room < full_w;
     // There the Mods and Controller windows it opens stand in its place, not over it: with both drawn a tap or a
     // drag meant for the one in front went to this one behind it.
@@ -2547,7 +2547,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             if matches!(page, Entry::Topic) && keys.is_none() && ask.is_none() && find_bar(ui, m, find.as_deref(), c.m_retail, page_w) {
                 click = Some(Click::Retail);
             }
-            let tall = ui.ctx().content_rect().height() * TALL;
+            let tall = kit::share(ui, TALL);
             egui::ScrollArea::vertical().id_salt(("config page", entry, c.m_sub, find.is_some())).max_height(tall).min_scrolled_height(tall).auto_shrink([false, true]).show(ui, |ui| ui.vertical(|ui| {
                 ui.set_width(page_w);
                 // Room for a cursor ring round the page's first line (Back, the top buttons) inside the scroll area: the
@@ -2761,7 +2761,7 @@ pub fn sample(p: &mut Panels, s: &SettingsUi) {
     let all: Vec<Line> = view(&c, Some(s)).into_iter().filter(|l| l.shape.is_none()).collect();
     // The narrow form as `draw` has it: FFXI_SHOT_PAGES its list of pages, else the page.
     let full_w = NAV_W + 32.0 + PAGE_W + 16.0 + DETAIL_W;
-    let room = p.ctx.content_rect().width() - NARROW_ROOM;
+    let room = super::across(p.ctx) - NARROW_ROOM;
     let narrow = room < full_w;
     let page_w = if narrow { PAGE_W.min(room) } else { PAGE_W };
     let pages = narrow && std::env::var_os("FFXI_SHOT_PAGES").is_some();
@@ -2837,7 +2837,7 @@ const NARROW_ROOM: f32 = 44.0;
 /// column (a narrow screen's list, the window's only column) it scrolls within the screen's height.
 fn nav_list(ui: &mut Ui, m: &super::Modern, entry: usize, open: bool, width: f32, click: &mut Option<Click>) {
     if width > NAV_W {
-        let tall = ui.ctx().content_rect().height() * TALL;
+        let tall = kit::share(ui, TALL);
         egui::ScrollArea::vertical()
             .id_salt("config pages")
             .max_height(tall)

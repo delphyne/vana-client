@@ -124,7 +124,7 @@ pub fn editor(p: &mut Panels, open: &mut bool, cfg: &mut ModernModes, mode: Mode
             );
             ui.add_space(6.0);
             let font = FontId::proportional(m.theme.small);
-            let max_h = (p.ctx.content_rect().height() * 0.6).max(200.0);
+            let max_h = kit::over_foot(ui, "uimodes", kit::share(ui, 0.6), 120.0);
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 egui::Grid::new(Id::unique("modern ui modes")).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
                     ui.label("");
@@ -168,25 +168,30 @@ pub fn editor(p: &mut Panels, open: &mut bool, cfg: &mut ModernModes, mode: Mode
                     }
                 });
             });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let s = kit::Btn { lit: cfg.fades, cursor: false, off: false };
-                if kit::clicked(&kit::button(ui, m, if cfg.fades { "Fades: On" } else { "Fades: Off" }, 0.0, s), s) {
-                    cfg.fades = !cfg.fades;
-                    changed = true;
-                }
-                let plain = kit::Btn { lit: false, cursor: false, off: false };
-                if kit::clicked(&kit::button(ui, m, "Reset", 0.0, plain), plain) {
-                    *cfg = ModernModes::default();
-                    changed = true;
-                }
-                if kit::clicked(&kit::button(ui, m, "Close", 0.0, plain), plain) {
-                    close = true;
-                }
+            kit::foot(ui, "uimodes", |ui| {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let s = kit::Btn { lit: cfg.fades, cursor: false, off: false };
+                    if kit::clicked(&kit::button(ui, m, if cfg.fades { "Fades: On" } else { "Fades: Off" }, 0.0, s), s)
+                    {
+                        cfg.fades = !cfg.fades;
+                        changed = true;
+                    }
+                    let plain = kit::Btn { lit: false, cursor: false, off: false };
+                    if kit::clicked(&kit::button(ui, m, "Reset", 0.0, plain), plain) {
+                        *cfg = ModernModes::default();
+                        changed = true;
+                    }
+                    if kit::clicked(&kit::button(ui, m, "Close", 0.0, plain), plain) {
+                        close = true;
+                    }
+                });
             });
         },
     );
+    // Over the HUD's panels, which a small screen has no room beside.
+    p.to_top("uimodes");
     // Escape closes it in the key chain (client/mod.rs), so it reaches nothing under it.
     if close {
         *open = false;

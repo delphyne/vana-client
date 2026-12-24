@@ -103,53 +103,63 @@ pub fn popup(
         .show(ctx, |ui| {
             let bg = ui.painter().add(egui::Shape::Noop);
             let inner = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                if let Some(t) = title {
-                    let (r, _) = ui.allocate_exact_size(vec2(wide, m.theme.small + 10.0), Sense::hover());
-                    ui.painter().text(
-                        pos2(r.min.x + 4.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        t,
-                        head.clone(),
-                        m.theme.color("gold"),
-                    );
-                    ui.painter().hline(
-                        r.min.x..=r.max.x,
-                        r.max.y - 1.0,
-                        egui::Stroke::new(1.0, m.theme.color("bronze").gamma_multiply(0.6)),
-                    );
-                    ui.add_space(3.0);
-                }
-                for (k, (label, usable)) in rows.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(
-                        vec2(wide, m.theme.ui + 12.0),
-                        if *usable { Sense::click() } else { Sense::hover() },
-                    );
-                    let lit = *usable && (resp.hovered() || sel == Some(k));
-                    if lit {
-                        ui.painter().rect_filled(
-                            r.expand2(vec2(4.0, 0.0)),
-                            4.0,
-                            m.theme.color("focus").gamma_multiply(0.35),
+                let mut add = |ui: &mut egui::Ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if let Some(t) = title {
+                        let (r, _) =
+                            ui.allocate_exact_size(vec2(wide, m.theme.row(m.theme.small + 10.0)), Sense::hover());
+                        ui.painter().text(
+                            pos2(r.min.x + 4.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            t,
+                            head.clone(),
+                            m.theme.color("gold"),
                         );
+                        ui.painter().hline(
+                            r.min.x..=r.max.x,
+                            r.max.y - 1.0,
+                            egui::Stroke::new(1.0, m.theme.color("bronze").gamma_multiply(0.6)),
+                        );
+                        ui.add_space(3.0);
                     }
-                    let colour = if !*usable {
-                        m.theme.color("muted")
-                    } else if lit {
-                        m.theme.color("gold")
-                    } else {
-                        m.theme.color("text")
-                    };
-                    ui.painter().text(
-                        pos2(r.min.x + 4.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        *label,
-                        font.clone(),
-                        colour,
-                    );
-                    if resp.clicked() {
-                        picked = Some(k);
+                    for (k, (label, usable)) in rows.iter().enumerate() {
+                        let (r, resp) = ui.allocate_exact_size(
+                            vec2(wide, m.theme.row(m.theme.ui + 12.0)),
+                            if *usable { Sense::click() } else { Sense::hover() },
+                        );
+                        let lit = *usable && (resp.hovered() || sel == Some(k));
+                        if lit {
+                            ui.painter().rect_filled(
+                                r.expand2(vec2(4.0, 0.0)),
+                                4.0,
+                                m.theme.color("focus").gamma_multiply(0.35),
+                            );
+                        }
+                        let colour = if !*usable {
+                            m.theme.color("muted")
+                        } else if lit {
+                            m.theme.color("gold")
+                        } else {
+                            m.theme.color("text")
+                        };
+                        ui.painter().text(
+                            pos2(r.min.x + 4.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            *label,
+                            font.clone(),
+                            colour,
+                        );
+                        if resp.clicked() {
+                            picked = Some(k);
+                        }
                     }
+                };
+                // More rows than the screen has room for scroll.
+                let (room, row) = (ctx.content_rect().height() - 24.0, m.theme.row(m.theme.ui + 12.0));
+                if (rows.len() + 1) as f32 * row > room {
+                    egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, add);
+                } else {
+                    add(ui);
                 }
             });
             let r = inner.response.rect;

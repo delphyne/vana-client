@@ -204,6 +204,7 @@ pub struct Btn {
 /// The keyboard cursor's ring round `r`, with the confirm button's badge on its corner while a controller is
 /// connected.
 pub fn ring(p: &egui::Painter, m: &Modern, r: Rect, radius: f32) {
+    m.cursor_rects.borrow_mut().push(r);
     p.rect_stroke(r, radius, Stroke::new(2.0, m.theme.color("focus")), StrokeKind::Outside);
     pad_badge(p, m, pos2(r.max.x - 2.0, r.min.y + 2.0), PAD_CONFIRM);
 }
@@ -647,11 +648,34 @@ pub struct Row {
     pub off: bool,
 }
 
+/// Tells `room` how tall the contents of the panel drawn in `ui` may be from here on (`Panels::show`).
+pub fn set_room(ui: &Ui, tall: f32) {
+    let key = egui::Id::unique(("modern room", ui.layer_id()));
+    ui.data_mut(|d| d.insert_temp(key, (ui.cursor().min.y, tall)));
+}
+
+/// The height left on the screen for what is drawn next in a panel, wherever the panel stands now: one too low for it
+/// rises. By its contents, so scrolling them changes nothing. Outside a panel, the room egui gives.
+pub fn room(ui: &Ui) -> f32 {
+    let key = egui::Id::unique(("modern room", ui.layer_id()));
+    match ui.data(|d| d.get_temp::<(f32, f32)>(key)) {
+        Some((from, tall)) => tall - (ui.cursor().min.y - from),
+        None => ui.available_height(),
+    }
+}
+
+/// The height of a list or a page that takes `part` of the screen's: less where the panel's other rows leave less, but
+/// some rows.
+pub fn share(ui: &Ui, part: f32) -> f32 {
+    let tall = ui.ctx().content_rect().height() * part;
+    tall.min(room(ui).max(120.0))
+}
+
 /// How tall a list that wants `tall` points may be with what stands under it (`foot`, by its `id`) on the screen
 /// too: the room under the list's top less theirs, no less than `least` (three rows). Theirs is last frame's.
 pub fn over_foot(ui: &Ui, id: &str, tall: f32, least: f32) -> f32 {
     let foot = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::unique((id, "foot")))).unwrap_or(0.0);
-    tall.min((ui.available_height() - foot).max(least))
+    tall.min((room(ui) - foot).max(least))
 }
 
 /// What stands under a list (a count or price asked, Yes / No, the cursor row's description), measured for `over_foot`; drawn every frame, with nothing

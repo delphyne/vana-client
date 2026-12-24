@@ -41,7 +41,7 @@ impl Cols {
     const WIDE: Cols = Cols { list: LIST_W, page: PAGE_W, forms: FORMS_W, narrow: false };
 
     fn of(ctx: &egui::Context) -> Cols {
-        let room = ctx.content_rect().width() - NARROW_ROOM;
+        let room = super::across(ctx) - NARROW_ROOM;
         if room >= LIST_W + 16.0 + PAGE_W {
             return Cols::WIDE;
         }
@@ -1282,7 +1282,7 @@ fn list(ui: &mut Ui, m: &super::Modern, mm: &ModMgr, updates: &[bool], follow: b
             note(ui, m, "No mod matches.", "muted");
         }
         let cursor = shown.iter().position(|&i| i == mm.sel);
-        let tall = ui.ctx().content_rect().height() * 0.45;
+        let tall = kit::share(ui, 0.45);
         let font = FontId::proportional(m.theme.small);
         let out = kit::list(
             ui,
@@ -1408,7 +1408,7 @@ fn page(
         if let Some(k) = kit::tab_strip(ui, m, "mods subs", &labels, mm.sub, cur(Kind::Subs)) {
             click.push(Click::Set(1, k));
         }
-        let tall = ui.ctx().content_rect().height() * 0.4;
+        let tall = kit::share(ui, 0.4);
         match mm.sub {
             SUB_COMMANDS => commands(ui, m, mm, sel, ks, chips, replies, follow, tall, click),
             _ => {
@@ -1678,7 +1678,7 @@ fn get_mods(
     let list = if server { state.server_standard() } else { state.standard() };
     let offers: Vec<_> = s.offers(true, server).into_iter().filter(|o| !o.all).collect();
     let mut hover = None;
-    let tall = ui.ctx().content_rect().height() * 0.45;
+    let tall = kit::share(ui, 0.45);
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width((LIST_W + 16.0 + FORMS_W + 60.0).min(mm.cols.page));
@@ -2048,7 +2048,7 @@ fn window(p: &mut Panels, mm: &mut ModMgr, sel: Option<&Sel>, replies: &[&str]) 
             }
             let browsing = mm.s.mods_state().is_some_and(|s| s.browse.is_some());
             // One height whatever the tab or mod shows, so the window keeps its size.
-            let body = ui.ctx().content_rect().height() * 0.5;
+            let body = kit::share(ui, 0.5);
             ui.vertical(|ui| {
                 ui.set_min_height(body);
                 match mm.tab {

@@ -310,7 +310,6 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             }
         }
         ui.add_space(8.0);
-        let tall = ui.ctx().content_rect().height() * 0.55;
         ui.horizontal_top(|ui| {
             let lists = [(true, bag_title, &bag_names, &bag_icons, &tints_bag, &why_bag, bcur), (false, inv_title, &inv_names, &inv_icons, &tints_inv, &why_inv, icur)];
             for (bank_side, title, names, icons, tints, whys, cur) in lists {
@@ -334,6 +333,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     if bank_side == on_bank && super::lists::rows_or(ui, m, &mut found) {
                         return;
                     }
+                    let tall = super::kit::over_foot(ui, "storage", super::kit::share(ui, 0.55), 3.0 * m.theme.row(ROW));
                     egui::ScrollArea::vertical().id_salt(bank_side).max_height(tall).min_scrolled_height(tall).auto_shrink([false, true]).show(ui, |ui| {
                         for (k, name) in names.iter().enumerate() {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click_and_drag());
@@ -400,6 +400,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 ui.add_space(14.0);
             }
         });
+        super::kit::foot(ui, "storage", |ui| {
         ui.add_space(4.0);
         // How many of a stack: the other count windows' row (itemctrl's keys as buttons, OK, Cancel).
         if let (Some((q, name)), Some(gu)) = (&qty, gu) {
@@ -416,6 +417,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             ui.label(egui::RichText::new(super::items::BAZAAR_NOTE).size(m.theme.small).color(m.theme.color("gold")));
         }
         ui.label(egui::RichText::new("Click or drag moves a stack across, right click one; Shift (or Shift+Enter) asks how many. Tab changes the bag, Num+ its sorting. Type to search every bag.").size(m.theme.small).color(m.theme.color("muted")));
+        });
     });
     if let Some(f) = found {
         f.pick(w, p.gu);
