@@ -50,9 +50,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     suggest::refresh_root(w, p.m.hud.get().combat_suggestions);
     let Some(menu) = w.action_menu.clone().filter(|_| w.prompt.is_none()) else { return };
     let m = p.m;
-    // On a narrow screen the categories and the list stand in the menu's place (`super::action_panel`): the menu
-    // is not drawn under them, and is back when they close.
-    if super::narrow(p.ctx) && super::lists::over_menu(w) {
+    // On a narrow or a short screen the categories and the list stand in the menu's place (`super::action_panel`):
+    // the menu is not drawn under them, and is back when they close.
+    if super::one_action_panel(p.ctx, m) && super::lists::over_menu(w) {
         return;
     }
     // Ours: the suggestions above the commands (suggest.rs); the cursor rides them as one ring with the commands.
