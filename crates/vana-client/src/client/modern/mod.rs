@@ -1075,17 +1075,26 @@ pub fn fold_step(k: usize, n: usize, columns: usize, rows: usize, right: bool) -
     column_step(k - from, len, columns, right).map(|x| x + from).filter(|&x| x < n)
 }
 
-/// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward, one after another: the
-/// row level with it in the next column that way (a shorter last column's last row), or none at the menu's edge
+/// Ours (not retail): the first row and the length of column `col` when `n` rows fill `columns` downward, one after
+/// another, as evenly as they go: the first columns hold the rows left over, so none is empty while another has two.
+pub(super) fn column_span(col: usize, n: usize, columns: usize) -> (usize, usize) {
+    let (per, over) = (n / columns, n % columns);
+    (col * per + col.min(over), per + usize::from(col < over))
+}
+
+/// Ours (not retail): Left or Right from row `k` of `n` rows that fill `columns` downward (`column_span`): the
+/// row level with it in the next column that way (a shorter column's last row), or none at the menu's edge
 /// or with one column.
 pub fn column_step(k: usize, n: usize, columns: usize, right: bool) -> Option<usize> {
     if columns < 2 || n == 0 {
         return None;
     }
-    let per = n.div_ceil(columns);
-    let (col, row) = (k / per, k % per);
+    let span = |col| column_span(col, n, columns);
+    let col = (0..columns).find(|&c| k < span(c).0 + span(c).1)?;
+    let row = k - span(col).0;
     let to = if right { col + 1 } else { col.checked_sub(1)? };
-    (to * per < n).then(|| (to * per + row).min(n - 1))
+    let (from, len) = if to < columns { span(to) } else { (n, 0) };
+    (len > 0).then(|| from + row.min(len - 1))
 }
 
 /// Ours (not retail): a screen too narrow to stand panels side by side, under 700 points across (a small window, a
@@ -2621,7 +2630,7 @@ pub(super) fn one_line(
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{column_step, display_key, fold_step, layout_of, menu_fold, name_lines};
+    use super::{column_span, column_step, display_key, fold_step, layout_of, menu_fold, name_lines};
 
     /// Left and Right between a menu's columns: the row level with the cursor's, a shorter last column's last
     /// row, and none at the edges or with one column.
@@ -2644,7 +2653,7 @@ mod layout_tests {
 
     #[test]
     fn column_step_moves_across() {
-        // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 3, 3 and none).
+        // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 2, 2, 2).
         assert_eq!(column_step(1, 10, 2, true), Some(6));
         assert_eq!(column_step(6, 10, 2, false), Some(1));
         assert_eq!(column_step(6, 10, 2, true), None);
@@ -2652,6 +2661,12 @@ mod layout_tests {
         assert_eq!(column_step(5, 11, 2, true), Some(10));
         assert_eq!(column_step(10, 11, 2, false), Some(4));
         assert_eq!(column_step(8, 9, 4, true), None);
+        assert_eq!((column_step(2, 9, 4, true), column_step(6, 9, 4, true)), (Some(4), Some(8)));
+        // Six in four columns: 0 1 | 2 3 | 4 | 5. Three in four: the last column has none.
+        assert_eq!([0, 1, 2, 3].map(|c| column_span(c, 6, 4)), [(0, 2), (2, 2), (4, 1), (5, 1)]);
+        assert_eq!((column_step(3, 6, 4, true), column_step(4, 6, 4, true)), (Some(4), Some(5)));
+        assert_eq!((column_step(5, 6, 4, false), column_step(4, 6, 4, false)), (Some(4), Some(2)));
+        assert_eq!((column_step(5, 6, 4, true), column_step(2, 3, 4, true)), (None, None));
         assert_eq!(column_step(3, 10, 1, true), None);
         assert_eq!(column_step(0, 0, 2, true), None);
     }

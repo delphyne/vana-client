@@ -961,6 +961,8 @@ pub struct HudLook {
     /// (0: all).
     pub combat_width: Option<f32>,
     pub combat_title: bool,
+    /// No heading over the suggestions, little room round the rows, and commands as low as can be pressed.
+    pub combat_slim: bool,
     pub combat_suggestions: Option<usize>,
     pub combat_suggestion_columns: usize,
     pub combat_columns: usize,
@@ -993,6 +995,7 @@ impl Default for HudLook {
             macro_labels: true,
             combat_width: None,
             combat_title: true,
+            combat_slim: false,
             combat_suggestions: None,
             combat_suggestion_columns: 1,
             combat_columns: 1,
@@ -1039,8 +1042,9 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("macro bar", "shown", Prop::Flag, "both macro palettes kept up, to click or tap (false)"),
     ("macro bar", "held", Prop::Flag, "a held palette drawn as the macro bar's one row (false)"),
     ("macro bar", "labels", Prop::Flag, "the rows' Ctrl and Alt labels (true), else arrows that turn the set"),
-    ("combat", "width", Prop::Num(160.0, 600.0), "the battle menu's width in points (270; 360 with suggestions)"),
+    ("combat", "width", Prop::Num(160.0, 4000.0), "the battle menu's width in points (270; 360 with suggestions)"),
     ("combat", "title", Prop::Flag, "the title row (true)"),
+    ("combat", "slim", Prop::Flag, "no heading over a mod's rows, and the least room round and in the rows (false)"),
     ("combat", "suggestions", Prop::Num(0.0, 16.0), "the most rows of a mod's it shows above its commands (all)"),
     ("combat", "suggestion_columns", Prop::Num(1.0, 4.0), "how many columns those rows stand in, read across (1)"),
     ("combat", "columns", Prop::Num(1.0, 4.0), "how many columns its commands stand in (1)"),
@@ -1083,6 +1087,7 @@ impl HudLook {
             macro_labels: flag("macro bar.labels", d.macro_labels),
             combat_width: num("combat.width"),
             combat_title: flag("combat.title", d.combat_title),
+            combat_slim: flag("combat.slim", d.combat_slim),
             combat_suggestions: num("combat.suggestions").map(|n| n.round().clamp(0.0, 16.0) as usize),
             combat_suggestion_columns: num("combat.suggestion_columns")
                 .map_or(d.combat_suggestion_columns, |n| n.round().clamp(1.0, 4.0) as usize),
@@ -2183,6 +2188,8 @@ mod tests {
         let own = HudLook::from_props(|_| None);
         assert_eq!(own, HudLook::default());
         assert_eq!((own.combat_width, own.combat_title, own.combat_columns), (None, true, 1));
+        assert!(!own.combat_slim);
+        assert!(HudLook::from_props(|k| (k == "combat.slim").then_some(PropValue::Flag(true))).combat_slim);
         assert_eq!((own.combat_suggestions, own.combat_suggestion_columns, own.combat_rows), (None, 1, 0));
         assert_eq!((own.command_width, own.command_title, own.command_columns), (250.0, true, 1));
         let skin = HudLook::from_props(|k| match k {
