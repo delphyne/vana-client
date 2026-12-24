@@ -42,6 +42,8 @@ pub enum Click {
     Pick(u32),
     /// A lines element's fold header: element, line.
     Fold(usize, usize),
+    /// The title row's close button (ours): the window closes as Escape closes it.
+    Close,
 }
 
 fn rgba(c: [u8; 4]) -> Color32 {
@@ -196,6 +198,7 @@ impl Click {
             }
             Click::Fold(i, line) => win.fold(i, line),
             Click::Context(x, y) => win.context(x, y),
+            Click::Close => win.close(),
             // The client takes these (lua::window_click).
             Click::Pick(_) | Click::CanvasAt(..) => (Vec::new(), Vec::new()),
         }
@@ -243,7 +246,9 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         if !win.open && t <= 0.0 {
             continue;
         }
-        let (clicks, shown) = panel(p, Some(&*w), &id, &win, t);
+        // The close button on a window the player can close with Escape: one that takes the keys, so not a HUD window
+        // and not one standing in for a built-in panel.
+        let (clicks, shown) = panel(p, Some(&*w), &id, &win, t, !win.hud && win.panel.is_none());
         // Folding away after it closed: drawn only.
         if !win.open {
             continue;
@@ -263,7 +268,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     }
     // The voice chat's window and its list of who is talking (client/voicechat.rs).
     for (which, win) in super::super::voicechat::windows(w) {
-        let (clicks, _) = panel(p, None, if which == 0 { "voice" } else { "voice talk" }, &win, 1.0);
+        let (clicks, _) = panel(p, None, if which == 0 { "voice" } else { "voice talk" }, &win, 1.0, false);
         for c in clicks {
             super::super::voicechat::click(w, which, c);
         }
@@ -360,13 +365,14 @@ fn choice_fits(ui: &egui::Ui, m: &super::Modern, items: &[String]) -> bool {
 }
 
 /// One window as a panel, `t` of the way open (an animated one: faded, and grown up from its bottom edge): the clicks
-/// on it and its rect.
+/// on it and its rect. `closable`: a titled one has the close button in its title row (ours).
 fn panel(
     p: &mut Panels,
     world: Option<&super::super::World>,
     pid: &str,
     win: &model::Window,
     t: f32,
+    closable: bool,
 ) -> (Vec<Click>, Option<Rect>) {
     let m = p.m;
     let (ctx, gu) = (p.ctx, p.gu);
@@ -399,7 +405,9 @@ fn panel(
             None
         };
         let (alpha, fold) = if t < 1.0 { (t, t) } else { (1.0, 1.0) };
-        let show = Show { title, size: vec2(width, 0.0), frame, at, alpha, fold, ..Default::default() };
+        let closed = std::cell::Cell::new(false);
+        let close = (closable && title.is_some()).then_some(&closed);
+        let show = Show { title, size: vec2(width, 0.0), frame, at, alpha, fold, closed: close, ..Default::default() };
         let shown = p.show(pid, show, |ui, _| {
             if t < 1.0 {
                 ui.multiply_opacity(t);
@@ -410,6 +418,9 @@ fn panel(
             && win.modal
         {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique(("mod modal h", pid)), r.height()));
+        }
+        if closed.get() {
+            clicks.push(Click::Close);
         }
         (clicks, shown)
     }
@@ -906,5 +917,67 @@ pub(super) fn body(
     let help = pointed.unwrap_or(if win.focus { win.help_now() } else { &win.help });
     if !help.is_empty() {
         ui.label(RichText::new(help).size(m.theme.small).color(muted));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Layout, MARGIN, Modern, PanelState, Panels, Place};
+    use super::*;
+    use crate::client::egui_pass;
+
+    /// A titled window the player can close has the cross in its title row, and a click on it is the window's Close;
+    /// one that cannot close by Escape (`closable` off: a HUD window, a built-in panel's stand-in) or has no title has
+    /// none.
+    #[test]
+    fn a_mod_windows_cross() {
+        for (title, closable, want) in [("Gambits", true, 1), ("Gambits", false, 0), ("", true, 0)] {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            let mut layout = Layout::new();
+            layout.insert("w".into(), Place { x: 0.3, y: 0.3, ..Default::default() });
+            let mut win = model::Window::new("w");
+            (win.title, win.open, win.width) = (title.to_string(), true, 300.0);
+            win.elems = vec![Elem::Text { id: "t".into(), text: "text".into(), dim: false, colour: None }];
+            win.settle();
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1600.0, 900.0));
+            let mut frame = 0;
+            let mut run = |events: Vec<egui::Event>| {
+                frame += 1;
+                let raw = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(f64::from(frame) * 0.5),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = (Vec::new(), None);
+                egui_pass(&ctx, raw, |ui| {
+                    m.new_frame();
+                    let mut ps = PanelState::default();
+                    let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                    out = panel(&mut p, None, "w", &win, 1.0, closable);
+                    *m.rects.borrow_mut() = std::mem::take(&mut p.this);
+                });
+                out
+            };
+            let mut r = Rect::NOTHING;
+            for _ in 0..4 {
+                r = run(Vec::new()).1.unwrap();
+            }
+            let at = pos2(r.max.x - f32::from(MARGIN.right) - 14.0, r.min.y + f32::from(MARGIN.top) + 14.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let frames = [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], Vec::new()];
+            let told = frames
+                .into_iter()
+                .map(|e| run(e).0.iter().filter(|c| matches!(c, Click::Close)).count())
+                .sum::<usize>();
+            assert_eq!(told, want, "{title:?} closable {closable}: at {at:?} of {r:?}");
+        }
     }
 }
