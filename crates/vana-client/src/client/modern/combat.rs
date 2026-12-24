@@ -113,15 +113,26 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         note: target.as_deref(),
         name: true,
     });
-    let panel = p.panel("combat", title, width, |ui| {
+    // A slim menu is its rows and little else: no heading over the suggestions, a few points over and under the rows,
+    // and a command no taller than what is pressed must be.
+    let slim = look.combat_slim;
+    let row_h = if slim { m.theme.control(34.0) } else { m.theme.row(34.0) };
+    let margin = slim.then(|| egui::Margin { top: 4, bottom: 4, ..m.theme.margin() });
+    let show = super::Show { title, size: vec2(width, 0.0), margin, ..Default::default() };
+    let panel = p.show("combat", show, |ui, _| {
+        if slim {
+            ui.spacing_mut().item_spacing.y = 0.0;
+        }
         if !sugg.is_empty() {
-            ui.label(egui::RichText::new("Suggested").size(m.theme.small).color(m.theme.color("gold")));
+            if !slim {
+                ui.label(egui::RichText::new("Suggested").size(m.theme.small).color(m.theme.color("gold")));
+            }
             let mut row = |ui: &mut egui::Ui, k: usize| {
                 let (s, (label, icon, off)) = (&sugg[k], &shown[k]);
                 // A row the mod gave no reason is one line, a command's height. Two lines are a finger's height
                 // already: only a skin's least pressed height makes them taller.
                 let reasons = !s.reason.is_empty();
-                let h = if reasons { m.theme.control(46.0) } else { m.theme.row(34.0) };
+                let h = if reasons { m.theme.control(46.0) } else { row_h };
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
                 let on = on_sugg == Some(k);
                 let face = if on {
@@ -192,10 +203,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     row(ui, k);
                 }
             }
-            ui.add_space(8.0);
+            if !slim {
+                ui.add_space(8.0);
+            }
         }
         let mut command_row = |ui: &mut egui::Ui, k: usize, c: u8| {
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(34.0)), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
             let on = k == menu.sel && on_sugg.is_none();
             // Nothing in it can be used now (status, recasts, MP / TP): greyed, still opens as retail's.
             let off = !magic::command_ready(w, c);
@@ -243,7 +256,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         };
         // The cell that opens the folded commands, or folds them again.
         let mut more_cell = |ui: &mut egui::Ui| {
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(34.0)), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
             let face = if resp.hovered() { "controls/list_row_hover" } else { "controls/list_row_normal" };
             super::rows::face(ui.painter(), m, r, face, Color32::WHITE);
             let font = FontId::new(m.theme.ui, FontFamily::Name(super::STRONG.into()));
@@ -263,10 +276,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 if more && i + 1 == cells { more_cell(ui) } else { command_row(ui, from + i, menu.items[from + i]) }
             };
             if columns > 1 {
-                let per = cells.div_ceil(columns).max(1);
                 ui.columns(columns, |cols| {
-                    for i in 0..cells {
-                        cell(&mut cols[i / per], i);
+                    for (c, ui) in cols.iter_mut().enumerate() {
+                        let (from, len) = super::column_span(c, cells, columns);
+                        for i in from..from + len {
+                            cell(ui, i);
+                        }
                     }
                 });
             } else {
