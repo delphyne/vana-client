@@ -381,7 +381,14 @@ fn info(p: &mut Panels, w: &World) {
     });
     let icon = m.item_icon(p.ctx, &cache, id);
     let cmp_icon = cmp.as_ref().and_then(|(cid, _)| m.item_icon(p.ctx, &cache, *cid));
-    p.panel("iteminfo", None, 420.0, |ui| {
+    // Narrower where the window it describes a row of leaves less room beside it (ours; a small screen).
+    let right = p.ctx.content_rect().right() - super::BESIDE;
+    let beside = m.rects.borrow().get("window").map_or(f32::INFINITY, |r| right - r.max.x - 8.0);
+    let width = 420f32.min(beside.max(170.0));
+    // With no room beside it either, under the window, where a screen held upright has some.
+    let screen = p.ctx.content_rect();
+    let under = m.rects.borrow().get("window").copied().filter(|r| beside < 170.0 && screen.bottom() - r.max.y > 120.0);
+    let add = |ui: &mut Ui| {
         if let Some((_, ci)) = &cmp {
             body(ui, m, ci, cmp_icon);
             ui.add_space(6.0);
@@ -389,7 +396,17 @@ fn info(p: &mut Panels, w: &World) {
             ui.add_space(4.0);
         }
         body(ui, m, &info, icon);
-    });
+    };
+    match under {
+        Some(r) => p.panel_at(
+            "iteminfo",
+            None,
+            420f32.min(screen.width() - m.theme.margin().sum().x),
+            pos2(r.min.x, r.max.y + 6.0),
+            add,
+        ),
+        None => p.panel("iteminfo", None, width, add),
+    };
 }
 
 /// An item's description by the pointer (a mod list's cell): the info panel's body in its frame.

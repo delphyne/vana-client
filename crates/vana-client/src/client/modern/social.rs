@@ -1012,7 +1012,7 @@ fn help_page(p: &mut Panels, v: &helpdesk::PageView) -> Option<i32> {
             let seen = egui::Id::unique("help page cursor seen");
             let follow = ui.ctx().data(|d| d.get_temp::<i32>(seen)) != Some(v.cursor);
             ui.ctx().data_mut(|d| d.insert_temp(seen, v.cursor));
-            let tall = ui.ctx().content_rect().height() * 0.6;
+            let tall = super::kit::share(ui, 0.6);
             egui::ScrollArea::vertical().id_salt("help page").max_height(tall).auto_shrink([false, true]).show(
                 ui,
                 |ui| {

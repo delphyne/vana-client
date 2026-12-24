@@ -227,6 +227,9 @@ fn ink(m: &Modern, s: State, style: Style) -> Color32 {
 /// A row's background from its face in the pack's names ("controls/list_row_selected", "_hover", "_disabled",
 /// "_normal") in the current style: the framed art, else the style's look; a tint other than white dims it.
 pub fn face(p: &Painter, m: &Modern, r: Rect, face: &str, tint: Color32) {
+    if face.ends_with("_selected") {
+        m.cursor_rects.borrow_mut().push(r);
+    }
     let style = m.row_style.get();
     if style == Style::Framed || !face.starts_with("controls/list_row_") {
         super::chrome::nine(p, m, face, r, super::chrome::Scale::Fit(r.height()), tint);

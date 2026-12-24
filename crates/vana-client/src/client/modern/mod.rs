@@ -239,6 +239,9 @@ pub struct Modern {
     /// panel's size as last drawn.
     ghosts: std::cell::RefCell<HashMap<String, Rect>>,
     sizes: std::cell::RefCell<HashMap<String, Vec2>>,
+    /// The rows and controls drawn with the keyboard's cursor in the panel being drawn (`rows::face`, `kit::ring`): one
+    /// whose contents scroll keeps them in view.
+    cursor_rects: std::cell::RefCell<Vec<Rect>>,
     /// An edge window's heading dragged (or let go) this frame.
     edge_grip: std::cell::Cell<Option<extras::EdgeDrag>>,
     /// The edge window being dragged and where the pointer holds it (its ghost follows the pointer).
@@ -345,6 +348,7 @@ impl Modern {
             scaled: Default::default(),
             ghosts: Default::default(),
             sizes: Default::default(),
+            cursor_rects: Default::default(),
             retail: Default::default(),
             edge_grip: Default::default(),
             edge_ghost: Default::default(),
@@ -386,6 +390,7 @@ impl Modern {
         *self.tabs_seen.borrow_mut() = std::mem::take(&mut *self.tabs_now.borrow_mut());
         self.tabs_drawn.borrow_mut().clear();
         self.tab_rects.borrow_mut().clear();
+        self.cursor_rects.borrow_mut().clear();
     }
 
     /// Whether a controller is connected (client/gamepad.rs).
@@ -997,11 +1002,16 @@ fn focus_panel(w: &World) -> Option<&'static str> {
     })
 }
 
+/// How wide a window may be on the screen.
+pub(super) fn across(ctx: &Context) -> f32 {
+    ctx.content_rect().width()
+}
+
 /// Two columns `gap` apart for a screen that may be narrower than they were drawn for: the widths themselves when
 /// they fit beside the window's frame, else the first shrunk to `min` at least and then the second, as far as the
 /// screen asks (a window still too wide slides sideways, `Panels::show`).
 pub(super) fn squeeze(ctx: &Context, m: &Modern, first: f32, second: f32, gap: f32, min: (f32, f32)) -> (f32, f32) {
-    squeeze_into(ctx.content_rect().width() - m.theme.margin().sum().x, first, second, gap, min)
+    squeeze_into(across(ctx) - m.theme.margin().sum().x, first, second, gap, min)
 }
 
 /// `squeeze` for `room` inside the frame.
@@ -1118,6 +1128,8 @@ pub(super) fn one_action_panel(ctx: &Context, m: &Modern) -> bool {
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
+/// What the item info leaves free at the screen's right edge when it has to fit beside a window.
+const BESIDE: f32 = 4.0;
 /// How near the screen's bottom edge the target is taken to be on it (`corner_shift`): the gap it keeps to the party list
 /// and a little over.
 const EDGE: f32 = 6.0;
@@ -1357,6 +1369,8 @@ fn confirm(p: &mut Panels, w: &mut World) {
     p.panel_at("confirm", None, 380.0, at, |ui| {
         click = kit::yes_no(ui, m, &text, [&y_label, &n_label], yes, m.theme.ui)
     });
+    // Over the menu it was asked from, which has no room beside it on a small screen.
+    p.to_top("confirm");
     if let Some(v) = click {
         if let Some(c) = w.confirm.as_mut() {
             c.1 = v;
@@ -1424,6 +1438,7 @@ fn log_list(
                 }
             });
     });
+    p.to_top(id);
     click
 }
 
@@ -1529,6 +1544,25 @@ impl Default for Show<'_> {
             closed: None,
         }
     }
+}
+
+/// In a panel whose contents scroll (`id`), brings the cursor into view when it has moved: of the rows and controls
+/// drawn with it (`cursor_rects`), one that was not among last frame's. A finger or a wheel scrolling moves none of them
+/// within the contents, so it is left alone.
+fn follow_cursor(ui: &mut Ui, id: &str, cursors: &[Rect]) {
+    let key = Id::unique(("modern tall cursor", id));
+    let from = ui.min_rect().min;
+    let now: Vec<[i32; 2]> =
+        cursors.iter().map(|r| [(r.min.x - from.x).round() as i32, (r.min.y - from.y).round() as i32]).collect();
+    let was: Vec<[i32; 2]> = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    // Rounding moves one by a point as the contents scroll.
+    let near = |a: &[i32; 2]| was.iter().any(|b| (a[0] - b[0]).abs() <= 1 && (a[1] - b[1]).abs() <= 1);
+    if !ui.input(|i| i.pointer.any_down())
+        && let Some(k) = now.iter().position(|a| !near(a))
+    {
+        ui.scroll_to_rect(cursors[k], None);
+    }
+    ui.data_mut(|d| d.insert_temp(key, now));
 }
 
 /// Where `r` stands moved onto `screen` (as egui keeps an area on screen; one larger than the screen keeps its top left).
@@ -1992,6 +2026,13 @@ impl<'a> Panels<'a> {
                 self.edges.insert(key.to_string());
                 (side, size)
             });
+        // One beside another, or at a point of its own, is brought back onto the screen by its last size, as egui does the
+        // others.
+        if o.at.is_some()
+            && let Some(size) = m.sizes.borrow().get(id)
+        {
+            pos = on_screen(Rect::from_min_size(pos, *size), screen);
+        }
         // The command window steps right of a retail window it would hide (they draw under every panel): the item
         // pickers a page opens at the top left (Set Bazaar's prices, the hand-over).
         if id == "window" && at.is_none() {
@@ -2031,7 +2072,7 @@ impl<'a> Panels<'a> {
         let mut held_drag = None;
         // The most its contents may take: on screen about the point it is held by (another panel's bottom keeps its
         // bottom, so it grows up), else below its top.
-        let most = {
+        let (most, grows_up) = {
             let fy = match &place.anchor {
                 _ if at.is_some() || held.is_some() => 0.0,
                 Some(a) if self.target(&a.to, 0).is_some() => a.from[1].clamp(0.0, 1.0),
@@ -2041,7 +2082,7 @@ impl<'a> Panels<'a> {
             let y = pos.y + fy * h;
             let up = if fy > 0.0 { (y - screen.min.y) / fy } else { f32::INFINITY };
             let down = if fy < 1.0 { (screen.max.y - y) / (1.0 - fy) } else { f32::INFINITY };
-            up.min(down)
+            (up.min(down), fy > 0.0)
         };
         let (title, frame, alpha, fold) = (o.title, o.frame, o.alpha, o.fold.clamp(0.0, 1.0));
         // The panel with the keys in the focused frame.
@@ -2101,12 +2142,13 @@ impl<'a> Panels<'a> {
                     ui.allocate_exact_size(vec2(room.x, o.cap), Sense::hover());
                     ui.spacing_mut().item_spacing.y = keep;
                 }
+                let top = ui.cursor().min.y;
                 let inner = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     // A window drawn wider than the screen (a small window, a phone) is held to the screen and its
                     // contents slide sideways under the title, instead of standing partly off the screen where
                     // nothing reaches them.
                     let (inside, fits) = (room.x - margin.sum().x, screen.width() - margin.sum().x);
-                    let pans = !o.resizable && at.is_none() && inside > fits;
+                    let pans = !o.resizable && inside > fits;
                     ui.set_width(if pans { fits } else { inside });
                     ui.visuals_mut().override_text_color = Some(m.theme.color("text"));
                     if tabs.len() > 1 {
@@ -2150,18 +2192,51 @@ impl<'a> Panels<'a> {
                         }
                         ui.add_space(6.0);
                     }
-                    if pans {
-                        egui::ScrollArea::horizontal()
+                    // So is one taller than the screen, by its contents' height last frame: they scroll under the title,
+                    // the cursor kept in view. Not one with a height of its own, nor one held by an edge, which scrolls
+                    // by itself (extras.rs).
+                    let tall_id = Id::unique(("modern tall", id));
+                    let below = screen.height() - (ui.cursor().min.y - top) - margin.bottomf();
+                    // One held by its bottom has the room over it, any other the whole screen, risen.
+                    let tallest = if grows_up { below.min(most - (screen.height() - below)) } else { below };
+                    let last: Option<f32> = ui.data(|d| d.get_temp(tall_id));
+                    let sinks = !o.resizable
+                        && o.height.is_none()
+                        && held.is_none()
+                        && below > 0.0
+                        && last.is_some_and(|t| t > below + 1.0);
+                    let tall = if pans || sinks {
+                        let mut area = egui::ScrollArea::new([pans, sinks])
                             .id_salt(("modern pan", id))
-                            .max_width(fits)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
+                            .max_width(if pans { fits } else { inside })
+                            .auto_shrink([false, true]);
+                        if sinks {
+                            area = area.max_height(below).min_scrolled_height(below);
+                        }
+                        let out = area.show(ui, |ui| {
+                            if pans {
                                 ui.set_width(inside);
-                                add(ui, room);
-                            });
+                            }
+                            if sinks {
+                                // A list in it measures its room by the screen (`kit::over_foot`), not by the scroll.
+                                ui.set_max_height(below);
+                            }
+                            let outer = std::mem::take(&mut *m.cursor_rects.borrow_mut());
+                            kit::set_room(ui, tallest);
+                            add(ui, room);
+                            let own = std::mem::replace(&mut *m.cursor_rects.borrow_mut(), outer);
+                            if sinks {
+                                follow_cursor(ui, id, &own);
+                            }
+                        });
+                        out.content_size.y
                     } else {
+                        let from = ui.cursor().min.y;
+                        kit::set_room(ui, tallest);
                         add(ui, room);
-                    }
+                        ui.min_rect().max.y - from
+                    };
+                    ui.data_mut(|d| d.insert_temp(tall_id, tall));
                 });
                 let r = inner.response.rect;
                 let showing = Rect::from_min_max(pos2(r.min.x, r.max.y - r.height() * fold), r.max);
@@ -2909,6 +2984,58 @@ mod panel_tests {
                 if whole && k >= 4 {
                     assert_eq!(list, TALL, "{height}, frame {k}");
                 }
+            }
+        }
+    }
+
+    /// A panel taller than the screen, at its own place or at a point: it stays on the screen, its contents scroll and
+    /// the cursor is brought into view, up and down; one that fits is not touched.
+    #[test]
+    fn a_panel_too_tall_scrolls() {
+        const ROW: f32 = 30.0;
+        for (rows, point, tall) in [(40, false, true), (40, true, true), (5, false, false), (5, true, false)] {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            let mut layout = Layout::new();
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(874.0, 340.0));
+            let mut frame = 0.0;
+            let mut run = |cursor: usize| {
+                let (mut at, mut clip, mut panel) = (Rect::NOTHING, Rect::NOTHING, None);
+                for _ in 0..40 {
+                    frame += 1.0;
+                    let raw =
+                        egui::RawInput { screen_rect: Some(screen), time: Some(frame / 20.0), ..Default::default() };
+                    egui_pass(&ctx, raw, |ui| {
+                        m.new_frame();
+                        let mut ps = PanelState::default();
+                        let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                        let add = |ui: &mut Ui| {
+                            for k in 0..rows {
+                                let (r, _) = ui.allocate_exact_size(vec2(200.0, ROW), Sense::hover());
+                                if k == cursor {
+                                    kit::ring(ui.painter(), &m, r, 6.0);
+                                    (at, clip) = (r, ui.clip_rect());
+                                }
+                            }
+                        };
+                        let title = Title { icon: None, text: "Tall", note: None, name: false };
+                        panel = if point {
+                            p.panel_at("command sub", Some(title), 240.0, pos2(300.0, 250.0), add)
+                        } else {
+                            p.panel("window", Some(title), 240.0, add)
+                        };
+                        *m.rects.borrow_mut() = std::mem::take(&mut p.this);
+                    });
+                }
+                (at, clip, panel.unwrap())
+            };
+            for cursor in [0, rows - 1, rows / 2, 0] {
+                let (at, clip, panel) = run(cursor);
+                assert!(screen.expand(1.0).contains_rect(panel), "{rows} rows, point {point}: {panel:?}");
+                assert!(clip.expand(1.0).contains_rect(at), "{rows} rows, cursor {cursor}: {at:?} in {clip:?}");
+                assert!(screen.contains_rect(at));
+                assert_eq!(panel.height() > 330.0, tall, "{panel:?}");
             }
         }
     }

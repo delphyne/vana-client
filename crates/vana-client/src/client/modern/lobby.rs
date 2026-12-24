@@ -522,7 +522,8 @@ impl Modern {
         let h = (strip[3] / (k * ui_k.1)).max(size * 1.7).round();
         let r =
             egui::Rect::from_min_max(pos2(screen.min.x - 24.0, cy - h / 2.0), pos2(screen.max.x + 24.0, cy + h / 2.0));
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("modern help bar")));
+        // Behind the windows: on a short screen the title's Config reaches down over it.
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("modern help bar")));
         p.add(super::borders::window(self, "window_normal", r));
         // Retail's white or yellow line as the theme's text or gold.
         let rc = super::chat::colour(colour);
