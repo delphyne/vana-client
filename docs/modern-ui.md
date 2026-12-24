@@ -336,6 +336,9 @@ Milestone 1:
   and Global drawn natively (rows from the pages' controls, named with their layouts' captions, help lines);
   the list pages open retail's windows over it.
   The cross in its title row closes it from any page (2026-12-23).
+- Lua mods' windows (modern/modwin.rs): a titled one that takes the keys has the same cross in its title row; it
+  closes the window as Escape does, and the mod gets 'close' (2026-12-24). HUD windows and built-in panels' stand-ins
+  have none.
 - Storage (modern/storage.rs): the bags as tabs, Mog Safe / Safe 2 and Mog Wardrobe 1..8 merged (only the parts the
   account may use: no Safe 2 without the 2F); the bag beside the inventory; a click moves a stack (right click one),
   into a merged bag the first part with room that takes it; retail's colours say what may move. A move made while the

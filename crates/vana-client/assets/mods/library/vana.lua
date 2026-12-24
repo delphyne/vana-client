@@ -457,7 +457,7 @@ function ui.opacity(window, opacity) end
 ---@return boolean
 function ui.is_open(id) end
 
---- The window's handler: called with the window id and an event {kind, id = element id, ...}: 'press' / 'set' / 'select' {index, 1-based} (buttons, options, slider, list, tabs, choice, dropdown), 'edit' {text} as a line is typed and 'change' {text} when Enter ends it, 'change' {value = {r, g, b, a}} (colour), 'toggle' {open} (section), 'sort' {column} (a list heading), 'click' {x, y} (a canvas), 'close', 'context' {x, y} (a right-click on the window off its elements, window pixels from its top left).
+--- The window's handler: called with the window id and an event {kind, id = element id, ...}: 'press' / 'set' / 'select' {index, 1-based} (buttons, options, slider, list, tabs, choice, dropdown), 'edit' {text} as a line is typed and 'change' {text} when Enter ends it, 'change' {value = {r, g, b, a}} (colour), 'toggle' {open} (section), 'sort' {column} (a list heading), 'click' {x, y} (a canvas), 'close' (Escape, or in the modern UI the cross in a titled window's title row, which a HUD window and a built-in panel's stand-in do not have), 'context' {x, y} (a right-click on the window off its elements, window pixels from its top left).
 ---@param id string 
 ---@param handler fun(window: string, event: {kind: string, id: string?, index: integer?, text: string?, value: table?, open: boolean?, column: integer?, x: number?, y: number?}) 
 function ui.on(id, handler) end
