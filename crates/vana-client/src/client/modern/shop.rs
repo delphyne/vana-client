@@ -49,9 +49,12 @@ fn req_text(m: &super::Modern, gu: &GameUi, r: Req) -> String {
 fn list(ui: &mut Ui, m: &super::Modern, gu: &GameUi, info: &ItemCache, v: &Look, focused: bool, mouse: &mut Mouse) {
     let ctx = ui.ctx().clone();
     let seen = egui::Id::unique("modern shop cursor seen");
-    let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(v.cursor);
-    ctx.data_mut(|d| d.insert_temp(seen, v.cursor));
-    egui::ScrollArea::vertical().id_salt("shop rows").max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
+    let tall = super::kit::over_foot(ui, "shop", tall(m), 3.0 * (m.theme.row(ROW) + 2.0));
+    // Also as the list gives rows up to what is asked under it.
+    let now = (v.cursor, tall);
+    let follow = ctx.data(|d| d.get_temp::<(usize, f32)>(seen)) != Some(now);
+    ctx.data_mut(|d| d.insert_temp(seen, now));
+    egui::ScrollArea::vertical().id_salt("shop rows").max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in v.rows.iter().enumerate() {
             let (rect, resp) = ui.allocate_exact_size(vec2(W - 42.0, m.theme.row(ROW)), Sense::click());
             let face = match () {
@@ -225,18 +228,20 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             } else {
                 ui.label(egui::RichText::new("Buy or sell?").size(m.theme.small).color(m.theme.color("muted")));
             }
-            if let Some((n, max)) = v.qty {
-                ui.add_space(8.0);
-                mouse.key = count_row(ui, m, gu, &gu.title_msg(0x3e).unwrap_or_default(), n, max);
-            }
-            if let Some(money) = v.money {
-                ui.add_space(8.0);
-                (mouse.key, mouse.money) = money_row(ui, m, gu, money, None);
-            }
-            if let Some(c) = v.confirm {
-                ui.add_space(8.0);
-                confirm(ui, m, gu, &info, &v, c, &mut mouse);
-            }
+            super::kit::foot(ui, "shop", |ui| {
+                if let Some((n, max)) = v.qty {
+                    ui.add_space(8.0);
+                    mouse.key = count_row(ui, m, gu, &gu.title_msg(0x3e).unwrap_or_default(), n, max);
+                }
+                if let Some(money) = v.money {
+                    ui.add_space(8.0);
+                    (mouse.key, mouse.money) = money_row(ui, m, gu, money, None);
+                }
+                if let Some(c) = v.confirm {
+                    ui.add_space(8.0);
+                    confirm(ui, m, gu, &info, &v, c, &mut mouse);
+                }
+            });
         },
     );
     if !free {

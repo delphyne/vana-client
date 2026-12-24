@@ -41,10 +41,11 @@ fn rows(
 ) -> Option<usize> {
     let ctx = ui.ctx().clone();
     let seen = egui::Id::unique((salt, "pupset cursor seen"));
-    let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
-    ctx.data_mut(|d| d.insert_temp(seen, cursor));
+    let tall = super::kit::over_foot(ui, "pupset", tall(m), 3.0 * (m.theme.row(ROW) + 2.0));
+    let follow = ctx.data(|d| d.get_temp::<(usize, f32)>(seen)) != Some((cursor, tall));
+    ctx.data_mut(|d| d.insert_temp(seen, (cursor, tall)));
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt(salt).max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(salt).max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
         for (k, (text, item, t)) in rows.iter().enumerate() {
             let (rect, resp) = ui.allocate_exact_size(
                 vec2(COL_W - 14.0, m.theme.row(ROW)),
@@ -187,22 +188,26 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     }
                 });
             });
-            if let Some((name, costs, desc)) = &v.help {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(name)
-                            .size(m.theme.small)
-                            .family(FontFamily::Name(STRONG.into()))
-                            .color(m.theme.color("gold")),
-                    );
-                    let cost: Vec<&str> = costs.iter().map(|&e| ELEMENTS[e]).collect();
-                    if !cost.is_empty() {
-                        ui.label(egui::RichText::new(cost.join(" ")).size(m.theme.small).color(m.theme.color("muted")));
-                    }
-                });
-                super::gametext::label(ui, m, desc, m.theme.small, m.theme.color("text"));
-            }
+            super::kit::foot(ui, "pupset", |ui| {
+                if let Some((name, costs, desc)) = &v.help {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(name)
+                                .size(m.theme.small)
+                                .family(FontFamily::Name(STRONG.into()))
+                                .color(m.theme.color("gold")),
+                        );
+                        let cost: Vec<&str> = costs.iter().map(|&e| ELEMENTS[e]).collect();
+                        if !cost.is_empty() {
+                            ui.label(
+                                egui::RichText::new(cost.join(" ")).size(m.theme.small).color(m.theme.color("muted")),
+                            );
+                        }
+                    });
+                    super::gametext::label(ui, m, desc, m.theme.small, m.theme.color("text"));
+                }
+            });
         },
     );
     if !free {

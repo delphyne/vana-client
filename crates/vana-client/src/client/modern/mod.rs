@@ -2697,6 +2697,50 @@ mod panel_tests {
         }
     }
 
+    /// What is asked under a long list is on the screen, the list giving rows up to it (a phone held sideways, where
+    /// twelve tall rows left Yes / No under the bottom edge); with the height for both the list keeps its size.
+    #[test]
+    fn what_is_asked_under_a_list_is_on_screen() {
+        const TALL: f32 = 12.0 * 46.0;
+        for (height, whole) in [(390.0, false), (470.0, false), (900.0, true)] {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            let mut layout = Layout::new();
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, height));
+            // Not asked, asked, and not again.
+            for k in 0..24 {
+                let asking = (8..16).contains(&k);
+                let time = Some(f64::from(k) * 0.5);
+                let raw = egui::RawInput { screen_rect: Some(screen), time, ..Default::default() };
+                let (mut list, mut asked) = (0.0, Rect::NOTHING);
+                egui_pass(&ctx, raw, |ui| {
+                    m.new_frame();
+                    let mut ps = PanelState::default();
+                    let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                    p.panel("window", None, 400.0, |ui| {
+                        list = kit::over_foot(ui, "test", TALL, 3.0 * 46.0);
+                        kit::scroll(ui, "rows", list, |ui| ui.allocate_space(vec2(300.0, 40.0 * 46.0)));
+                        kit::foot(ui, "test", |ui| {
+                            if asking {
+                                asked = ui.allocate_space(vec2(300.0, 90.0)).1;
+                            }
+                        });
+                    });
+                    *m.rects.borrow_mut() = std::mem::take(&mut p.this);
+                });
+                // Settled: a frame measures what is asked, the next ones place the panel.
+                if asking && k >= 12 {
+                    assert!(asked.max.y <= screen.max.y && asked.min.y > 0.0, "{height}, frame {k}: {asked:?}");
+                    assert!(list >= 3.0 * 46.0, "{height}, frame {k}: a list of {list}");
+                }
+                if whole && k >= 4 {
+                    assert_eq!(list, TALL, "{height}, frame {k}");
+                }
+            }
+        }
+    }
+
     /// A panel held by its bottom to one on the screen's bottom unfolds to its full height at once (its room was
     /// measured from its top, so it grew by the gap under it each frame, a scroll bar showing).
     #[test]
