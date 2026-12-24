@@ -943,7 +943,7 @@ pub struct HudLook {
     /// The lines of text its room holds until the player sizes it (none: the client's own height).
     pub chat_lines: Option<f32>,
     /// The panels the player cannot move or size, a bit each in `LOCKS`' order (mod.rs `Panels::locked`).
-    pub locked: u8,
+    pub locked: u16,
     /// The target: a plate of one line and a thin bar in place of the window, and its width.
     pub target_plate: bool,
     pub target_width: f32,
@@ -1025,7 +1025,7 @@ pub enum PropValue {
 }
 
 /// The panels a skin may lock (`HudLook::locked`).
-pub const LOCKS: [&str; 8] = ["chat", "party", "target", "vitals", "macro bar", "cast", "pending", "combat"];
+pub const LOCKS: [&str; 9] = ["chat", "party", "target", "vitals", "macro bar", "cast", "pending", "combat", "status"];
 const LOCKED: &str = "it stays where the skin puts it: not moved or sized by the player (false)";
 
 /// The panels' properties a skin may set: panel, property, what it takes, and what it is.
@@ -1069,6 +1069,7 @@ pub const PROPS: &[(&str, &str, Prop, &str)] = &[
     ("cast", "locked", Prop::Flag, LOCKED),
     ("pending", "locked", Prop::Flag, LOCKED),
     ("combat", "locked", Prop::Flag, LOCKED),
+    ("status", "locked", Prop::Flag, LOCKED),
 ];
 
 impl HudLook {
@@ -2300,9 +2301,9 @@ mod tests {
         let own = HudLook::from_props(|_| None);
         assert!(LOCKS.iter().all(|p| !own.locks(p)));
         let skin =
-            HudLook::from_props(|k| matches!(k, "chat.locked" | "combat.locked").then_some(PropValue::Flag(true)));
+            HudLook::from_props(|k| matches!(k, "chat.locked" | "status.locked").then_some(PropValue::Flag(true)));
         let locked: Vec<_> = LOCKS.iter().filter(|p| skin.locks(p)).collect();
-        assert_eq!(locked, [&"chat", &"combat"]);
+        assert_eq!(locked, [&"chat", &"status"]);
         assert!(!skin.locks("minimap"));
         for panel in LOCKS {
             assert!(PROPS.iter().any(|p| p.0 == panel && p.1 == "locked" && matches!(p.2, Prop::Flag)), "{panel}");

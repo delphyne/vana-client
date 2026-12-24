@@ -1075,6 +1075,9 @@ pub(super) fn action_panel<'a>(ctx: &Context, own: &'a str) -> &'a str {
 
 /// The panels placed by their bottom, growing upward (the chat window, the party window).
 const BOTTOM: [&str; 2] = ["chat", "party"];
+/// How near the screen's bottom edge the target is taken to be on it (`corner_shift`): the gap it keeps to the party list
+/// and a little over.
+const EDGE: f32 = 6.0;
 /// The right edge's column (the main menu, its submenu and the windows it opens): the panels placed from the right
 /// keep left of it; the edge windows stay put under it.
 const COLUMN: [&str; 3] = ["command", "command sub", "window"];
@@ -1752,6 +1755,11 @@ impl<'a> Panels<'a> {
         let screen = self.ctx.viewport_rect();
         if BOTTOM.contains(&id) && r.max.y >= screen.max.y - 2.0 {
             return Vec2::ZERO;
+        }
+        // The target is there too when a skin stands it on a party list that is not drawn, the gap between the two over
+        // the edge: it goes down onto the edge. Moved in from the side it stood on the chat window.
+        if id == "target" && r.max.y >= screen.max.y - EDGE {
+            return vec2(0.0, screen.max.y - r.max.y);
         }
         corners::out_of(r, screen, corner)
     }
@@ -2748,6 +2756,11 @@ mod panel_tests {
             assert_eq!(p.corner_shift("chat", chat), Vec2::ZERO);
             assert_eq!(p.corner_shift("party", party), Vec2::ZERO);
             assert!(p.corner_shift("vitals", chat).y < 0.0);
+            // The target on a party list that is not drawn: down onto the edge, not in over the chat window.
+            let target = Rect::from_min_max(pos2(807.0, 603.0), pos2(951.0, 665.0));
+            assert_eq!(p.corner_shift("target", target), vec2(0.0, 4.0));
+            assert_ne!(p.corner_shift("target", target.translate(vec2(0.0, -10.0))), Vec2::ZERO);
+            assert!(p.corner_shift("target", target.translate(vec2(0.0, -10.0))).y <= 0.0);
             assert_ne!(p.corner_shift("chat", chat.translate(vec2(0.0, -5.0))), Vec2::ZERO);
         });
     }
