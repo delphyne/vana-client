@@ -336,6 +336,12 @@ pub(super) fn over_menu(w: &World) -> bool {
     w.cats.is_some() || list_open(w)
 }
 
+/// Whether the one panel the action windows share has been drawn this frame: a tap in it just opened the next window,
+/// whose rows would take the same tap (they have the same ids). That one shows from the next frame.
+fn standing(p: &Panels, id: &str) -> bool {
+    id == "combat" && p.this.contains_key(id)
+}
+
 /// The category window (mgcmenu, magselec, abimenu, abiselec, commenu, Monstrosity's): its rows by name.
 fn cats(p: &mut Panels, w: &mut World) {
     let Some(c) = w.cats else { return };
@@ -345,6 +351,9 @@ fn cats(p: &mut Panels, w: &mut World) {
         return;
     }
     let id = super::action_panel(p.ctx, "cats");
+    if standing(p, id) {
+        return;
+    }
     let rows = magic::cat_rows(c.menu);
     let title = match c.menu {
         "menu    mgcmenu" | "menu    magselec" => "Magic",
@@ -519,6 +528,9 @@ fn list(p: &mut Panels, w: &mut World) {
     let mut wheel = 0.0f32;
     // No wider than a narrow screen leaves beside the party list (`super::action_panel`'s one panel).
     let id = super::action_panel(p.ctx, "list");
+    if standing(p, id) {
+        return;
+    }
     let width = if id == "list" { 360.0 } else { (p.ctx.content_rect().width() - 200.0).clamp(240.0, 360.0) };
     let rect = p.panel(id, Some(Title { icon: None, text: title, note: Some(&note), name: false }), width, |ui| {
         // The sort strip: its window's rows as the kit's buttons, the cursor's ringed while it has the keys.
