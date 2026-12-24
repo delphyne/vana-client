@@ -331,6 +331,9 @@ fn window(ctx: &egui::Context, u: &mut Ui) {
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_TOP, [0.0, 60.0 * k])
+        // Scrolls on a screen too short for it (held sideways).
+        .vscroll(true)
+        .max_height(ctx.content_rect().height() - 116.0 * k)
         .show(ctx, |ui| {
             scale(ui, k);
             ui.set_width((ctx.content_rect().width() - 48.0 * k).min(460.0 * k));
