@@ -36,6 +36,7 @@ mod lobby;
 mod loot;
 mod macros;
 mod maze;
+pub mod menugrid;
 mod modmgr;
 mod modwin;
 mod neon;
@@ -1065,14 +1066,6 @@ pub(super) fn command_columns(sub: bool) -> usize {
 pub fn menu_fold(n: usize, columns: usize, rows: usize) -> Option<usize> {
     let cells = columns * rows;
     (cells > 1 && n > cells).then_some(cells)
-}
-
-/// `column_step` for commands that may fold (`menu_fold`): the first cells keep their places when the rest open under
-/// them as a block of their own, closed by the cell that folds them again.
-pub fn fold_step(k: usize, n: usize, columns: usize, rows: usize, right: bool) -> Option<usize> {
-    let Some(cells) = menu_fold(n, columns, rows) else { return column_step(k, n, columns, right) };
-    let (from, len) = if k < cells { (0, cells) } else { (cells, n - cells + 1) };
-    column_step(k - from, len, columns, right).map(|x| x + from).filter(|&x| x < n)
 }
 
 /// Ours (not retail): the first row and the length of column `col` when `n` rows fill `columns` downward, one after
@@ -2630,27 +2623,17 @@ pub(super) fn one_line(
 
 #[cfg(test)]
 mod layout_tests {
-    use super::{column_span, column_step, display_key, fold_step, layout_of, menu_fold, name_lines};
+    use super::{column_span, column_step, display_key, layout_of, menu_fold, name_lines};
 
-    /// Left and Right between a menu's columns: the row level with the cursor's, a shorter last column's last
-    /// row, and none at the edges or with one column.
     #[test]
-    fn fold_step_keeps_the_first_cells() {
+    fn menu_fold_keeps_a_cell_for_the_rest() {
         // Seven commands in three columns, two rows showing: five, and the cell that opens the rest.
         assert_eq!(menu_fold(7, 3, 2), Some(6));
         assert_eq!((menu_fold(6, 3, 2), menu_fold(7, 3, 0), menu_fold(3, 1, 1)), (None, None, None));
-        // 0 1 | 2 3 | 4 5, then 6 and the closing cell under them.
-        let step = |k, right| fold_step(k, 7, 3, 2, right);
-        assert_eq!((step(0, true), step(1, true), step(3, true)), (Some(2), Some(3), Some(5)));
-        assert_eq!((step(5, false), step(4, true), step(0, false)), (Some(3), None, None));
-        // The last command: nothing at its left, and the closing cell at its right is no command.
-        assert_eq!((step(6, false), step(6, true)), (None, None));
-        // Five under the first six: 6 7 | 8 9 | 10 and the closing cell.
-        assert_eq!((fold_step(9, 11, 3, 2, true), fold_step(10, 11, 3, 2, false)), (None, Some(8)));
-        // Nothing folded: the columns as they were.
-        assert_eq!(fold_step(1, 10, 2, 0, true), column_step(1, 10, 2, true));
     }
 
+    /// Left and Right between the main menu's columns: the row level with the cursor's, a shorter last column's last
+    /// row, and none at the edges or with one column.
     #[test]
     fn column_step_moves_across() {
         // Ten rows in two columns of five; eleven in two (six and five); nine in four (3, 2, 2, 2).
