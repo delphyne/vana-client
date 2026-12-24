@@ -114,7 +114,7 @@ unsafe fn bar_button(symbol: &str, act: impl Fn() + 'static) -> Retained<AnyObje
 }
 
 /// The bar over the on-screen keyboard: the field before and the field after (the Up and Down keys, which is what
-/// they are on the login screen; in the chat line, the lines typed before), Paste, and Done, which puts the
+/// they are on the login screen; in the chat line, the lines typed before), the slash, Escape, Paste, and Done, which puts the
 /// keyboard away. The keyboard covers half a phone's screen and has none of these: the next field could not be
 /// reached, nothing could be pasted, and the keyboard could not be put away (the user, on the device, 2026-12-06).
 fn bar() -> Retained<AnyObject> {
@@ -137,6 +137,9 @@ fn bar() -> Retained<AnyObject> {
                 };
                 PASTED.with_borrow_mut(|p| p.extend([key(true), egui::Event::Text("/".into()), key(false)]));
             }),
+            // Escape, which the system's keyboard has not: the way out of anything the round close button does not
+            // show for (the user, 2026-12-23: "we should probably add an escape key to our keyboard").
+            bar_button(" Esc ", || KEYS.with_borrow_mut(|k| k.push(KeyCode::Escape))),
             msg_send![class!(UIBarButtonItem), flexibleSpaceItem],
             bar_button("doc.on.clipboard", || {
                 let board: Retained<AnyObject> = msg_send![class!(UIPasteboard), generalPasteboard];
@@ -424,7 +427,7 @@ fn slide_for(keyboard: f64, height: f64, field: Option<(f64, f64)>, panel: Optio
 /// The round buttons at the screen's top right (here and src/ios/touch.rs), which no panel takes up with it.
 fn pinned(id: egui::Id) -> bool {
     id == egui::Id::unique("ios keyboard button")
-        || ["escape", "menu"].iter().any(|n| id == egui::Id::unique(("ios round button", *n)))
+        || ["escape", "menu", "macros"].iter().any(|n| id == egui::Id::unique(("ios round button", *n)))
 }
 
 /// The modern UI's panels against a keyboard whose top is at `keyboard` (egui's points; None: no keyboard), with
