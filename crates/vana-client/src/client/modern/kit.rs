@@ -647,6 +647,23 @@ pub struct Row {
     pub off: bool,
 }
 
+/// How tall a list that wants `tall` points may be with what stands under it (`foot`, by its `id`) on the screen
+/// too: the room under the list's top less theirs, no less than `least` (three rows). Theirs is last frame's.
+pub fn over_foot(ui: &Ui, id: &str, tall: f32, least: f32) -> f32 {
+    let foot = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::unique((id, "foot")))).unwrap_or(0.0);
+    tall.min((ui.available_height() - foot).max(least))
+}
+
+/// What stands under a list (a count or price asked, Yes / No, the cursor row's description), measured for `over_foot`; drawn every frame, with nothing
+/// in it while there is nothing.
+pub fn foot<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let top = ui.min_rect().max.y;
+    let r = add(ui);
+    let h = ui.min_rect().max.y - top;
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique((id, "foot")), h));
+    r
+}
+
 /// The scroll area every list and page scrolls in: at most `max` tall, its bar shown whenever it has more than its room.
 pub fn scroll<R>(
     ui: &mut Ui,

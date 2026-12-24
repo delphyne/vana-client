@@ -56,10 +56,11 @@ fn rows(
 ) -> Option<usize> {
     let ctx = ui.ctx().clone();
     let seen = egui::Id::unique("maze cursor seen");
-    let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(cursor);
-    ctx.data_mut(|d| d.insert_temp(seen, cursor));
+    let tall = super::kit::over_foot(ui, "maze", tall(m), 3.0 * (m.theme.row(ROW) + 2.0));
+    let follow = ctx.data(|d| d.get_temp::<(usize, f32)>(seen)) != Some((cursor, tall));
+    ctx.data_mut(|d| d.insert_temp(seen, (cursor, tall)));
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt("maze list").max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("maze list").max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
         for (k, (row, text, t)) in rows.iter().enumerate() {
             let (rect, resp) = ui.allocate_exact_size(
                 vec2(COL_W - 14.0, m.theme.row(ROW)),
@@ -302,6 +303,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                 }
             });
         });
+super::kit::foot(ui, "maze", |ui| {
         ui.add_space(8.0);
         if let Some(t) = &v.help {
             super::gametext::label(ui, m, t, m.theme.small, m.theme.color("text"));
@@ -311,6 +313,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         if v.edit {
             ui.label(egui::RichText::new("Changes are sent when the tabula closes.").size(m.theme.small).color(m.theme.color("muted")));
         }
+});
     });
     if !free {
         return;

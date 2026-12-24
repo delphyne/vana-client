@@ -29,11 +29,12 @@ type Got = Option<usize>;
 fn rows(ui: &mut Ui, m: &super::Modern, gu: &GameUi, salt: &str, l: &PointList, width: f32, cost_col: bool) -> Got {
     let ctx = ui.ctx().clone();
     let seen = egui::Id::unique((salt, "points cursor seen"));
-    let follow = ctx.data(|d| d.get_temp::<usize>(seen)) != Some(l.cursor);
-    ctx.data_mut(|d| d.insert_temp(seen, l.cursor));
+    let tall = super::kit::over_foot(ui, salt, tall(m), 3.0 * (m.theme.row(ROW) + 2.0));
+    let follow = ctx.data(|d| d.get_temp::<(usize, f32)>(seen)) != Some((l.cursor, tall));
+    ctx.data_mut(|d| d.insert_temp(seen, (l.cursor, tall)));
     let next = gu.lobby_msg(0xc, 0x5a, "NEXT");
     let mut click = None;
-    egui::ScrollArea::vertical().id_salt(salt).max_height(tall(m)).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(salt).max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in l.rows.iter().enumerate() {
             let (rect, resp) = ui.allocate_exact_size(
                 vec2(width - 14.0, m.theme.row(ROW)),
@@ -425,35 +426,37 @@ fn merit_points(p: &mut Panels, w: &mut World) {
                     ui.set_width(LIST_W);
                     heading(ui, m, if v.cat == 0 { "Categories" } else { "Merits" });
                     mouse.list = rows_found(ui, m, gu, &mut found, "merit rows", l, LIST_W, v.cat != 0);
-                    help(ui, m, &l.help);
-                    let Some((sel, sortyn, raise, lower)) = v.edit else { return };
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        for (k, d, ok) in [(1u16, "Raise", raise), (2, "Lower", lower)] {
-                            if button(ui, m, &caption(gu, merits::EDIT, k, d), 130.0, sel == k, !ok)
-                                && free
-                                && sortyn.is_none()
-                            {
-                                mouse.edit = Some(k);
-                            }
-                        }
-                    });
-                    if let Some(yes) = sortyn {
-                        ui.add_space(6.0);
-                        let q = gu.menu_msg(if sel == 1 { 0x264 } else { 0x265 }, "");
-                        if !q.is_empty() {
-                            ui.label(egui::RichText::new(q).size(m.theme.small).color(m.theme.color("gold")));
-                        }
+                    super::kit::foot(ui, "merit rows", |ui| {
+                        help(ui, m, &l.help);
+                        let Some((sel, sortyn, raise, lower)) = v.edit else { return };
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            for (k, d) in [(1u16, "Yes"), (2, "No")] {
-                                if button(ui, m, &caption(gu, merits::SORTYN, k, d), 130.0, yes == (k == 1), false)
+                            for (k, d, ok) in [(1u16, "Raise", raise), (2, "Lower", lower)] {
+                                if button(ui, m, &caption(gu, merits::EDIT, k, d), 130.0, sel == k, !ok)
                                     && free
+                                    && sortyn.is_none()
                                 {
-                                    mouse.yes = Some(k == 1);
+                                    mouse.edit = Some(k);
                                 }
                             }
                         });
-                    }
+                        if let Some(yes) = sortyn {
+                            ui.add_space(6.0);
+                            let q = gu.menu_msg(if sel == 1 { 0x264 } else { 0x265 }, "");
+                            if !q.is_empty() {
+                                ui.label(egui::RichText::new(q).size(m.theme.small).color(m.theme.color("gold")));
+                            }
+                            ui.horizontal(|ui| {
+                                for (k, d) in [(1u16, "Yes"), (2, "No")] {
+                                    if button(ui, m, &caption(gu, merits::SORTYN, k, d), 130.0, yes == (k == 1), false)
+                                        && free
+                                    {
+                                        mouse.yes = Some(k == 1);
+                                    }
+                                }
+                            });
+                        }
+                    });
                 });
             });
         },
@@ -503,9 +506,11 @@ fn job_points(p: &mut Panels, w: &mut World) {
                 ui.vertical(|ui| {
                     ui.set_width(SIDE_W);
                     jobs = rows_found(ui, m, gu, &mut found, "jp jobs", &v.jobs, SIDE_W, false);
-                    if v.page.is_none() {
-                        help(ui, m, &v.jobs.help);
-                    }
+                    super::kit::foot(ui, "jp jobs", |ui| {
+                        if v.page.is_none() {
+                            help(ui, m, &v.jobs.help);
+                        }
+                    });
                 });
                 let Some((pg, l)) = &v.page else { return };
                 ui.add_space(16.0);
@@ -525,7 +530,7 @@ fn job_points(p: &mut Panels, w: &mut World) {
                         heading(ui, m, &format!("{head} {spent}"));
                     }
                     page = rows_found(ui, m, gu, &mut found, "jp page", l, LIST_W, *pg == 0);
-                    help(ui, m, &l.help);
+                    super::kit::foot(ui, "jp page", |ui| help(ui, m, &l.help));
                 });
             });
         },
@@ -565,16 +570,18 @@ fn alter_ego(p: &mut Panels, w: &mut World) {
                 ui.vertical(|ui| {
                     ui.set_width(SIDE_W);
                     cats = rows_found(ui, m, gu, &mut found, "ae cats", &v.cats, SIDE_W, false);
-                    if v.attrs.is_none() {
-                        help(ui, m, &v.cats.help);
-                    }
+                    super::kit::foot(ui, "ae cats", |ui| {
+                        if v.attrs.is_none() {
+                            help(ui, m, &v.cats.help);
+                        }
+                    });
                 });
                 let Some(l) = &v.attrs else { return };
                 ui.add_space(16.0);
                 ui.vertical(|ui| {
                     ui.set_width(LIST_W);
                     attrs = rows_found(ui, m, gu, &mut found, "ae attrs", l, LIST_W, true);
-                    help(ui, m, &l.help);
+                    super::kit::foot(ui, "ae attrs", |ui| help(ui, m, &l.help));
                 });
             });
         },
@@ -638,7 +645,10 @@ fn celestites(p: &mut Panels, w: &mut World) {
                     let other = if l.slots.focused { owned.response.rect } else { slots.response.rect };
                     over = l.free && ui.input(|i| i.pointer.hover_pos().is_some_and(|at| other.contains(at)));
                 });
-                help(ui, m, &l.owned.help);
+                // Under both lists.
+                super::kit::foot(ui, "celestite slots", |ui| {
+                    super::kit::foot(ui, "celestites owned", |ui| help(ui, m, &l.owned.help));
+                });
             });
         });
     });

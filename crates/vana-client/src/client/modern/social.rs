@@ -176,7 +176,8 @@ fn area_column(ui: &mut Ui, m: &super::Modern, gu: &GameUi, a: &arealist::AreaLi
         let seen = egui::Id::unique("area cursor seen");
         let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(a.cursor);
         ui.ctx().data_mut(|d| d.insert_temp(seen, a.cursor));
-        let tall = 12.0 * (m.theme.row(ROW) + 2.0);
+        let tall =
+            super::kit::over_foot(ui, "area rows", 12.0 * (m.theme.row(ROW) + 2.0), 3.0 * (m.theme.row(ROW) + 2.0));
         egui::ScrollArea::vertical()
             .id_salt("area rows")
             .max_height(tall)
@@ -452,7 +453,12 @@ fn people(p: &mut Panels, v: People, found: &mut Option<super::lists::Found>) ->
                 let seen = egui::Id::unique(("people cursor seen", v.id));
                 let follow = ui.ctx().data(|d| d.get_temp::<usize>(seen)) != Some(v.cursor);
                 ui.ctx().data_mut(|d| d.insert_temp(seen, v.cursor));
-                let tall = RES_ROWS * (m.theme.row(RES_ROW) + 2.0);
+                let tall = super::kit::over_foot(
+                    ui,
+                    "people rows",
+                    RES_ROWS * (m.theme.row(RES_ROW) + 2.0),
+                    3.0 * (m.theme.row(RES_ROW) + 2.0),
+                );
                 egui::ScrollArea::vertical()
                     .id_salt(("people rows", v.id))
                     .max_height(tall)
@@ -1473,10 +1479,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                             ui.label(egui::RichText::new(s).size(m.theme.small).color(m.theme.color("muted")));
                         }
                         let follow = m.moved("linkshell rows", cursor);
+                        let pitch = m.theme.row(ROW) + 2.0;
+                        let tall = super::kit::over_foot(ui, "ls rows", 10.0 * pitch, 3.0 * pitch);
                         egui::ScrollArea::vertical()
                             .id_salt("ls rows")
-                            .max_height(10.0 * (m.theme.row(ROW) + 2.0))
-                            .min_scrolled_height(10.0 * (m.theme.row(ROW) + 2.0))
+                            .max_height(tall)
+                            .min_scrolled_height(tall)
                             .show(ui, |ui| {
                                 for (k, (r, name, t)) in rows.iter().enumerate() {
                                     let (rr, resp) =
