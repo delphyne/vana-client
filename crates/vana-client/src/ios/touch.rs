@@ -263,8 +263,12 @@ pub fn beside_column(ctx: &egui::Context, id: &str, at: egui::Pos2, wide: f32) -
 /// A window is over `at` (last frame's places, those drawn this frame or the last).
 pub fn window_over(ctx: &egui::Context, own: egui::Rect) -> bool {
     WINDOWS.iter().chain(&ON_CHAT).any(|id| {
-        let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique(("modern panel", *id)));
-        ctx.memory(|m| m.areas().is_visible(&layer)) && panel(ctx, id).is_some_and(|r| r.intersects(own))
+        // The prompts are in the front layer, the windows in the middle one (client/modern/mod.rs `layer`).
+        let shown = [egui::Order::Middle, egui::Order::Foreground].iter().any(|order| {
+            let layer = egui::LayerId::new(*order, egui::Id::unique(("modern panel", *id)));
+            ctx.memory(|m| m.areas().is_visible(&layer))
+        });
+        shown && panel(ctx, id).is_some_and(|r| r.intersects(own))
     })
 }
 
