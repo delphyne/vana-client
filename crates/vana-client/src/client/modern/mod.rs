@@ -1007,6 +1007,16 @@ pub(super) fn across(ctx: &Context) -> f32 {
     ctx.content_rect().width()
 }
 
+/// The prompts, drawn over every window. The windows of `COLUMN` ask to be on top each frame, and among the layers
+/// that ask egui keeps the order they had, so a prompt that asked too could stay under one.
+const PROMPTS: [&str; 6] = ["confirm", "choice", "gm prompt", "mogdoor", "ko", "raise"];
+
+/// The egui layer of the panel `id`.
+fn layer(id: &str) -> egui::LayerId {
+    let front = id == edit::EDITOR || PROMPTS.contains(&id);
+    egui::LayerId::new(if front { Order::Foreground } else { Order::Middle }, Id::unique(("modern panel", id)))
+}
+
 /// Two columns `gap` apart for a screen that may be narrower than they were drawn for: the widths themselves when
 /// they fit beside the window's frame, else the first shrunk to `min` at least and then the second, as far as the
 /// screen asks (a window still too wide slides sideways, `Panels::show`).
@@ -1354,8 +1364,6 @@ fn confirm(p: &mut Panels, w: &mut World) {
     p.panel_at("confirm", None, 380.0, at, |ui| {
         click = kit::yes_no(ui, m, &text, [&y_label, &n_label], yes, m.theme.ui)
     });
-    // Over the menu it was asked from, which has no room beside it on a small screen.
-    p.to_top("confirm");
     if let Some(v) = click {
         if let Some(c) = w.confirm.as_mut() {
             c.1 = v;
@@ -1423,7 +1431,6 @@ fn log_list(
                 }
             });
     });
-    p.to_top(id);
     click
 }
 
@@ -1679,7 +1686,7 @@ impl<'a> Panels<'a> {
 
     /// A painter over a panel drawn this frame, for marks around its frame.
     fn over(&self, id: &str) -> egui::Painter {
-        self.ctx.layer_painter(egui::LayerId::new(Order::Middle, Id::unique(("modern panel", id))))
+        self.ctx.layer_painter(layer(id))
     }
 
     /// A panel's place: the saved one, else its default (a bottom-placed panel saved before it had one keeps the
@@ -1935,7 +1942,7 @@ impl<'a> Panels<'a> {
 
     /// Draws the panel shown under `id` over the others from now on.
     pub(super) fn to_top(&self, id: &str) {
-        self.ctx.move_to_top(egui::LayerId::new(Order::Middle, Id::unique(("modern panel", id))));
+        self.ctx.move_to_top(layer(id));
     }
 
     /// The panel itself: the pack's window frame behind its title row and contents, moved by a drag on its background
@@ -2082,7 +2089,7 @@ impl<'a> Panels<'a> {
         let pos = pos + self.corner_shift(id, Rect::from_min_size(pos, vec2(w, h)));
         // A panel at a fixed point may stand partly off screen (the Timers slid in).
         let shown = egui::Area::new(Id::unique(("modern panel", id)))
-            .order(if id == edit::EDITOR { Order::Foreground } else { Order::Middle })
+            .order(layer(id).order)
             .current_pos(pos)
             // The editor's window moves under the editor too (where it is kept: edit.rs toolbar).
             .movable((at.is_none() && !self.editing && held.is_none() && !locked) || id == edit::EDITOR)
@@ -3006,6 +3013,33 @@ mod panel_tests {
                 assert!(screen.contains_rect(at));
                 assert_eq!(panel.height() > 330.0, tall, "{panel:?}");
             }
+        }
+    }
+
+    /// A prompt is over the window it was asked from whichever of the two was first drawn, frame after frame.
+    #[test]
+    fn a_prompt_is_over_the_windows() {
+        for prompt_first in [true, false] {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            let mut layout = Layout::new();
+            // Each opened once by itself, then both.
+            for frame in 0..6 {
+                egui_pass(&ctx, egui::RawInput::default(), |ui| {
+                    let mut ps = PanelState::default();
+                    let mut p = Panels::new(&m, ui.ctx(), None, &mut layout, &mut ps);
+                    if frame > 1 || !prompt_first {
+                        p.panel("window", None, 240.0, |ui| drop(ui.label("Items")));
+                    }
+                    if frame > 1 || prompt_first {
+                        p.panel_at("confirm", None, 240.0, pos2(20.0, 60.0), |ui| drop(ui.label("Drop it?")));
+                    }
+                });
+            }
+            let order = ctx.memory(|mm| mm.layer_ids().collect::<Vec<_>>());
+            let at = |id: &str| order.iter().position(|l| *l == layer(id)).unwrap();
+            assert!(at("confirm") > at("window"), "prompt first {prompt_first}: {order:?}");
         }
     }
 
