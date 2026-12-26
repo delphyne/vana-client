@@ -21588,7 +21588,8 @@ fn gpu_census(gpu: &crate::render::Gpu, w: &World, r: &ZoneRenderer) {
         w.actors.values().flat_map(|a| [&a.character, &a.next]).flatten().map(|m| Arc::as_ptr(m) as usize).collect();
     let (n, bytes, used, building) = r.model_census(gpu, &in_use);
     let mb = |b: u64| b as f64 / 1e6;
-    let device = gpu.device.generate_allocator_report().map_or_else(
+    let report = gpu.device.generate_allocator_report();
+    let device = report.as_ref().map_or_else(
         || "no allocator report".to_string(),
         |a| {
             format!(
@@ -21599,6 +21600,9 @@ fn gpu_census(gpu: &crate::render::Gpu, w: &World, r: &ZoneRenderer) {
             )
         },
     );
+    if let Some(a) = &report {
+        gpu_blocks(a);
+    }
     log::info!(
         "gpu memory: {device}; textures uploaded since launch {:.1} MB; skinned models on the GPU {n} ({:.1} MB of \
          images with mips), {used} worn now, {building} going up; looks loaded {}",
@@ -21606,6 +21610,38 @@ fn gpu_census(gpu: &crate::render::Gpu, w: &World, r: &ZoneRenderer) {
         mb(bytes),
         w.models.len()
     );
+}
+
+/// gpu-allocator gives a block back to the driver only once every allocation in it is freed (its `free`), so one
+/// long-lived allocation keeps a whole 256 MiB block. Each block's use (MB used / MB size, allocations) once a
+/// minute; and when the block count has grown since the last census, what holds the blocks under a quarter used: their
+/// allocations by label (count, MB), the largest first.
+#[cfg(target_os = "linux")]
+fn gpu_blocks(a: &wgpu::AllocatorReport) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static LAST: AtomicUsize = AtomicUsize::new(0);
+    let mb = |b: u64| b as f64 / 1e6;
+    let used =
+        |b: &wgpu::wgt::MemoryBlockReport| a.allocations[b.allocations.clone()].iter().map(|x| x.size).sum::<u64>();
+    let list: Vec<String> =
+        a.blocks.iter().map(|b| format!("{:.0}/{:.0}:{}", mb(used(b)), mb(b.size), b.allocations.len())).collect();
+    log::info!("gpu blocks: {} [{}]", a.blocks.len(), list.join(" "));
+    let last = LAST.swap(a.blocks.len(), Ordering::Relaxed);
+    if a.blocks.len() <= last {
+        return;
+    }
+    for (i, b) in a.blocks.iter().enumerate().filter(|(_, b)| used(b) * 4 < b.size) {
+        let mut by: HashMap<&str, (u32, u64)> = HashMap::new();
+        for x in &a.allocations[b.allocations.clone()] {
+            let e = by.entry(x.name.as_str()).or_default();
+            e.0 += 1;
+            e.1 += x.size;
+        }
+        let mut by: Vec<_> = by.into_iter().collect();
+        by.sort_by(|x, y| y.1.1.cmp(&x.1.1));
+        let held: Vec<String> = by.iter().map(|(n, (c, s))| format!("{n} x{c} {:.1}", mb(*s))).collect();
+        log::info!("gpu block {i} ({:.0} of {:.0} MB) held by: {}", mb(used(b)), mb(b.size), held.join(", "));
+    }
 }
 
 fn draw_effects(
