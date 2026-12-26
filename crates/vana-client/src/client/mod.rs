@@ -21638,7 +21638,7 @@ fn gpu_blocks(a: &wgpu::AllocatorReport) {
             e.1 += x.size;
         }
         let mut by: Vec<_> = by.into_iter().collect();
-        by.sort_by(|x, y| y.1.1.cmp(&x.1.1));
+        by.sort_by_key(|x| std::cmp::Reverse(x.1.1));
         let held: Vec<String> = by.iter().map(|(n, (c, s))| format!("{n} x{c} {:.1}", mb(*s))).collect();
         log::info!("gpu block {i} ({:.0} of {:.0} MB) held by: {}", mb(used(b)), mb(b.size), held.join(", "));
     }
