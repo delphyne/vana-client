@@ -3926,6 +3926,14 @@ impl ZoneRenderer {
         a
     }
 
+    /// Lets go of the skinned models whose address is not in `keep` (ours, not retail's: a cache policy). The
+    /// caller keeps the looks it still holds and the ones actors wear, so a look worn again finds its model here;
+    /// the rest would stay until the zone changes, and a long stay with gear swaps (each a new look) filled an 8 GB
+    /// card. Models still going up (`builds`) are not touched.
+    pub fn retain_models(&mut self, keep: &std::collections::HashSet<usize>) {
+        self.models.retain(|k, _| keep.contains(k));
+    }
+
     /// A skinned actor of a model. A new model goes up over the next frames under the copy budget; None until
     /// then (the actor is not drawn).
     pub fn skinned_actor(
