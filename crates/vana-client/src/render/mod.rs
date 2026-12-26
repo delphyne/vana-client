@@ -3928,14 +3928,21 @@ impl ZoneRenderer {
 
     /// The skinned model cache for the GPU memory census (Linux only; client/mod.rs logs it once a minute): the
     /// models on the GPU, their images' bytes with mips (as build_step uploads them), how many of them `in_use`
-    /// (the model addresses actors hold) names, and the models still going up. Nothing leaves `models` until the
-    /// zone's renderer goes, which this is here to measure.
+    /// (the model addresses actors hold) names, and the models still going up. retain_models trims it.
     #[cfg(target_os = "linux")]
     pub fn model_census(&self, gpu: &Gpu, in_use: &std::collections::HashSet<usize>) -> (usize, u64, usize, usize) {
         let bytes =
             self.models.values().flat_map(|(ch, _)| &ch.textures).map(|t| upload::texture_bytes(gpu, t, true)).sum();
         let used = self.models.keys().filter(|k| in_use.contains(k)).count();
         (self.models.len(), bytes, used, self.builds.len())
+    }
+
+    /// Lets go of the skinned models whose address is not in `keep` (ours, not retail's: a cache policy). The
+    /// caller keeps the looks it still holds and the ones actors wear, so a look worn again finds its model here;
+    /// the rest would stay until the zone changes, and a long stay with gear swaps (each a new look) filled an 8 GB
+    /// card. Models still going up (`builds`) are not touched.
+    pub fn retain_models(&mut self, keep: &std::collections::HashSet<usize>) {
+        self.models.retain(|k, _| keep.contains(k));
     }
 
     /// A skinned actor of a model. A new model goes up over the next frames under the copy budget; None until
