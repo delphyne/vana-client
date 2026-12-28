@@ -1168,24 +1168,38 @@ fn auto_sort(w: &mut World) {
     auto_sort_c(w, INVENTORY);
 }
 
+/// FUN_1021c7e0's two orders: by the record's key then id, or (`grouped`) identical ids next to their first.
+fn in_sort_order<T>(v: Vec<T>, grouped: bool, slot: impl Fn(&T) -> &Slot, key: impl Fn(&Slot) -> (u16, u16)) -> Vec<T> {
+    let mut v = v;
+    if !grouped {
+        v.sort_by_key(|x| key(slot(x)));
+        return v;
+    }
+    let mut out: Vec<T> = Vec::new();
+    for x in v {
+        match out.iter().rposition(|o| slot(o).id == slot(&x).id) {
+            Some(p) => out.insert(p + 1, x),
+            None => out.push(x),
+        }
+    }
+    out
+}
+
+/// Ours (not retail, whose lists are one container each): the rows of several containers in Auto-sort's order as one
+/// list. Only the list's order: no item changes container. The records are peeked, as this runs every frame.
+pub(super) fn sorted_across(w: &World, rows: Vec<(u8, Slot)>) -> Vec<(u8, Slot)> {
+    let info = w.item_info.as_ref();
+    let key = |s: &Slot| (info.and_then(|c| c.peek(s.id)).map_or(0xffff, |it| it.resource), s.id);
+    in_sort_order(rows, w.game.get(0xca) == 1, |r| &r.1, key)
+}
+
 /// FUN_1021c7e0 on a container; 0x03A {c} is sent again by the storage view's itmsortw (LAB_101f3780: two in all).
 pub(super) fn auto_sort_c(w: &mut World, c: u8) {
     let grouped = w.game.get(0xca) == 1;
     let info = w.item_info.clone();
     let key = |s: &Slot| (info.as_ref().and_then(|c| c.item(s.id)).map_or(0xffff, |it| it.resource), s.id);
-    let mut v = w.inv.viewed(c).into_iter().filter(|s| s.index != 0).collect::<Vec<_>>();
-    if grouped {
-        let mut out: Vec<Slot> = Vec::new();
-        for s in v {
-            match out.iter().rposition(|o| o.id == s.id) {
-                Some(p) => out.insert(p + 1, s),
-                None => out.push(s),
-            }
-        }
-        v = out;
-    } else {
-        v.sort_by_key(key);
-    }
+    let v = w.inv.viewed(c).into_iter().filter(|s| s.index != 0).collect::<Vec<_>>();
+    let v = in_sort_order(v, grouped, |s| s, key);
     let gil = w.inv.order.get(&c).is_some_and(|o| o.contains(&0));
     let order: Vec<u8> = gil.then_some(0).into_iter().chain(v.iter().map(|s| s.index)).collect();
     w.inv.order.insert(c, order);
@@ -2375,7 +2389,23 @@ mod charged_tests {
 
 #[cfg(test)]
 mod order_tests {
-    use super::Inventory;
+    use super::{Inventory, Slot, in_sort_order};
+
+    /// Rows of two containers sort as one list, each with its container and slot; identical items stay in container
+    /// order. Grouped, only the repeats move.
+    #[test]
+    fn containers_sort_as_one_list() {
+        let row = |c: u8, index: u8, id: u16| (c, Slot { index, id, count: 1, equipped: false, equipped_ex: false });
+        let rows = || vec![row(8, 1, 10), row(8, 2, 30), row(10, 1, 20), row(10, 2, 10), row(10, 3, 5)];
+        let order = |grouped| {
+            // The key runs against the ids but for 10 and 20, which share one and go by id.
+            let key = |s: &Slot| (if matches!(s.id, 10 | 20) { 50 } else { 100 - s.id }, s.id);
+            let v = in_sort_order(rows(), grouped, |r| &r.1, key);
+            v.iter().map(|(c, s)| (*c, s.index, s.id)).collect::<Vec<_>>()
+        };
+        assert_eq!(order(false), [(8, 1, 10), (10, 2, 10), (10, 1, 20), (8, 2, 30), (10, 3, 5)]);
+        assert_eq!(order(true), [(8, 1, 10), (10, 2, 10), (8, 2, 30), (10, 1, 20), (10, 3, 5)]);
+    }
 
     /// A zone's resend refills the kept order: refilled slots keep their places, new ones go last, and the settle
     /// drops the slots left empty in the loaded containers only.
