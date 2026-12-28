@@ -112,6 +112,7 @@ pub use retail::Source as RetroSource;
 pub use skin::{Skin, of as skin_of};
 pub use status::key as status_key;
 pub use storage::key as storage_key;
+pub(in crate::client) use storage::shown as storage_rows;
 use theme::{Art, LABEL, NAME, STRONG};
 pub use theme::{Theme, names as theme_names, sprite_pixels};
 

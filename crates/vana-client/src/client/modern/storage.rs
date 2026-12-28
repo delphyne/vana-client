@@ -90,6 +90,11 @@ fn rows(w: &World, b: &Storage, g: usize) -> Vec<(u8, Slot)> {
     if cs.len() > 1 && kept(w, &cs) { gitems::sorted_across(w, v) } else { v }
 }
 
+/// The open bag's rows as the view lists them (items.rs: the item details and ui.native.list).
+pub(in crate::client) fn shown(w: &World, b: &Storage) -> Vec<(u8, Slot)> {
+    rows(w, b, group(b.bank))
+}
+
 /// Used and room over a bag's parts.
 fn fill(w: &World, b: &Storage, g: usize) -> (usize, usize) {
     parts(w, b, g).into_iter().fold((0, 0), |(u, r), c| {
