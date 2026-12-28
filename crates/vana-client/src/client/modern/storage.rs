@@ -82,9 +82,12 @@ fn parts(w: &World, b: &Storage, g: usize) -> Vec<u8> {
     BAGS[g].1.iter().copied().filter(|&c| c == b.bank || matches!(c, 3 | BIN) || on(c)).collect()
 }
 
-/// A bag's rows over its parts.
+/// A bag's rows over its parts: one after the other, or with Auto-sort on, sorted as the one list they show as (the
+/// server sorts each container alone, and nothing moves between them for this).
 fn rows(w: &World, b: &Storage, g: usize) -> Vec<(u8, Slot)> {
-    parts(w, b, g).into_iter().flat_map(|c| gitems::store_rows(w, c).into_iter().map(move |s| (c, s))).collect()
+    let cs = parts(w, b, g);
+    let v = cs.iter().flat_map(|&c| gitems::store_rows(w, c).into_iter().map(move |s| (c, s))).collect();
+    if cs.len() > 1 && kept(w, &cs) { gitems::sorted_across(w, v) } else { v }
 }
 
 /// Used and room over a bag's parts.
