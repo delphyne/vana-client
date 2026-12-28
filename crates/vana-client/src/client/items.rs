@@ -889,6 +889,15 @@ pub fn bars(gu: &GameUi, w: &World, bars: &mut super::hudtop::BarText) {
     }
 }
 
+/// The bank side's rows with their containers, which its cursor counts: the container's, or in the modern view (ours)
+/// those of every part of its merged bag.
+fn bank_rows(w: &World, b: &Storage) -> Vec<(u8, Slot)> {
+    if w.modern {
+        return super::modern::storage_rows(w, b);
+    }
+    store_rows(w, b.bank).into_iter().map(|s| (b.bank, s)).collect()
+}
+
 /// The item info window's item from the open list (FUN_101f27a0 / FUN_101321d0): the slot under the cursor, mode 0
 /// for the inventory, mode 1 for the equipment grid or its candidates; (item, extdata, container, index, equipped,
 /// mode).
@@ -898,7 +907,8 @@ pub fn info_source(w: &World) -> Option<(u16, Option<[u8; 24]>, u8, u8, bool, u8
         Win::Items { .. } if item_prompt(w) => return None,
         // FUN_101dca80: the bin side shows its cursor row; mode 1 (130, 240) clears itemctrl.
         Win::Items { store: Some(b), .. } if b.on_bank || b.read_only => {
-            (store_rows(w, b.bank).get(b.scroll + b.cursor)?.clone(), b.bank, if b.qty.is_some() { 1 } else { 0 })
+            let (c, s) = bank_rows(w, b).get(b.scroll + b.cursor)?.clone();
+            (s, c, if b.qty.is_some() { 1 } else { 0 })
         }
         Win::Items { store: Some(b), scroll, cursor, .. } => {
             (store_rows(w, b.side).get(scroll + cursor)?.clone(), b.side, if b.qty.is_some() { 1 } else { 0 })
@@ -918,7 +928,7 @@ pub(in crate::client) fn native_list(w: &World) -> Option<(Vec<(u8, Slot)>, usiz
     let of = |bag: u8| store_rows(w, bag).into_iter().map(|s| (bag, s)).collect();
     match w.win.as_ref()? {
         Win::Items { store: Some(b), .. } if b.on_bank || b.read_only => {
-            Some((of(b.bank), b.scroll + b.cursor, b.scroll))
+            Some((bank_rows(w, b), b.scroll + b.cursor, b.scroll))
         }
         Win::Items { store: Some(b), scroll, cursor, .. } => Some((of(b.side), scroll + cursor, *scroll)),
         Win::Items { scroll, cursor, direct, .. } => Some((listed_at(w, *direct), scroll + cursor, *scroll)),
