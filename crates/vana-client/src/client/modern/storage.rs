@@ -2,7 +2,8 @@
 //! numbered ones merged (Mog Safe and Safe 2 one Mog Safe, Mog Wardrobe 1..8 one Mog Wardrobe; user, 2026-10-26),
 //! the chosen bag's items beside the inventory's. A click (or Ctrl-click) sends a stack to the other pane, a right
 //! click one of it, a Shift-click asks how many; a row dragged onto the other pane moves its stack (with Shift held,
-//! asks how many), the pane outlined teal where the drop is taken and red where it is not. Into a merged bag it goes to
+//! asks how many), the pane outlined teal where the drop is taken and red where it is not. A finger's drag scrolls the
+//! pane instead, and its tap sends the stack. Into a merged bag it goes to
 //! the first part with room that takes it. Retail's colours say what may move (equipped pieces, the moogle's bags away
 //! from it, non-gear into a wardrobe, installed furniture ...), and a refused row says why (ours). Nothing moves
 //! before the server does: a sent move shows as pending until the slot changes, and one the server ignores is
@@ -336,7 +337,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     }
                     egui::ScrollArea::vertical().id_salt(bank_side).max_height(tall).min_scrolled_height(tall).auto_shrink([false, true]).show(ui, |ui| {
                         for (k, name) in names.iter().enumerate() {
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), Sense::click_and_drag());
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.theme.row(ROW)), super::kit::carry_sense(m));
                             let (c, s) = if bank_side { (bag[k].0, &bag[k].1) } else { (gitems::INVENTORY, &inv[k]) };
                             let held_row = manual_held == Some((bank_side, c, s.index));
                             resp.dnd_set_drag_payload(Held { bank_side, k, c, index: s.index, id: s.id });
@@ -415,7 +416,12 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         if bazaar_held {
             ui.label(egui::RichText::new(super::items::BAZAAR_NOTE).size(m.theme.small).color(m.theme.color("gold")));
         }
-        ui.label(egui::RichText::new("Click or drag moves a stack across, right click one; Shift (or Shift+Enter) asks how many. Tab changes the bag, Num+ its sorting. Type to search every bag.").size(m.theme.small).color(m.theme.color("muted")));
+        let help = if m.theme.touch() {
+            "A tap moves a stack across. Type to search every bag."
+        } else {
+            "Click or drag moves a stack across, right click one; Shift (or Shift+Enter) asks how many. Tab changes the bag, Num+ its sorting. Type to search every bag."
+        };
+        ui.label(egui::RichText::new(help).size(m.theme.small).color(m.theme.color("muted")));
     });
     if let Some(f) = found {
         f.pick(w, p.gu);

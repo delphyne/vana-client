@@ -353,8 +353,7 @@ fn list(
     ui.add_space(4.0);
     // Under the rows, or it would take their taps.
     let dragged = super::kit::drag_wheel(ui, m, "equip", m.theme.row(ROW));
-    // A finger's drag over the rows scrolls them; a mouse's carries the piece.
-    let sense = if m.theme.touch() { Sense::click() } else { Sense::click_and_drag() };
+    let sense = super::kit::carry_sense(m);
     let top = ui.cursor().min;
     let list_on = v.focus == Focus::List;
     if v.rows.is_empty() {

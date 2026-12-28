@@ -255,6 +255,13 @@ pub fn drag_area(ui: &Ui, salt: &str, rect: Rect) {
     ui.data_mut(|d| d.insert_temp(id, rect));
 }
 
+/// Ours (not retail): what a list's row senses when a mouse's drag carries it (a piece of equipment, a stored stack). A
+/// finger's drag has to scroll the list, and egui gives a drag to the topmost widget that senses one, so for a finger
+/// the row takes taps only.
+pub fn carry_sense(m: &Modern) -> Sense {
+    if m.theme.touch() { Sense::click() } else { Sense::click_and_drag() }
+}
+
 /// The confirm and cancel buttons' names on the badges: the default layout's (client/gamepad.rs: A confirms, B
 /// cancels). A pad given another layout in the Controller window still shows these.
 pub const PAD_CONFIRM: &str = "A";
@@ -1187,6 +1194,75 @@ mod tests {
         };
         assert_eq!(run(vec2(0.0, 0.0)), (Some(1), 0.0));
         assert_eq!(run(vec2(0.0, 85.0)), (None, 2.0));
+    }
+
+    /// In a scroll area of rows that a mouse carries (the storage window's panes) a finger's drag scrolls and carries
+    /// nothing, its tap clicks the row, and a mouse's drag still carries the row.
+    #[test]
+    fn a_finger_scrolls_rows_a_mouse_carries() {
+        use crate::client::egui_pass;
+        let run = |finger: bool, to: egui::Vec2| {
+            let ctx = egui::Context::default();
+            egui_pass(&ctx, egui::RawInput::default(), |_| {});
+            let m = Modern::new(&ctx);
+            m.theme.set_finger(finger);
+            let (mut clicked, mut carried, mut offset, mut third) = (None, None, 0.0, Rect::NOTHING);
+            for k in 0..14 {
+                let mut raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 600.0))),
+                    time: Some(k as f64 / 60.0),
+                    ..Default::default()
+                };
+                // egui scrolls by a drag once it has seen a touch.
+                if k == 0 && finger {
+                    for phase in [egui::TouchPhase::Start, egui::TouchPhase::End] {
+                        raw.events.push(egui::Event::Touch {
+                            device_id: egui::TouchDeviceId(0),
+                            id: egui::TouchId(0),
+                            phase,
+                            pos: pos2(-1000.0, -1000.0),
+                            force: None,
+                        });
+                    }
+                }
+                let at = third.center() + to * ((k as f32 - 4.0) / 6.0).clamp(0.0, 1.0);
+                if k >= 3 {
+                    raw.events.push(egui::Event::PointerMoved(at));
+                }
+                if k == 4 || k == 11 {
+                    raw.events.push(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: k == 4,
+                        modifiers: Default::default(),
+                    });
+                }
+                egui_pass(&ctx, raw, |ui| {
+                    egui::Area::new(egui::Id::unique("panes")).movable(true).show(ui.ctx(), |ui| {
+                        let out = egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                            for n in 0..20usize {
+                                let (r, resp) = ui.allocate_exact_size(vec2(300.0, 40.0), carry_sense(&m));
+                                resp.dnd_set_drag_payload(n);
+                                if n == 2 && k == 2 {
+                                    third = r;
+                                }
+                                if resp.clicked() {
+                                    clicked = Some(n);
+                                }
+                            }
+                        });
+                        if k == 10 {
+                            offset = out.state.clamped_offset().y;
+                            carried = egui::DragAndDrop::payload::<usize>(ui.ctx()).map(|n| *n);
+                        }
+                    });
+                });
+            }
+            (clicked, carried, offset > 20.0)
+        };
+        assert_eq!(run(true, vec2(0.0, -80.0)), (None, None, true));
+        assert_eq!(run(true, vec2(0.0, 0.0)), (Some(2), None, false));
+        assert_eq!(run(false, vec2(0.0, -80.0)), (None, Some(2), false));
     }
 
     #[test]
