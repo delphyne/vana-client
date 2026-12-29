@@ -60,6 +60,7 @@ pub mod shot;
 mod social;
 mod status;
 mod storage;
+mod storefilter;
 mod tabs;
 mod theme;
 
@@ -96,7 +97,8 @@ pub use retail::Source as RetroSource;
 pub use skin::{Skin, of as skin_of};
 pub use status::key as status_key;
 pub use storage::key as storage_key;
-pub(in crate::client) use storage::shown as storage_rows;
+pub(in crate::client) use storage::{shown as storage_rows, shown_inventory as storage_inventory};
+pub use storefilter::{Filter as StoreFilter, Focus as StoreFocus};
 use theme::{Art, LABEL, NAME, STRONG};
 pub use theme::{Theme, names as theme_names, sprite_pixels};
 
