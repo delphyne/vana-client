@@ -348,7 +348,8 @@ Milestone 1:
   list); closing it comes back to the moogle's menu. Each pane has Auto-sort / Manual Sort (Num+ reaches them):
   Auto-sort sorts its bag (every part) and keeps it sorted as items come in (config auto_sort, saved); Manual Sort
   stops that and puts rows in order by hand (pick a row, then the row to put it at, within one part of a merged bag;
-  Escape or Manual Sort ends it).
+  Escape or Manual Sort ends it). Over the panes a filter line (storefilter.rs; Num+ after the sorting's): Job, Slot and
+  up to our level narrow both panes to the gear that fits; Manual Sort is off meanwhile.
 - Plate badges: the approved SVG set (assets/modern/badges) in place of retail's glyphs; the pearl tinted by its
   linkshell; rank stars, the recruiter star in its orb, the master stars above.
 - Icons: batches 1 and 2 (131) redrawn in VectorCraft and approved.

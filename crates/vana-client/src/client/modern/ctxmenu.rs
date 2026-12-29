@@ -265,6 +265,8 @@ fn away(bank: u8) -> Storage {
         pending: None,
         note: None,
         waiting: None,
+        filter: Default::default(),
+        filter_focus: None,
     }
 }
 

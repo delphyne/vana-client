@@ -371,6 +371,9 @@ pub struct Storage {
     pub note: Option<&'static str>,
     /// Modern: the next move, held until the last has settled (the net thread then holds it for the send gate).
     pub waiting: Option<Waiting>,
+    /// Modern (not retail): the filter over both panes, and its line while it is in use (Num+ after the sorting's).
+    pub filter: super::modern::StoreFilter,
+    pub filter_focus: Option<super::modern::StoreFocus>,
 }
 
 /// A move held until the last has settled (modern, not retail): the bag shown when it was made (its tab may change
@@ -889,6 +892,20 @@ pub fn bars(gu: &GameUi, w: &World, bars: &mut super::hudtop::BarText) {
     }
 }
 
+/// The bank side's rows with their containers, which its cursor counts: the container's, or in the modern view (ours)
+/// those of every part of its merged bag.
+fn bank_rows(w: &World, b: &Storage) -> Vec<(u8, Slot)> {
+    if w.modern {
+        return super::modern::storage_rows(w, b);
+    }
+    store_rows(w, b.bank).into_iter().map(|s| (b.bank, s)).collect()
+}
+
+/// The inventory side's rows, which its cursor counts: the container's, in the modern view (ours) by its filter.
+fn side_rows(w: &World, b: &Storage) -> Vec<Slot> {
+    if w.modern { super::modern::storage_inventory(w, b) } else { store_rows(w, b.side) }
+}
+
 /// The item info window's item from the open list (FUN_101f27a0 / FUN_101321d0): the slot under the cursor, mode 0
 /// for the inventory, mode 1 for the equipment grid or its candidates; (item, extdata, container, index, equipped,
 /// mode).
@@ -898,10 +915,11 @@ pub fn info_source(w: &World) -> Option<(u16, Option<[u8; 24]>, u8, u8, bool, u8
         Win::Items { .. } if item_prompt(w) => return None,
         // FUN_101dca80: the bin side shows its cursor row; mode 1 (130, 240) clears itemctrl.
         Win::Items { store: Some(b), .. } if b.on_bank || b.read_only => {
-            (store_rows(w, b.bank).get(b.scroll + b.cursor)?.clone(), b.bank, if b.qty.is_some() { 1 } else { 0 })
+            let (c, s) = bank_rows(w, b).get(b.scroll + b.cursor)?.clone();
+            (s, c, if b.qty.is_some() { 1 } else { 0 })
         }
         Win::Items { store: Some(b), scroll, cursor, .. } => {
-            (store_rows(w, b.side).get(scroll + cursor)?.clone(), b.side, if b.qty.is_some() { 1 } else { 0 })
+            (side_rows(w, b).get(scroll + cursor)?.clone(), b.side, if b.qty.is_some() { 1 } else { 0 })
         }
         Win::Items { scroll, cursor, direct, .. } => {
             let (c, s) = listed_at(w, *direct).get(scroll + cursor)?.clone();
@@ -915,12 +933,13 @@ pub fn info_source(w: &World) -> Option<(u16, Option<[u8; 24]>, u8, u8, bool, u8
 /// The open item list for mods (ui.native.list): its rows with their containers (the item list's temporary rows are
 /// container 3's), cursor and top.
 pub(in crate::client) fn native_list(w: &World) -> Option<(Vec<(u8, Slot)>, usize, usize)> {
-    let of = |bag: u8| store_rows(w, bag).into_iter().map(|s| (bag, s)).collect();
     match w.win.as_ref()? {
         Win::Items { store: Some(b), .. } if b.on_bank || b.read_only => {
-            Some((of(b.bank), b.scroll + b.cursor, b.scroll))
+            Some((bank_rows(w, b), b.scroll + b.cursor, b.scroll))
         }
-        Win::Items { store: Some(b), scroll, cursor, .. } => Some((of(b.side), scroll + cursor, *scroll)),
+        Win::Items { store: Some(b), scroll, cursor, .. } => {
+            Some((side_rows(w, b).into_iter().map(|s| (b.side, s)).collect(), scroll + cursor, *scroll))
+        }
         Win::Items { scroll, cursor, direct, .. } => Some((listed_at(w, *direct), scroll + cursor, *scroll)),
         Win::Equip(_) => None,
     }
@@ -1168,24 +1187,38 @@ fn auto_sort(w: &mut World) {
     auto_sort_c(w, INVENTORY);
 }
 
+/// FUN_1021c7e0's two orders: by the record's key then id, or (`grouped`) identical ids next to their first.
+fn in_sort_order<T>(v: Vec<T>, grouped: bool, slot: impl Fn(&T) -> &Slot, key: impl Fn(&Slot) -> (u16, u16)) -> Vec<T> {
+    let mut v = v;
+    if !grouped {
+        v.sort_by_key(|x| key(slot(x)));
+        return v;
+    }
+    let mut out: Vec<T> = Vec::new();
+    for x in v {
+        match out.iter().rposition(|o| slot(o).id == slot(&x).id) {
+            Some(p) => out.insert(p + 1, x),
+            None => out.push(x),
+        }
+    }
+    out
+}
+
+/// Ours (not retail, whose lists are one container each): the rows of several containers in Auto-sort's order as one
+/// list. Only the list's order: no item changes container. The records are peeked, as this runs every frame.
+pub(super) fn sorted_across(w: &World, rows: Vec<(u8, Slot)>) -> Vec<(u8, Slot)> {
+    let info = w.item_info.as_ref();
+    let key = |s: &Slot| (info.and_then(|c| c.peek(s.id)).map_or(0xffff, |it| it.resource), s.id);
+    in_sort_order(rows, w.game.get(0xca) == 1, |r| &r.1, key)
+}
+
 /// FUN_1021c7e0 on a container; 0x03A {c} is sent again by the storage view's itmsortw (LAB_101f3780: two in all).
 pub(super) fn auto_sort_c(w: &mut World, c: u8) {
     let grouped = w.game.get(0xca) == 1;
     let info = w.item_info.clone();
     let key = |s: &Slot| (info.as_ref().and_then(|c| c.item(s.id)).map_or(0xffff, |it| it.resource), s.id);
-    let mut v = w.inv.viewed(c).into_iter().filter(|s| s.index != 0).collect::<Vec<_>>();
-    if grouped {
-        let mut out: Vec<Slot> = Vec::new();
-        for s in v {
-            match out.iter().rposition(|o| o.id == s.id) {
-                Some(p) => out.insert(p + 1, s),
-                None => out.push(s),
-            }
-        }
-        v = out;
-    } else {
-        v.sort_by_key(key);
-    }
+    let v = w.inv.viewed(c).into_iter().filter(|s| s.index != 0).collect::<Vec<_>>();
+    let v = in_sort_order(v, grouped, |s| s, key);
     let gil = w.inv.order.get(&c).is_some_and(|o| o.contains(&0));
     let order: Vec<u8> = gil.then_some(0).into_iter().chain(v.iter().map(|s| s.index)).collect();
     w.inv.order.insert(c, order);
@@ -1482,6 +1515,8 @@ fn open_view_n(w: &mut World, bank: u8, at_moogle: bool, nomad: bool, read_only:
         pending: None,
         note: None,
         waiting: None,
+        filter: Default::default(),
+        filter_focus: None,
     };
     match &mut w.win {
         Some(Win::Items { store, sort, direct: false, .. }) if from_menu => {
@@ -1685,9 +1720,18 @@ pub(super) fn send_move_held(w: &World, from: u8, to: u8, index: u8, n: u32) {
 }
 
 /// Num+ in the storage view (FUN_101db690 case 8): itmsortw for the focused side, SE 0013; nothing for the bin or the
-/// read-only list.
+/// read-only list. The modern view's (ours) goes on to its filter line, which those have too.
 pub fn store_num_plus(w: &mut World) {
     let Some(Win::Items { store: Some(st), .. }) = &mut w.win else { return };
+    if w.modern && st.qty.is_none() && st.manual.is_none() {
+        let sorts = st.bank != BIN && !st.read_only;
+        let was = st.filter_focus.take();
+        if was.is_some() || st.sortw.is_some() || !sorts {
+            (st.sortw, st.filter_focus) = (None, was.is_none().then(Default::default));
+            w.sounds.push(crate::audio::Ui::Close as u32);
+            return;
+        }
+    }
     if st.bank == BIN || st.read_only || st.qty.is_some() || st.manual.is_some() {
         return;
     }
@@ -2375,7 +2419,23 @@ mod charged_tests {
 
 #[cfg(test)]
 mod order_tests {
-    use super::Inventory;
+    use super::{Inventory, Slot, in_sort_order};
+
+    /// Rows of two containers sort as one list, each with its container and slot; identical items stay in container
+    /// order. Grouped, only the repeats move.
+    #[test]
+    fn containers_sort_as_one_list() {
+        let row = |c: u8, index: u8, id: u16| (c, Slot { index, id, count: 1, equipped: false, equipped_ex: false });
+        let rows = || vec![row(8, 1, 10), row(8, 2, 30), row(10, 1, 20), row(10, 2, 10), row(10, 3, 5)];
+        let order = |grouped| {
+            // The key runs against the ids but for 10 and 20, which share one and go by id.
+            let key = |s: &Slot| (if matches!(s.id, 10 | 20) { 50 } else { 100 - s.id }, s.id);
+            let v = in_sort_order(rows(), grouped, |r| &r.1, key);
+            v.iter().map(|(c, s)| (*c, s.index, s.id)).collect::<Vec<_>>()
+        };
+        assert_eq!(order(false), [(8, 1, 10), (10, 2, 10), (10, 1, 20), (8, 2, 30), (10, 3, 5)]);
+        assert_eq!(order(true), [(8, 1, 10), (10, 2, 10), (8, 2, 30), (10, 1, 20), (10, 3, 5)]);
+    }
 
     /// A zone's resend refills the kept order: refilled slots keep their places, new ones go last, and the settle
     /// drops the slots left empty in the loaded containers only.
