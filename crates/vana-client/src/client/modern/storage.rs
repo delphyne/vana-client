@@ -12,7 +12,7 @@
 
 use super::super::World;
 use super::super::items::{self as gitems, Pending, Qty, SortW, Storage, Waiting, Win};
-use super::{Panels, Title};
+use super::{Panels, Title, storefilter};
 use crate::audio::Ui as Se;
 use crate::inventory::{Slot, TINT_DIM, TINT_WHITE};
 use egui::{Align2, Color32, FontId, Rect, Sense, pos2, vec2};
@@ -82,11 +82,12 @@ fn parts(w: &World, b: &Storage, g: usize) -> Vec<u8> {
     BAGS[g].1.iter().copied().filter(|&c| c == b.bank || matches!(c, 3 | BIN) || on(c)).collect()
 }
 
-/// A bag's rows over its parts: one after the other, or with Auto-sort on, sorted as the one list they show as (the
-/// server sorts each container alone, and nothing moves between them for this).
+/// A bag's rows over its parts, those the filter lets through: one after the other, or with Auto-sort on, sorted as the
+/// one list they show as (the server sorts each container alone, and nothing moves between them for this).
 fn rows(w: &World, b: &Storage, g: usize) -> Vec<(u8, Slot)> {
     let cs = parts(w, b, g);
     let v = cs.iter().flat_map(|&c| gitems::store_rows(w, c).into_iter().map(move |s| (c, s))).collect();
+    let v = b.filter.keep(w, v, |(_, s): &(u8, Slot)| s.id);
     if cs.len() > 1 && kept(w, &cs) { gitems::sorted_across(w, v) } else { v }
 }
 
@@ -95,7 +96,12 @@ pub(in crate::client) fn shown(w: &World, b: &Storage) -> Vec<(u8, Slot)> {
     rows(w, b, group(b.bank))
 }
 
-/// Used and room over a bag's parts.
+/// The inventory pane's rows: those the filter lets through (items.rs: as `shown`).
+pub(in crate::client) fn shown_inventory(w: &World, b: &Storage) -> Vec<Slot> {
+    b.filter.keep(w, gitems::store_rows(w, gitems::INVENTORY), |s| s.id)
+}
+
+/// Used and room over a bag's parts, whatever the filter hides.
 fn fill(w: &World, b: &Storage, g: usize) -> (usize, usize) {
     parts(w, b, g).into_iter().fold((0, 0), |(u, r), c| {
         (u + gitems::store_rows(w, c).len(), r + (w.inv.sizes[c as usize] as usize).saturating_sub(1))
@@ -125,8 +131,7 @@ fn places(w: &World) -> Vec<(Option<usize>, usize, u8, Slot)> {
     let Some((b, ..)) = view(w) else { return Vec::new() };
     let g = group(b.bank);
     let bag = |g: usize| rows(w, &b, g).into_iter().enumerate().map(move |(k, (c, s))| (Some(g), k, c, s));
-    let inv =
-        gitems::store_rows(w, gitems::INVENTORY).into_iter().enumerate().map(|(k, s)| (None, k, gitems::INVENTORY, s));
+    let inv = shown_inventory(w, &b).into_iter().enumerate().map(|(k, s)| (None, k, gitems::INVENTORY, s));
     let others: Vec<_> = bags(w, &b).into_iter().filter(|&o| o != g).flat_map(bag).collect();
     bag(g).chain(inv).chain(others).collect()
 }
@@ -229,6 +234,7 @@ struct Mouse {
     qty_key: Option<egui::Key>,
     /// A pane's sort switch: its side and 1 Auto-sort / 2 Manual Sort.
     sort: Option<(bool, u16)>,
+    filter: Option<storefilter::Act>,
 }
 
 pub fn draw(p: &mut Panels, w: &mut World) {
@@ -242,7 +248,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let g = group(b.bank);
     let tabs = bags(w, &b);
     let bag = rows(w, &b, g);
-    let inv = gitems::store_rows(w, gitems::INVENTORY);
+    let inv = shown_inventory(w, &b);
     let first = BAGS[g].1[0];
     let open = open_parts(w, &b, g);
     let why_bag: Vec<Option<&'static str>> = bag.iter().map(|(c, s)| refusal(w, &b, g, &open, true, *c, s)).collect();
@@ -309,8 +315,14 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     let manual_held = b.manual.and_then(|(side, h)| h.map(|i| (side, b.held_part, i)));
     let mut mouse = Mouse::default();
     let mut found = super::lists::found(p, w, "storage");
-    let bag_title = format!("{}  {used} / {room}", BAGS[g].0);
-    let inv_title = format!("Inventory  {} / {inv_room}", inv.len());
+    let inv_used = gitems::store_rows(w, gitems::INVENTORY).len();
+    let title = |name: &str, shown: usize, used: usize, room: usize| {
+        let some = if b.filter.on() { format!("{shown} shown, ") } else { String::new() };
+        format!("{name}  {some}{used} / {room}")
+    };
+    let bag_title = title(BAGS[g].0, bag.len(), used, room);
+    let inv_title = title("Inventory", inv.len(), inv_used, inv_room);
+    let my_level = storefilter::level(w, b.filter.job);
     p.panel("window", Some(Title { icon: Some("icons/mog_safe"), text: "Storage", note: b.read_only.then_some("Away from the moogle"), name: false }), 720.0, |ui| {
         let labels: Vec<&str> = tabs.iter().map(|&k| BAGS[k].0).collect();
         for (i, resp) in super::tabs::strip(ui, m, "storage tabs", &labels, tabs.iter().position(|&k| k == g), None).into_iter().enumerate() {
@@ -319,6 +331,8 @@ pub fn draw(p: &mut Panels, w: &mut World) {
             }
         }
         ui.add_space(8.0);
+        mouse.filter = storefilter::draw(ui, m, b.filter, b.filter_focus, my_level, b.qty.is_some());
+        ui.add_space(6.0);
         ui.horizontal_top(|ui| {
             let lists = [(true, bag_title, &bag_names, &bag_icons, &tints_bag, &why_bag, bcur), (false, inv_title, &inv_names, &inv_icons, &tints_inv, &why_inv, icur)];
             for (bank_side, title, names, icons, tints, whys, cur) in lists {
@@ -332,7 +346,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         for (child, label, on) in [(1u16, "Auto-sort", auto_on), (2, "Manual Sort", manual_on)] {
-                            let s = super::kit::Btn { lit: on && !sort_off, cursor: sort_cursor == Some(child), off: sort_off };
+                            let s = super::kit::Btn { lit: on && !sort_off, cursor: sort_cursor == Some(child), off: sort_off || (child == 2 && b.filter.on()) };
                             if super::kit::clicked(&super::kit::button(ui, m, label, 0.0, s), s) {
                                 mouse.sort = Some((bank_side, child));
                             }
@@ -388,7 +402,8 @@ pub fn draw(p: &mut Panels, w: &mut World) {
                             ui.add_space(2.0);
                         }
                         if names.is_empty() {
-                            ui.label(egui::RichText::new("Empty.").size(m.theme.ui).color(m.theme.color("muted")));
+                            let none = if b.filter.on() { "Nothing here fits the filter." } else { "Empty." };
+                            ui.label(egui::RichText::new(none).size(m.theme.ui).color(m.theme.color("muted")));
                         }
                     });
                 });
@@ -428,7 +443,7 @@ pub fn draw(p: &mut Panels, w: &mut World) {
         let help = if m.theme.touch() {
             "A tap moves a stack across. Type to search every bag."
         } else {
-            "Click or drag moves a stack across, right click one; Shift (or Shift+Enter) asks how many. Tab changes the bag, Num+ its sorting. Type to search every bag."
+            "Click or drag moves a stack across, right click one; Shift (or Shift+Enter) asks how many. Tab changes the bag, Num+ its sorting and the filter. Type to search every bag."
         };
         ui.label(egui::RichText::new(help).size(m.theme.small).color(m.theme.color("muted")));
         });
@@ -453,6 +468,13 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     if let Some(k) = mouse.qty_key {
         key(w, k, false);
     }
+    if let Some(a) = mouse.filter {
+        filter_act(w, a);
+        // A click leaves the keys on the list, unless it opened a choice.
+        if let Some(b) = store_mut(w) {
+            b.filter_focus = b.filter_focus.filter(|f| f.option.is_some());
+        }
+    }
     if let Some((bank_side, child)) = mouse.sort {
         if child == 1 { sort_auto(w, bank_side) } else { sort_manual(w, bank_side) }
     }
@@ -471,6 +493,35 @@ pub fn draw(p: &mut Panels, w: &mut World) {
     if let Some((h, how)) = mouse.drop.filter(|_| manual.is_none()) {
         dropped(w, h, how);
     }
+}
+
+/// The filter line's clicks and keys. A new filter puts both cursors on the top row and ends Manual Sort, whose rows
+/// are the whole list's.
+fn filter_act(w: &mut World, a: storefilter::Act) {
+    use storefilter::Act;
+    let Some(b) = store_mut(w) else { return };
+    b.sortw = None;
+    let se = match a {
+        Act::Move(f) => {
+            let opened = f.option.is_some() != b.filter_focus.is_some_and(|o| o.option.is_some());
+            b.filter_focus = Some(f);
+            if opened { Se::Select } else { Se::Cursor }
+        }
+        Act::Set(f) => {
+            // The keys stay on the button they were on.
+            b.filter_focus = b.filter_focus.map(|o| storefilter::Focus { option: None, ..o });
+            (b.filter, b.manual, b.note, b.scroll, b.cursor) = (f, None, None, 0, 0);
+            if let Some(Win::Items { scroll, cursor, .. }) = w.win.as_mut() {
+                (*scroll, *cursor) = (0, 0);
+            }
+            Se::Select
+        }
+        Act::Leave => {
+            b.filter_focus = None;
+            Se::Cancel
+        }
+    };
+    w.sounds.push(se as u32);
 }
 
 /// The containers a pane's sort switch works on: the bag's parts (not Temporary or the bin), or the inventory; none
@@ -506,7 +557,7 @@ fn sort_auto(w: &mut World, bank_side: bool) {
         if b.manual.is_some_and(|m| m.0 == bank_side) {
             b.manual = None;
         }
-        (b.sortw, b.note) = (None, None);
+        (b.sortw, b.filter_focus, b.note) = (None, None, None);
     }
     w.sounds.push(Se::Select as u32);
 }
@@ -522,6 +573,9 @@ fn sort_manual(w: &mut World, bank_side: bool) {
         w.sounds.push(Se::Cancel as u32);
         return;
     }
+    if b.filter.on() {
+        return refuse(w, "Manual Sort needs the whole list: clear the filter first.");
+    }
     let cs = sort_parts(w, &b, bank_side);
     if cs.is_empty() {
         return refuse(w, "This list doesn't sort here.");
@@ -531,6 +585,7 @@ fn sort_manual(w: &mut World, bank_side: bool) {
     }
     if let Some(b) = store_mut(w) {
         (b.manual, b.sortw, b.note, b.on_bank) = (Some((bank_side, None)), None, None, bank_side);
+        b.filter_focus = None;
     }
     w.sounds.push(Se::Select as u32);
 }
@@ -543,7 +598,7 @@ fn manual_pick(w: &mut World, bank_side: bool, k: usize) {
     let row = if bank_side {
         rows(w, &b, group(b.bank)).into_iter().nth(k)
     } else {
-        gitems::store_rows(w, gitems::INVENTORY).into_iter().nth(k).map(|s| (gitems::INVENTORY, s))
+        shown_inventory(w, &b).into_iter().nth(k).map(|s| (gitems::INVENTORY, s))
     };
     let Some((c, s)) = row else { return };
     set_cursor(w, bank_side, k);
@@ -574,7 +629,7 @@ fn dropped(w: &mut World, h: Held, how: How) {
     let side: Vec<(u8, Slot)> = if h.bank_side {
         rows(w, &b, group(b.bank))
     } else {
-        gitems::store_rows(w, gitems::INVENTORY).into_iter().map(|s| (gitems::INVENTORY, s)).collect()
+        shown_inventory(w, &b).into_iter().map(|s| (gitems::INVENTORY, s)).collect()
     };
     let at = if side.get(h.k).is_some_and(|(c, s)| (*c, s.index, s.id) == (h.c, h.index, h.id)) {
         Some(h.k)
@@ -640,14 +695,18 @@ fn store_mut(w: &mut World) -> Option<&mut Storage> {
     }
 }
 
-/// Another bag: its first part, the cursor on its top.
+/// Another bag: its first part, the cursor on its top; the filter stays.
 fn switch(w: &mut World, g: usize) {
     if w.viewhouse.is_some() {
         let open = super::super::viewhouse::open_containers(w);
         if let Some(child) =
             BAGS[g].1.iter().find(|c| open.contains(c)).and_then(|&c| super::super::viewhouse::child_of(c))
         {
+            let filter = view(w).map(|(b, ..)| b.filter);
             super::super::viewhouse::open_row(w, child);
+            if let (Some(b), Some(filter)) = (store_mut(w), filter) {
+                b.filter = filter;
+            }
         }
         return;
     }
@@ -655,7 +714,7 @@ fn switch(w: &mut World, g: usize) {
         && group(b.bank) != g
     {
         (b.bank, b.scroll, b.cursor, b.on_bank, b.qty, b.note) = (BAGS[g].1[0], 0, 0, true, None, None);
-        (b.manual, b.sortw) = (None, None);
+        (b.manual, b.sortw, b.filter_focus) = (None, None, None);
         w.sounds.push(Se::Cursor as u32);
     }
 }
@@ -663,7 +722,7 @@ fn switch(w: &mut World, g: usize) {
 /// The cursor onto row `k` of a side (kept as scroll 0, cursor k).
 fn set_cursor(w: &mut World, bank_side: bool, k: usize) {
     if let Some(Win::Items { store: Some(b), scroll, cursor, .. }) = w.win.as_mut() {
-        b.on_bank = bank_side;
+        (b.on_bank, b.filter_focus) = (bank_side, None);
         if bank_side {
             (b.scroll, b.cursor) = (0, k);
         } else {
@@ -680,7 +739,7 @@ fn take(w: &mut World, bank_side: bool, k: usize, how: How) {
     let found = if bank_side {
         rows(w, &b, g).into_iter().nth(k)
     } else {
-        gitems::store_rows(w, gitems::INVENTORY).into_iter().nth(k).map(|s| (gitems::INVENTORY, s))
+        shown_inventory(w, &b).into_iter().nth(k).map(|s| (gitems::INVENTORY, s))
     };
     let Some((c, s)) = found else { return };
     let open = open_parts(w, &b, g);
@@ -778,9 +837,10 @@ fn qty_act(w: &mut World, a: QtyAct) {
     }
 }
 
-/// The view's keys: Left / Right the side, Up / Down the row, Enter moves its stack across (Shift+Enter asks how many),
-/// Tab the next bag, Escape closes (retail's). With the quantity strip up, itemctrl's keys: Up / Down one, Right 1,
-/// Left all, Enter moves, Escape cancels. True when taken.
+/// The view's keys: Left / Right the side, Up / Down the row, Enter moves its stack across (Shift+Enter asks how
+/// many), Tab the next bag, Escape closes (retail's). Num+ (items.rs) goes to the sort switch, then the filter line.
+/// With the quantity strip up, itemctrl's keys: Up / Down one, Right 1, Left all, Enter moves, Escape cancels. True
+/// when taken.
 pub fn key(w: &mut World, key: egui::Key, shift: bool) -> bool {
     if !w.modern {
         return false;
@@ -800,7 +860,16 @@ pub fn key(w: &mut World, key: egui::Key, shift: bool) -> bool {
         return true;
     }
     let g = group(b.bank);
-    let (bn, inn) = (rows(w, &b, g).len(), gitems::store_rows(w, gitems::INVENTORY).len());
+    let (bn, inn) = (rows(w, &b, g).len(), shown_inventory(w, &b).len());
+    // The filter line Num+ focused (or a click opened); Tab still changes the bag.
+    if let Some(f) = b.filter_focus
+        && key != K::Tab
+    {
+        if let Some(a) = b.filter.key(f, key) {
+            filter_act(w, a);
+        }
+        return true;
+    }
     // The sort switch Num+ focused: Left / Right (or Up / Down) between Auto-sort and Manual Sort, Enter takes one.
     if let Some(sw) = b.sortw {
         match key {

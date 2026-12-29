@@ -371,6 +371,9 @@ pub struct Storage {
     pub note: Option<&'static str>,
     /// Modern: the next move, held until the last has settled (the net thread then holds it for the send gate).
     pub waiting: Option<Waiting>,
+    /// Modern (not retail): the filter over both panes, and its line while it is in use (Num+ after the sorting's).
+    pub filter: super::modern::StoreFilter,
+    pub filter_focus: Option<super::modern::StoreFocus>,
 }
 
 /// A move held until the last has settled (modern, not retail): the bag shown when it was made (its tab may change
@@ -898,6 +901,11 @@ fn bank_rows(w: &World, b: &Storage) -> Vec<(u8, Slot)> {
     store_rows(w, b.bank).into_iter().map(|s| (b.bank, s)).collect()
 }
 
+/// The inventory side's rows, which its cursor counts: the container's, in the modern view (ours) by its filter.
+fn side_rows(w: &World, b: &Storage) -> Vec<Slot> {
+    if w.modern { super::modern::storage_inventory(w, b) } else { store_rows(w, b.side) }
+}
+
 /// The item info window's item from the open list (FUN_101f27a0 / FUN_101321d0): the slot under the cursor, mode 0
 /// for the inventory, mode 1 for the equipment grid or its candidates; (item, extdata, container, index, equipped,
 /// mode).
@@ -911,7 +919,7 @@ pub fn info_source(w: &World) -> Option<(u16, Option<[u8; 24]>, u8, u8, bool, u8
             (s, c, if b.qty.is_some() { 1 } else { 0 })
         }
         Win::Items { store: Some(b), scroll, cursor, .. } => {
-            (store_rows(w, b.side).get(scroll + cursor)?.clone(), b.side, if b.qty.is_some() { 1 } else { 0 })
+            (side_rows(w, b).get(scroll + cursor)?.clone(), b.side, if b.qty.is_some() { 1 } else { 0 })
         }
         Win::Items { scroll, cursor, direct, .. } => {
             let (c, s) = listed_at(w, *direct).get(scroll + cursor)?.clone();
@@ -925,12 +933,13 @@ pub fn info_source(w: &World) -> Option<(u16, Option<[u8; 24]>, u8, u8, bool, u8
 /// The open item list for mods (ui.native.list): its rows with their containers (the item list's temporary rows are
 /// container 3's), cursor and top.
 pub(in crate::client) fn native_list(w: &World) -> Option<(Vec<(u8, Slot)>, usize, usize)> {
-    let of = |bag: u8| store_rows(w, bag).into_iter().map(|s| (bag, s)).collect();
     match w.win.as_ref()? {
         Win::Items { store: Some(b), .. } if b.on_bank || b.read_only => {
             Some((bank_rows(w, b), b.scroll + b.cursor, b.scroll))
         }
-        Win::Items { store: Some(b), scroll, cursor, .. } => Some((of(b.side), scroll + cursor, *scroll)),
+        Win::Items { store: Some(b), scroll, cursor, .. } => {
+            Some((side_rows(w, b).into_iter().map(|s| (b.side, s)).collect(), scroll + cursor, *scroll))
+        }
         Win::Items { scroll, cursor, direct, .. } => Some((listed_at(w, *direct), scroll + cursor, *scroll)),
         Win::Equip(_) => None,
     }
@@ -1506,6 +1515,8 @@ fn open_view_n(w: &mut World, bank: u8, at_moogle: bool, nomad: bool, read_only:
         pending: None,
         note: None,
         waiting: None,
+        filter: Default::default(),
+        filter_focus: None,
     };
     match &mut w.win {
         Some(Win::Items { store, sort, direct: false, .. }) if from_menu => {
@@ -1709,9 +1720,18 @@ pub(super) fn send_move_held(w: &World, from: u8, to: u8, index: u8, n: u32) {
 }
 
 /// Num+ in the storage view (FUN_101db690 case 8): itmsortw for the focused side, SE 0013; nothing for the bin or the
-/// read-only list.
+/// read-only list. The modern view's (ours) goes on to its filter line, which those have too.
 pub fn store_num_plus(w: &mut World) {
     let Some(Win::Items { store: Some(st), .. }) = &mut w.win else { return };
+    if w.modern && st.qty.is_none() && st.manual.is_none() {
+        let sorts = st.bank != BIN && !st.read_only;
+        let was = st.filter_focus.take();
+        if was.is_some() || st.sortw.is_some() || !sorts {
+            (st.sortw, st.filter_focus) = (None, was.is_none().then(Default::default));
+            w.sounds.push(crate::audio::Ui::Close as u32);
+            return;
+        }
+    }
     if st.bank == BIN || st.read_only || st.qty.is_some() || st.manual.is_some() {
         return;
     }

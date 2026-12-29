@@ -375,7 +375,7 @@ pub struct Gm {
 }
 
 /// lsb's xi.job names, by id from 1.
-const JOBS: [&str; 22] = [
+pub(super) const JOBS: [&str; 22] = [
     "WAR", "MNK", "WHM", "BLM", "RDM", "THF", "PLD", "DRK", "BST", "BRD", "RNG", "SAM", "NIN", "DRG", "SMN", "BLU",
     "COR", "PUP", "DNC", "SCH", "GEO", "RUN",
 ];
