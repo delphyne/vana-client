@@ -557,6 +557,18 @@ impl Texture {
             .clone()
     }
 
+    /// The pixels, if they are held decoded.
+    pub fn held_rgba(&self) -> Option<std::sync::Arc<Vec<u8>>> {
+        self.pixels().clone()
+    }
+
+    /// `n` rows of pixels from row `y` (a multiple of 4), decoded from the DXT blocks and not kept.
+    pub fn decode_rows(&self, y: u32, n: u32) -> Vec<u8> {
+        let Some((dxt3, b)) = &self.dxt else { return vec![0; (self.width * n * 4) as usize] };
+        let at = (y / 4 * self.width.div_ceil(4)) as usize * if *dxt3 { 16 } else { 8 };
+        decode_dxt(b.get(at..).unwrap_or_default(), self.width, n, *dxt3)
+    }
+
     pub fn rgba_mut(&mut self) -> &mut Vec<u8> {
         self.rgba();
         self.edited = true;

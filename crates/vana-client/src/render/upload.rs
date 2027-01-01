@@ -69,29 +69,13 @@ impl Gpu {
     }
 }
 
-/// Level 0's bytes: the file's DXT blocks, or the decoded pixels.
-pub enum Level0<'a> {
-    Blocks(&'a [u8]),
-    Pixels(std::sync::Arc<Vec<u8>>),
-}
-
-impl std::ops::Deref for Level0<'_> {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        match self {
-            Level0::Blocks(b) => b,
-            Level0::Pixels(p) => p,
-        }
-    }
-}
-
 /// Level 0 of an image as it goes up: the file's DXT blocks as BC1 / BC2 when the device samples them (both sides
-/// a multiple of 4), else RGBA. (kind, format, data, bytes per block row, block rows, texel rows per block row).
-pub fn level0<'a>(
+/// a multiple of 4), else RGBA. (kind, format, bytes per row, rows, texel rows per row): a row is one of blocks, or of texels.
+pub fn level0(
     gpu: &Gpu,
-    t: &'a crate::dat::zone::Texture,
+    t: &crate::dat::zone::Texture,
     srgb: bool,
-) -> (super::mipgen::Kind, wgpu::TextureFormat, Level0<'a>, u32, u32, u32) {
+) -> (super::mipgen::Kind, wgpu::TextureFormat, u32, u32, u32) {
     use super::mipgen::Kind;
     use wgpu::TextureFormat as F;
     let (w, h) = (t.width, t.height);
@@ -99,13 +83,13 @@ pub fn level0<'a>(
     let bc = gpu.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
         && !super::UNCOMPRESSED.load(std::sync::atomic::Ordering::Relaxed);
     match &t.dxt {
-        Some((true, b)) if bc && w % 4 == 0 && h % 4 == 0 => {
-            (Kind::Bc2, pick(F::Bc2RgbaUnormSrgb, F::Bc2RgbaUnorm), Level0::Blocks(b), w / 4 * 16, h / 4, 4)
+        Some((true, _)) if bc && w % 4 == 0 && h % 4 == 0 => {
+            (Kind::Bc2, pick(F::Bc2RgbaUnormSrgb, F::Bc2RgbaUnorm), w / 4 * 16, h / 4, 4)
         }
-        Some((false, b)) if bc && w % 4 == 0 && h % 4 == 0 => {
-            (Kind::Bc1, pick(F::Bc1RgbaUnormSrgb, F::Bc1RgbaUnorm), Level0::Blocks(b), w / 4 * 8, h / 4, 4)
+        Some((false, _)) if bc && w % 4 == 0 && h % 4 == 0 => {
+            (Kind::Bc1, pick(F::Bc1RgbaUnormSrgb, F::Bc1RgbaUnorm), w / 4 * 8, h / 4, 4)
         }
-        _ => (Kind::Rgba, pick(F::Rgba8UnormSrgb, F::Rgba8Unorm), Level0::Pixels(gpu.spend(|| t.rgba())), w * 4, h, 1),
+        _ => (Kind::Rgba, pick(F::Rgba8UnormSrgb, F::Rgba8Unorm), w * 4, h, 1),
     }
 }
 
@@ -126,7 +110,7 @@ pub struct TexUp {
 
 impl TexUp {
     pub fn new(gpu: &Gpu, t: &crate::dat::zone::Texture, srgb: bool) -> Self {
-        let (kind, format, _, row, rows, block_h) = level0(gpu, t, srgb);
+        let (kind, format, row, rows, block_h) = level0(gpu, t, srgb);
         let levels = super::mipgen::level_count(t.width, t.height);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -148,25 +132,37 @@ impl TexUp {
         TexUp { texture, kind, srgb, row, rows, block_h, done: 0, seq: None, mat }
     }
 
-    /// Copies bands of `t` (the same image `new` saw) as the budget allows, all of it when `all`; once level 0 is
-    /// in, lets go of the decoded pixels it came from, queues the mips, then sends the material maps; returns the mips'
-    /// sequence number when all of it is in.
+    /// Copies bands of `t` (the same image `new` saw) as the budget allows, all of it when `all`, in the form `new` chose
+    /// (the Textures setting may change meanwhile). Pixels not held are decoded band by band, not kept. Once level 0 is
+    /// in, lets go of the pixels that were, queues the mips, then sends the material maps; returns the mips' sequence
+    /// number when all of it is in.
     pub fn step(&mut self, gpu: &Gpu, t: &crate::dat::zone::Texture, all: bool) -> Option<u64> {
-        // Not once level 0 is in: the calls for the material maps would decode the image again.
-        let data = (self.done < self.rows).then(|| level0(gpu, t, self.srgb).2);
-        while let Some(data) = &data
-            && self.done < self.rows
-            && (all || gpu.upload_room() > 0)
-        {
+        let sending = self.done < self.rows;
+        let pixels = self.kind == super::mipgen::Kind::Rgba;
+        // The whole image, unless only its blocks are held and the pixels are wanted.
+        let held = (sending && pixels).then(|| t.held_rgba()).flatten();
+        let whole = if pixels { held.as_ref().map(|p| p.as_slice()) } else { t.dxt.as_ref().map(|d| d.1.as_slice()) };
+        while self.done < self.rows && (all || gpu.upload_room() > 0) {
             let left = self.rows - self.done;
+            // A band to decode is whole rows of blocks.
+            let unit = self.row * if whole.is_none() { 4 } else { 1 };
             let n = if all {
                 left
             } else {
-                (gpu.piece(left as u64 * self.row as u64, self.row as u64) / self.row as u64) as u32
+                (gpu.piece(left as u64 * self.row as u64, unit as u64) / self.row as u64) as u32
             };
-            let at = (self.done * self.row) as usize;
-            let len = (n * self.row) as usize;
-            gpu.upload(len as u64, || {
+            let band;
+            let data = match whole {
+                Some(d) => {
+                    let at = (self.done * self.row) as usize;
+                    &d[at..at + (n * self.row) as usize]
+                }
+                None => {
+                    band = gpu.spend(|| t.decode_rows(self.done, n));
+                    band.as_slice()
+                }
+            };
+            gpu.upload(data.len() as u64, || {
                 gpu.queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &self.texture,
@@ -174,7 +170,7 @@ impl TexUp {
                         origin: wgpu::Origin3d { x: 0, y: self.done * self.block_h, z: 0 },
                         aspect: wgpu::TextureAspect::All,
                     },
-                    &data[at..at + len],
+                    data,
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.row), rows_per_image: Some(n) },
                     wgpu::Extent3d { width: t.width, height: n * self.block_h, depth_or_array_layers: 1 },
                 )
@@ -184,7 +180,7 @@ impl TexUp {
         if self.done < self.rows {
             return None;
         }
-        if data.is_some() {
+        if sending {
             t.release_rgba();
         }
         let seq = *self.seq.get_or_insert_with(|| {
@@ -309,23 +305,35 @@ mod tests {
         }
     }
 
-    /// Decoding an image again takes from the frame's copies; pixels already held cost next to nothing.
+    /// Pixels that are not held go up band by band, the decode taken from the frame's copies, without being kept; the
+    /// bands are the whole image's rows, a height that is not a multiple of 4 included.
     #[test]
-    fn a_decode_is_charged_to_the_frame() {
+    fn bands_are_decoded_as_they_go() {
         let Ok(gpu) = crate::render::Gpu::headless() else { return };
         // 1022 x 1022: sent as pixels whether or not the device has BC.
         let mut t = Texture::new(String::new(), 0, 1022, 1022, Vec::new());
-        t.dxt = Some((false, [0x1f, 0xf8, 0xe0, 0x07, 0xe4, 0x1b, 0x93, 0x4e].repeat(256 * 256)));
-        let cost = |t: &Texture| {
-            gpu.begin_uploads(super::LOADING_MS);
-            let room = gpu.uploads.lock().unwrap().left;
-            super::level0(&gpu, t, false);
-            room - gpu.uploads.lock().unwrap().left
-        };
+        let blocks = (0..256u32 * 256).flat_map(|i| [i as u8, 0xf8, (i >> 8) as u8, 0x07, 0xe4, 0x1b, i as u8, 0x4e]);
+        t.dxt = Some((false, blocks.collect()));
         t.rgba_from_blocks();
-        let held = cost(&t);
+        let want = t.rgba();
         t.release_rgba();
-        let decoded = cost(&t);
-        assert!(decoded > 0 && decoded > held * 4, "{decoded} against {held}");
+        for n in [4, 64, 1000] {
+            let got: Vec<u8> = (0..1022).step_by(n).flat_map(|y| t.decode_rows(y, (1022 - y).min(n as u32))).collect();
+            assert!(got == *want, "bands of {n}");
+        }
+        gpu.begin_uploads(super::FRAME_MS);
+        let mut up = super::TexUp::new(&gpu, &t, false);
+        let mut frames = 1;
+        while up.step(&gpu, &t, false).is_none() {
+            assert!(up.done % 4 == 0 && !t.holds_rgba());
+            gpu.begin_uploads(0.0);
+            frames += 1;
+        }
+        assert!(frames > 1 && !t.holds_rgba(), "{frames}");
+        let left = || gpu.uploads.lock().unwrap().left;
+        gpu.begin_uploads(super::LOADING_MS);
+        let room = left();
+        gpu.spend(|| std::thread::sleep(std::time::Duration::from_millis(2)));
+        assert!(left() < room);
     }
 }
