@@ -74,10 +74,10 @@ pub struct Doll {
     pub unposed: bool,
 }
 
-/// What the effect files and their images may hold before the unread ones go (Registry::trim), how long one must be
-/// unread for that, and how often it is looked at (milliseconds).
-const LIBS_BUDGET: usize = 192 << 20;
-const LIBS_IDLE: u64 = 60_000;
+/// What the effect files' parsed images may hold before the unused ones go (Registry::trim_images), how long none of a
+/// file's may be asked for before that, and how often it is looked at (milliseconds).
+const IMAGES_BUDGET: usize = 64 << 20;
+const IMAGES_IDLE: u64 = 60_000;
 const TRIM_EVERY: u64 = 10_000;
 
 const MAIN: u32 = u32::from_le_bytes(*b"main");
@@ -247,7 +247,6 @@ pub fn event_action_file(kind: u8, id: u32) -> Option<u32> {
 
 impl Effects {
     pub fn set_index(&mut self, index: std::sync::Arc<crate::dat::DatIndex>) {
-        self.reg.index = Some(index.clone());
         self.index = Some(index);
     }
 
@@ -303,11 +302,9 @@ impl Effects {
         let now = super::lib::now();
         if now.saturating_sub(self.trimmed) >= TRIM_EVERY {
             self.trimmed = now;
-            let keep: Vec<usize> =
-                [self.zone_lib, self.sub_lib].into_iter().flatten().chain(self.home_libs.iter().copied()).collect();
-            let freed = self.reg.trim(LIBS_BUDGET, LIBS_IDLE, &keep);
+            let freed = self.reg.trim_images(IMAGES_BUDGET, IMAGES_IDLE);
             if freed > 0 {
-                log::debug!("effects: {} MB of unused files let go", freed >> 20);
+                log::debug!("effects: {} MB of unused images let go", freed >> 20);
             }
         }
     }
@@ -1020,9 +1017,7 @@ impl Effects {
         if let Some(o) = self.sched_cache.get(&r) {
             return o.clone();
         }
-        let data = self.reg.libs[r.0].data(r.1);
-        let unread = data.is_empty();
-        let mut o = parse(data);
+        let mut o = parse(self.reg.libs[r.0].data(r.1));
         // FUN_1006b2b0: at start-up the global `proc` (op 01 on disk) gets 0x80 written over its first op.
         if Some(r.0) == self.reg.global
             && self.reg.libs[r.0].tree.nodes[r.1].name == *b"proc"
@@ -1031,10 +1026,7 @@ impl Effects {
             first.code = 0x80;
         }
         let o = Rc::new(o);
-        // A file that could not be read again may be back later.
-        if !unread {
-            self.sched_cache.insert(r, o.clone());
-        }
+        self.sched_cache.insert(r, o.clone());
         o
     }
 
