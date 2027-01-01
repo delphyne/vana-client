@@ -12,6 +12,8 @@ pub const FRAME_MS: f64 = 2.0;
 pub const LOADING_MS: f64 = 8.0;
 /// The smallest piece worth a call.
 const MIN_PIECE: u64 = 64 << 10;
+/// The most decoded in one go: a decode is slower than the copy the budget is measured by, and charged after it ran.
+const DECODE_PIECE: u64 = 256 << 10;
 
 pub struct Budget {
     left: i64,
@@ -149,7 +151,9 @@ impl TexUp {
             let n = if all {
                 left
             } else {
-                (gpu.piece(left as u64 * self.row as u64, unit as u64) / self.row as u64) as u32
+                let most =
+                    if whole.is_none() { DECODE_PIECE.max(unit as u64) / unit as u64 * unit as u64 } else { u64::MAX };
+                (gpu.piece((left as u64 * self.row as u64).min(most), unit as u64) / self.row as u64) as u32
             };
             let band;
             let data = match whole {
@@ -326,6 +330,17 @@ mod tests {
         let mut frames = 1;
         while up.step(&gpu, &t, false).is_none() {
             assert!(up.done % 4 == 0 && !t.holds_rgba());
+            gpu.begin_uploads(0.0);
+            // Room for one copy only, whatever the rate: no more than a piece is decoded before the room is looked at.
+            gpu.uploads.lock().unwrap().left = 1 << 20;
+            let (was, at) = (gpu.uploads.lock().unwrap().rate, up.done);
+            gpu.uploads.lock().unwrap().rate = 1e12;
+            let done = up.step(&gpu, &t, false).is_some();
+            assert!((up.done - at) as u64 * up.row as u64 <= super::DECODE_PIECE);
+            gpu.uploads.lock().unwrap().rate = was;
+            if done {
+                break;
+            }
             gpu.begin_uploads(0.0);
             frames += 1;
         }
