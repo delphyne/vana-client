@@ -61,6 +61,7 @@ pub struct Character {
     pub main_job: u8,
     pub main_level: u8,
     pub sub_job: u8,
+    /// The face model, face * 2 + hair (0..15).
     pub face: u16,
     pub nation: u8,
     pub size: u8,
@@ -999,16 +1000,23 @@ fn check_body(slot: u32, name: &str, world: &str, pass: &str) -> Vec<u8> {
     p
 }
 
-/// 0x21: the free slot @0x1C, the make block @0x30: race @0x30, job @0x32, nation @0x36, size @0x39, face @0x3C
-/// (LSB login_helpers reads them there).
+/// 0x21: the free slot @0x1C, the make block @0x30 as the creator fills it (FUN_10233700, FUN_100e1240): race +0, job
+/// +2, face number +4, nation +6, hair +8, size +9, the look table +12 (race << 8 | face * 2 + hair, then the starting
+/// gear), level +0x1D. LSB reads the race, job, nation, size and the table's face byte.
 fn make_body(slot: u32, c: &NewCharacter) -> Vec<u8> {
     let mut p = packet(0x90);
     put(&mut p, 0x1C, &slot.to_le_bytes());
     p[0x30] = c.race;
     p[0x32] = c.job;
+    p[0x34] = c.face >> 1;
     p[0x36] = c.nation;
+    p[0x38] = c.face & 1;
     p[0x39] = c.size;
-    p[0x3C] = c.face;
+    let face = (c.race as u16) << 8 | c.face as u16;
+    for (i, id) in [face, 0x1000, 0x2008, 0x3008, 0x4008, 0x5008, 0x6000, 0x7000].iter().enumerate() {
+        put(&mut p, 0x3C + i * 2, &id.to_le_bytes());
+    }
+    p[0x4D] = 1;
     p
 }
 
@@ -1038,7 +1046,8 @@ fn parse_char(b: &[u8]) -> Character {
         race: rd_u16(info, 0),
         main_job: info[2],
         sub_job: info[3],
-        face: rd_u16(info, 4),
+        // The table's low byte (FUN_102442e0, 30261102_0); the u16 at +4 is the face number without the hair.
+        face: looks[0] & 0xFF,
         nation: info[6],
         size: info[9],
         zone: info[28] as u16 | ((info[35] as u16 & 1) << 8),
@@ -1061,6 +1070,17 @@ mod create_tests {
                 (0x90, size, 2, 3, 1, 5, 7)
             );
         }
+    }
+
+    /// The make block of a Hume M with face 3B, as FFXiMain's creator fills it.
+    #[test]
+    fn make_block_is_the_creators() {
+        let pkt = make_body(7, &NewCharacter { race: 1, face: 5, size: 2, job: 4, nation: 1 });
+        let mut want = [0u8; 0x60];
+        want[..10].copy_from_slice(&[1, 0, 4, 0, 2, 0, 1, 0, 1, 2]);
+        want[12..28].copy_from_slice(&[5, 1, 0, 0x10, 8, 0x20, 8, 0x30, 8, 0x40, 8, 0x50, 0, 0x60, 0, 0x70]);
+        want[0x1D] = 1;
+        assert_eq!(pkt[0x30..], want);
     }
 
     /// LSB view 0x22: the name @32 and the Gold World Pass @0x50 (15 each); the world @0x40 it ignores.
@@ -1861,6 +1881,23 @@ mod create_tests {
             range: 0,
         };
         assert!(crate::dat::character::file_ids(&look).is_ok());
+    }
+
+    /// The face model comes from the look table, not the face number at +4, which leaves the hair out.
+    #[test]
+    fn face_comes_from_the_look_table() {
+        let mut rec = [0u8; CHAR_INFO_LEN];
+        let info = 44;
+        rec[info] = 3;
+        rec[info + 4] = 5;
+        rec[info + 8] = 1;
+        rec[info + 12..info + 14].copy_from_slice(&0x030Bu16.to_le_bytes());
+        assert_eq!(parse_char(&rec).face, 11);
+        // LSB: the face model in all three, no race in the table.
+        rec[info + 4] = 11;
+        rec[info + 8] = 11;
+        rec[info + 13] = 0;
+        assert_eq!(parse_char(&rec).face, 11);
     }
 
     #[test]

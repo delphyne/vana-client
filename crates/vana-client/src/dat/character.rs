@@ -896,11 +896,12 @@ pub const SLOTS: [&str; 9] = ["face", "head", "body", "hands", "legs", "feet", "
 /// Per race 1..8, per slot (face head body hands legs feet main sub range): up to six
 /// (first file id, count) ranges that model ids walk in order. From FFXiMain .data: pointer per
 /// race at 0x10360378 (30261204_0), 9 x 48-byte records; read by the PC model loader FUN_100d3050
-/// (30261204_0).
+/// (30261204_0). Retail leaves the face slot one range; the second (faces 32..63 at 54445 + 32 per race) is a
+/// private server's addition, a gap in retail's tables (MODLOG "Faces 32..63").
 #[rustfmt::skip]
 const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
     [
-        [(7080, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(7080, 32), (54445, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(7112, 256), (63323, 48), (63371, 16), (71247, 256), (98787, 32), (102961, 64)],
         [(7368, 256), (63387, 48), (63435, 16), (71503, 256), (98819, 32), (103025, 64)],
         [(7624, 256), (63451, 48), (63499, 16), (71759, 256), (98851, 32), (103089, 64)],
@@ -911,7 +912,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(9416, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(10256, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(10256, 32), (54477, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(10288, 256), (63771, 48), (63819, 16), (72783, 256), (98947, 32), (103281, 64)],
         [(10544, 256), (63835, 48), (63883, 16), (73039, 256), (98979, 32), (103345, 64)],
         [(10800, 256), (63899, 48), (63947, 16), (73295, 256), (99011, 32), (103409, 64)],
@@ -922,7 +923,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(12592, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(13432, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(13432, 32), (54509, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(13464, 256), (64219, 48), (64267, 16), (74319, 256), (99107, 32), (103601, 64)],
         [(13720, 256), (64283, 48), (64331, 16), (74575, 256), (99139, 32), (103665, 64)],
         [(13976, 256), (64347, 48), (64395, 16), (74831, 256), (99171, 32), (103729, 64)],
@@ -933,7 +934,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(15768, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(16608, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(16608, 32), (54541, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(16640, 256), (64667, 48), (64715, 16), (75855, 256), (99267, 32), (103921, 64)],
         [(16896, 256), (64731, 48), (64779, 16), (76111, 256), (99299, 32), (103985, 64)],
         [(17152, 256), (64795, 48), (64843, 16), (76367, 256), (99331, 32), (104049, 64)],
@@ -944,7 +945,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(18944, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(19784, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(19784, 32), (54573, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(19816, 256), (65115, 48), (65163, 16), (77391, 256), (99427, 32), (104241, 64)],
         [(20072, 256), (65179, 48), (65227, 16), (77647, 256), (99459, 32), (104305, 64)],
         [(20328, 256), (65243, 48), (65291, 16), (77903, 256), (99491, 32), (104369, 64)],
@@ -955,7 +956,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(22120, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(22952, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(22952, 32), (54605, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(19816, 256), (65115, 48), (65171, 16), (77391, 256), (99443, 32), (104241, 64)],
         [(20072, 256), (65179, 48), (65235, 16), (77647, 256), (99475, 32), (104305, 64)],
         [(20328, 256), (65243, 48), (65299, 16), (77903, 256), (99507, 32), (104369, 64)],
@@ -966,7 +967,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(22120, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(23184, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(23184, 32), (54637, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(23216, 256), (65563, 48), (65611, 16), (78927, 256), (99587, 32), (104561, 64)],
         [(23472, 256), (65627, 48), (65675, 16), (79183, 256), (99619, 32), (104625, 64)],
         [(23728, 256), (65691, 48), (65739, 16), (79439, 256), (99651, 32), (104689, 64)],
@@ -977,7 +978,7 @@ const SLOT_RANGES: [[[(u32, u32); 6]; 9]; 8] = [
         [(25520, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
     ],
     [
-        [(26360, 32), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)],
+        [(26360, 32), (54669, 32), (0, 0), (0, 0), (0, 0), (0, 0)],
         [(26392, 256), (66011, 48), (66059, 16), (80463, 256), (99747, 32), (104881, 64)],
         [(26648, 256), (66075, 48), (66123, 16), (80719, 256), (99779, 32), (104945, 64)],
         [(26904, 256), (66139, 48), (66187, 16), (80975, 256), (99811, 32), (105009, 64)],
@@ -1006,12 +1007,16 @@ pub fn part_file(race: u8, slot: usize, id: u16) -> Option<u32> {
     None
 }
 
-/// File ids for a look: skeleton file first, then (slot, model id, file id) per part.
-pub fn file_ids(look: &Look) -> Result<(u32, Vec<(&'static str, u16, u32)>)> {
+/// Resolve `(skeleton_file, parts, warnings, resolved_look)` for a look. When `strict` is false, a part id outside
+/// the race table logs a warning and falls back to model 0 for that slot (matching retail `FUN_100d3050` in
+/// `30261204_0`); weapon slots `6 | 7` still skip loading the empty model-0 mesh while recording `0` in `resolved_look`.
+fn resolve_file_ids(look: &Look, strict: bool) -> Result<(u32, Vec<(&'static str, u16, u32)>, Vec<String>, Look)> {
     let Some(skel) = skeleton_file(look.race) else { bail!("race {} has no model tables (0..8, 29..36)", look.race) };
     let npc = pc_race(look.race).is_none();
+    let mut resolved = *look;
     let ids = [look.face, look.head, look.body, look.hands, look.legs, look.feet, look.main, look.sub, look.range];
     let mut parts = Vec::new();
+    let mut warnings = Vec::new();
     for (slot, &id) in ids.iter().enumerate() {
         // Weapon id 0 is an empty dummy mesh; skip it rather than draw it. The range slot always loads, id 0 too
         // (retail loads all nine; its class byte drives songs). NPC races stop after feet (FUN_100d0ef0), and
@@ -1019,11 +1024,38 @@ pub fn file_ids(look: &Look) -> Result<(u32, Vec<(&'static str, u16, u32)>)> {
         if (matches!(slot, 6 | 7) && id == 0) || (npc && (slot >= 6 || (slot == 0 && look.race >= 32))) {
             continue;
         }
-        match part_file(look.race, slot, id) {
-            Some(f) => parts.push((SLOTS[slot], id, f)),
-            None => bail!("{} model id {id} is outside the race {} table", SLOTS[slot], look.race),
+        if let Some(f) = part_file(look.race, slot, id) {
+            parts.push((SLOTS[slot], id, f));
+        } else if strict {
+            bail!("{} model id {id} is outside the race {} table", SLOTS[slot], look.race);
+        } else {
+            warnings.push(format!("{} model id {id} is outside the race {} table", SLOTS[slot], look.race));
+            match slot {
+                0 => resolved.face = 0,
+                1 => resolved.head = 0,
+                2 => resolved.body = 0,
+                3 => resolved.hands = 0,
+                4 => resolved.legs = 0,
+                5 => resolved.feet = 0,
+                6 => resolved.main = 0,
+                7 => resolved.sub = 0,
+                8 => resolved.range = 0,
+                _ => {}
+            }
+            if !matches!(slot, 6 | 7)
+                && id != 0
+                && let Some(f) = part_file(look.race, slot, 0)
+            {
+                parts.push((SLOTS[slot], 0, f));
+            }
         }
     }
+    Ok((skel, parts, warnings, resolved))
+}
+
+/// File ids for a look: skeleton file first, then (slot, model id, file id) per part.
+pub fn file_ids(look: &Look) -> Result<(u32, Vec<(&'static str, u16, u32)>)> {
+    let (skel, parts, _, _) = resolve_file_ids(look, true)?;
     Ok((skel, parts))
 }
 
@@ -1220,7 +1252,7 @@ pub fn load_character(index: &DatIndex, look: &Look) -> Result<Character> {
 }
 
 fn load_look(index: &DatIndex, look: &Look) -> Result<Character> {
-    let (skel_id, part_ids) = file_ids(look)?;
+    let (skel_id, part_ids, part_warnings, look) = resolve_file_ids(look, false)?;
     let base = match pc_race(look.race) {
         Some(_) => race_file(index, skel_id)?.as_ref().clone(),
         None => load_file(&index.read(skel_id)?)?,
@@ -1229,6 +1261,7 @@ fn load_look(index: &DatIndex, look: &Look) -> Result<Character> {
     let mut log =
         vec![format!("skeleton {skel_id}: {} bones, {} animations", skeleton.bones.len(), base.animations.len())];
     log.extend(base.warnings);
+    log.extend(part_warnings);
     let mut ch = Character {
         skeleton,
         parts: base.parts,
@@ -1338,6 +1371,19 @@ fn load_look(index: &DatIndex, look: &Look) -> Result<Character> {
 
 #[cfg(test)]
 mod tests {
+    /// Faces 0..31 stay retail's files; 32..63 walk on into the second range, 32 files a race; 64 is past both.
+    #[test]
+    fn faces_past_31_use_the_second_range() {
+        use super::part_file;
+        assert_eq!(part_file(1, 0, 31), Some(7111));
+        assert_eq!(part_file(1, 0, 32), Some(54445));
+        assert_eq!(part_file(4, 0, 0), Some(16608));
+        assert_eq!(part_file(4, 0, 32), Some(54541));
+        assert_eq!(part_file(8, 0, 63), Some(54700));
+        assert_eq!(part_file(0, 0, 40), part_file(1, 0, 40));
+        assert_eq!(part_file(1, 0, 64), None);
+    }
+
     /// Point 2 of the PC skeletons anchors the name plate: bone 0, (0, -h, 0) with h by race.
     #[test]
     fn plate_points() {
@@ -1473,5 +1519,30 @@ mod tests {
         assert_eq!(parts(look(0, 17, 8)), [0, 1, 3, 4, 7, 8]);
         // Legs 3 (0x22): the feet's part 7.
         assert_eq!(parts(look(0, 8, 3)), [0, 1, 3, 4, 5, 8]);
+    }
+
+    #[test]
+    fn out_of_range_parts_fall_back_when_not_strict() {
+        let hume = super::Look { race: 1, face: 99, main: 9999, sub: 4000, ..Default::default() };
+        assert!(super::file_ids(&hume).is_err());
+        let (skel, parts, warnings, resolved) = super::resolve_file_ids(&hume, false).unwrap();
+        assert_eq!(skel, 7072);
+        assert_eq!(warnings.len(), 3);
+        assert_eq!((resolved.face, resolved.main, resolved.sub), (0, 0, 0));
+        assert!(parts.contains(&("face", 0, 7080)));
+        assert!(!parts.iter().any(|&(slot, _, _)| slot == "main" || slot == "sub"));
+
+        // Kind 7 race 34 chocobo with "Warkinator" written over 0x34..0x44: all five slots fall back to model 0.
+        let choco =
+            super::Look { race: 34, head: 343, body: 2930, hands: 3689, legs: 1121, feet: 623, ..Default::default() };
+        assert!(super::file_ids(&choco).is_err());
+        let (skel, parts, warnings, resolved) = super::resolve_file_ids(&choco, false).unwrap();
+        assert_eq!(skel, 55363);
+        assert_eq!(warnings.len(), 5);
+        assert_eq!((resolved.head, resolved.body, resolved.hands, resolved.legs, resolved.feet), (0, 0, 0, 0, 0));
+        assert_eq!(
+            parts,
+            vec![("head", 0, 55381), ("body", 0, 55365), ("hands", 0, 55389), ("legs", 0, 55393), ("feet", 0, 55373),]
+        );
     }
 }

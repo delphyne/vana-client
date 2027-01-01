@@ -6491,14 +6491,16 @@ impl Actor {
     /// the new one is on the GPU, its hides and `init` state stay, and fx/tasks.rs imitates the rest. A look an event
     /// sets (op 0xb6) does go retail's way (event.rs `remake_look`): there the new model's `init` is what the
     /// scene depends on.
-    fn adopt(&mut self, m: &Arc<crate::dat::character::Character>, seed: bool) {
-        if seed {
-            wepfx::seed(self, m);
-        }
+    ///
+    /// True when the drawn model gave way to one with another base file (an NPC's model id, a race): its weapon hides
+    /// start over here, and the caller has its `init` run.
+    #[must_use]
+    fn adopt(&mut self, m: &Arc<crate::dat::character::Character>, seed: bool) -> bool {
         // The queues go on over a look change on the same skeleton whose model chunks share their tracks (the looks of
         // one race); another model's start empty.
         let old = self.character.as_ref();
         let skeleton = old.is_some_and(|c| c.files.first() == m.files.first());
+        let rebased = old.is_some() && !skeleton;
         let same = |i: usize| match (old.and_then(|c| c.animations.get(i)), m.animations.get(i)) {
             (Some(a), Some(b)) => Arc::ptr_eq(&a.tracks, &b.tracks),
             _ => false,
@@ -6513,10 +6515,17 @@ impl Actor {
             self.q_status.clear();
             self.q_layers.clear();
         }
+        if rebased {
+            self.wep_hide = Default::default();
+        }
+        if seed || rebased {
+            wepfx::seed(self, m);
+        }
         self.character = Some(m.clone());
         (self.motion_names, self.rebase, self.fresh) = (None, true, true);
         (self.rest, self.bones, self.motion_link) = (crate::dat::character::pose(&m.skeleton, &[]), Vec::new(), None);
         (self.anchors, self.anchor_at) = (ANCHORS, [None; 2]);
+        rebased
     }
 
     /// FUN_10087e40 (event op 0x7c off, unbind) and op 0x23's close: the spoken line's mouth stops; FUN_100ce160
@@ -11485,7 +11494,7 @@ impl App {
                                 continue;
                             }
                             // Attach points from the rest pose while the GPU model builds ('spop' dolls it at once).
-                            a.adopt(&ch, true);
+                            let _ = a.adopt(&ch, true);
                             a.gpu = None;
                         }
                         world.models.insert(key, ch);
@@ -13650,7 +13659,7 @@ impl App {
                 if actor.character.is_some() {
                     actor.next = Some(m.clone());
                 } else {
-                    actor.adopt(m, true);
+                    let _ = actor.adopt(m, true);
                     actor.gpu = None;
                 }
             } else if world.models_loading.insert(key.clone()) {
@@ -20740,7 +20749,14 @@ fn pose_actors(gfx: &Gfx, fg: &mut FrameGpu, w: &mut World, r: &mut ZoneRenderer
             && let Some(g) = r.skinned_actor(&gfx.gpu, &nx)
         {
             a.next = None;
-            a.adopt(&nx, false);
+            // Another model's `init` runs again (+0x128 bits 29 / 31 cleared, FUN_1008f740 (30261102_0)).
+            if a.adopt(&nx, false) {
+                if *id == w.my_id {
+                    w.my_init_done = false;
+                } else if let Some(e) = w.entities.get_mut(id) {
+                    e.init_done = false;
+                }
+            }
             a.gpu = Some(g);
             a.top_key.clear();
         }

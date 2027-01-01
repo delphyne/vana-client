@@ -1250,17 +1250,9 @@ mod tests {
         assert_eq!(sched::Motion::span(2, 9.0), (5.0, 0.0));
     }
 
-    /// FUN_100cd540: a PC look with no skirt set queues no region 2 chunk; one with a skirt set, or an NPC, does.
-    #[test]
-    fn chunks_skip_the_skirt_without_one() {
-        let anim = |name: &str| Animation {
-            name: name.into(),
-            frames: 10,
-            speed: 1.0,
-            tracks: Arc::from(Vec::new()),
-            unkeyed: Arc::from(Vec::new()),
-        };
-        let mut ch = Character {
+    /// A model with nothing in it but `animations`.
+    fn bare(animations: Vec<Animation>) -> Character {
+        Character {
             skeleton: crate::dat::character::Skeleton {
                 name: String::new(),
                 bones: Vec::new(),
@@ -1272,7 +1264,7 @@ mod tests {
             },
             parts: Vec::new(),
             textures: Vec::new(),
-            animations: vec![anim("idl0"), anim("idl1"), anim("idl2")],
+            animations,
             size_info: [0xFF; 4],
             motions: Default::default(),
             schedulers: Vec::new(),
@@ -1287,7 +1279,39 @@ mod tests {
             log: Vec::new(),
             packed: None,
             skin: None,
+        }
+    }
+
+    /// A drawn model that gives way to another base file has its `init` run and starts with that model's hides; the
+    /// same base (a gear swap) keeps both, and so does a first model (its flag is still clear).
+    #[test]
+    fn another_base_file_runs_init_again() {
+        let model = |file: u32, hidden: usize| {
+            let mut m = bare(Vec::new());
+            m.files = vec![file];
+            m.init_hidden[hidden][0] = true;
+            Arc::new(m)
         };
+        let (first, gear, other) = (model(53151, 0), model(53151, 1), model(53147, 2));
+        let mut a = super::super::Actor::new();
+        assert!(!a.adopt(&first, true));
+        assert!(!a.adopt(&gear, false));
+        assert_eq!([a.wep_hide[0][0], a.wep_hide[1][0]], [true, false]);
+        assert!(a.adopt(&other, false));
+        assert_eq!([a.wep_hide[0][0], a.wep_hide[1][0], a.wep_hide[2][0]], [false, false, true]);
+    }
+
+    /// FUN_100cd540: a PC look with no skirt set queues no region 2 chunk; one with a skirt set, or an NPC, does.
+    #[test]
+    fn chunks_skip_the_skirt_without_one() {
+        let anim = |name: &str| Animation {
+            name: name.into(),
+            frames: 10,
+            speed: 1.0,
+            tracks: Arc::from(Vec::new()),
+            unkeyed: Arc::from(Vec::new()),
+        };
+        let mut ch = bare(vec![anim("idl0"), anim("idl1"), anim("idl2")]);
         let regions = |ch: &Character| {
             chunks(&mut FindCache::default(), &Vec::new(), ch, "idl").iter().map(|c| c.0).collect::<Vec<_>>()
         };

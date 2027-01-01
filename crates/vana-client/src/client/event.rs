@@ -1325,8 +1325,7 @@ impl Host for LiveHost<'_> {
             // idle now, over a looping scheduler motion too (the player's wind 'pfi' in Reisenjima Sanctorium event
             // 0xc ends at op 0x6b 'idl0'), and the op 0xba lock off (FUN_100d5520(0)). Both first stop the scheduler
             // the last motion op started on the actor (FUN_10087e30, as op 0x50), so its later motions never start:
-            // the memorandoll's 'bru0' (Sparks intro) would go on to its looping 'br10' shake after op 0x6b set
-            // 'idl0'.
+            // the memorandoll's 'bru0' (Sparks intro) would go on to its looping 'br10' shake after op 0x6b set 'idl0'.
             Effect::IdleMotion { actor, name } => {
                 let id = self.wid(actor);
                 if let Some((sched, target)) = self.st.event_sched.get(&id).cloned() {
