@@ -3731,6 +3731,33 @@ mod tests {
         assert_eq!(kept, trimmed);
     }
 
+    /// A library whose file changed after it let go of it: every reader of its payloads takes the empty ones, and none
+    /// makes something of them (a weather of zeros would be a black sky).
+    #[test]
+    fn a_changed_file_gives_nothing() {
+        let cfg = crate::config::Config::load();
+        let Ok(index) = crate::dat::DatIndex::open_stock(&cfg.ffxi_dir()) else { return };
+        let Ok(dll) = std::fs::read(crate::dat::ffximain(&cfg.ffxi_dir())) else { return };
+        let (index, keys) = (Arc::new(index), crate::dat::zone::Keys::from_ffximain(&dll).unwrap());
+        for id in [crate::dat::zone::file_id(100), 1526, 8392, 9672] {
+            let Ok(mut file) = index.read(id) else { return };
+            *file.last_mut().unwrap() ^= 1;
+            let mut lib = Library::load(id, file).unwrap();
+            lib.set_source(Some(index.clone()));
+            lib.release();
+            for n in 0..lib.tree.nodes.len() {
+                use crate::dat::sched;
+                let d = lib.data(n);
+                assert!(sched::ops(d).is_empty() && !sched::loops(d) && !sched::auto_start(d));
+                assert_eq!((sched::end_wait(d), sched::length(d)), (0, 0));
+                assert!(sound::sesep(d).is_none() && sound::sph(d).is_empty() && spline::points(d).is_empty());
+                assert!(trail::Afb::parse(d).is_none() && crate::dat::weather::Env::parse(d).is_none());
+                assert!(lib.sprite(n).is_none() && lib.morph(n).is_none() && lib.mesh(n, &keys).is_none());
+                assert!(lib.texture_at(n).is_none());
+            }
+        }
+    }
+
     /// `trim`: what it lets go of, in what order, and what a reread gives.
     #[test]
     fn trim_lets_go_and_reads_again() {
@@ -3787,7 +3814,7 @@ mod tests {
         assert!(reg.libs[2].held() > 0);
         reg.add_or_refill(Library::load(9672, files[1].clone()).unwrap());
         assert_eq!(reg.libs[3].held(), 0);
-        // A file that is not the one first read (a pack installed meanwhile) reads as zeros of the same length.
+        // A file that is not the one first read (a pack installed meanwhile) reads as empty, until the one it was is back.
         let mut changed = files[1].clone();
         *changed.last_mut().unwrap() ^= 1;
         let mut other = Library::load(1526, changed).unwrap();
@@ -3795,7 +3822,9 @@ mod tests {
         assert!(other.data(img).iter().any(|&b| b != 0));
         other.set_source(Some(index));
         other.release();
-        assert!(!other.data(img).is_empty() && other.data(img).iter().all(|&b| b == 0));
+        assert!((0..other.tree.nodes.len()).all(|n| other.data(n).is_empty()));
+        other.refill(Library::load(1526, files[1].clone()).unwrap());
+        assert!(other.data(img).is_empty(), "the bytes of another file taken");
         // Without an index to read from, nothing is let go.
         let mut lone = Library::load(1526, files[1].clone()).unwrap();
         lone.release();

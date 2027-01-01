@@ -294,15 +294,15 @@ impl Library {
         self.source = index;
     }
 
-    /// The file's bytes, read again if they were let go. A file that changed or went meanwhile reads as zeros: its
-    /// resources no longer parse, and nothing reads past its end.
+    /// The file's bytes, read again if they were let go. A file that changed or went meanwhile reads as empty (`tree`
+    /// holds ranges into the old one): its resources no longer parse.
     fn bytes(&self) -> &[u8] {
         self.used.store(now(), Relaxed);
         self.file.get_or_init(|| {
             let again = self.source.as_ref().and_then(|i| i.read(self.file_id).ok());
             again.filter(|f| f.len() == self.len && file_key(f) == self.key).unwrap_or_else(|| {
                 log::warn!("effects: DAT {} changed since it was loaded, its effects are off", self.file_id);
-                vec![0; self.len]
+                Vec::new()
             })
         })
     }
@@ -316,9 +316,9 @@ impl Library {
         }
     }
 
-    /// Takes the bytes of the same file, read by a loader, if this one let go of its own.
+    /// Takes the bytes of the same file, read by a loader, if this one let go of its own or could not read them again.
     pub fn refill(&mut self, other: Library) {
-        if self.file.get().is_none() && (other.len, other.key) == (self.len, self.key) {
+        if self.file.get().is_none_or(Vec::is_empty) && (other.len, other.key) == (self.len, self.key) {
             self.file = other.file;
         }
     }
@@ -356,7 +356,7 @@ impl Library {
 
     /// The node's payload.
     pub fn data(&self, node: usize) -> &[u8] {
-        &self.bytes()[self.tree.nodes[node].data.clone()]
+        self.bytes().get(self.tree.nodes[node].data.clone()).unwrap_or_default()
     }
 
     /// A folder's chunks in the file: from its own header to the end of its last descendant.
