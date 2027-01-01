@@ -768,13 +768,13 @@ impl Registry {
     }
 
     /// The library of a file just read: the one kept from before (a zone come back to), given the file again if it let
-    /// go of it, else this one.
+    /// go of it; else this one, also in place of one that let go of a file since replaced.
     fn add_or_refill(&mut self, lib: Library) -> usize {
         match self.lib_of(lib.file_id) {
-            Some(l) => {
-                self.libs[l].refill(lib);
-                l
-            }
+            Some(l) => match self.libs[l].refill(lib) {
+                Some(new) => self.add(new),
+                None => l,
+            },
             None => self.add(lib),
         }
     }
@@ -1039,6 +1039,8 @@ pub struct Effects {
     serial: u32,
     rng: math::Rng,
     zone_lib: Option<usize>,
+    /// The zone's and its sub-area's libraries while an event shows another area (`trim` keeps them for the way back).
+    home_libs: Vec<usize>,
     /// The loaded sub-area's library.
     sub_lib: Option<usize>,
     /// Free runs of the particle pool (first, count).
@@ -1310,6 +1312,7 @@ impl Effects {
             serial: 0,
             rng: math::Rng::new(0x5eed_f00d),
             zone_lib: None,
+            home_libs: Vec::new(),
             part_free: vec![(0, MAX_PARTS as u32)],
             weathers: Vec::new(),
             weather_serial: 0,
@@ -1508,6 +1511,11 @@ impl Effects {
             self.wading.clear();
             self.foot_folder.clear();
             self.sub_lib = None;
+            if old.contains(&Some(l)) || self.home_libs.contains(&l) {
+                self.home_libs.clear();
+            } else if self.home_libs.is_empty() {
+                self.home_libs = old.into_iter().flatten().collect();
+            }
             (self.zone_clock, self.zone_yaw) = (None, 0);
             self.zone_lib = Some(l);
             self.reg.zone = Some(l);
@@ -1516,6 +1524,7 @@ impl Effects {
         }
         // Actors are rebuilt at zone-in: no cast carries over (inf).
         self.casting.clear();
+        self.home_libs.clear();
         // The actors are rebuilt and the tasks cleared too, so their instances go with them (trusts gone with the zone
         // left theirs at the identity: the new zone's origin).
         for i in 0..self.insts.len() {
@@ -3812,8 +3821,9 @@ mod tests {
         reg.trim(0, 0, &[]);
         assert_eq!(reg.add_or_refill(Library::load(8392, files[2].clone()).unwrap()), 2);
         assert!(reg.libs[2].held() > 0);
-        reg.add_or_refill(Library::load(9672, files[1].clone()).unwrap());
-        assert_eq!(reg.libs[3].held(), 0);
+        // Another file under the same id gets a library of its own, and the id is its from then on.
+        assert_eq!(reg.add_or_refill(Library::load(9672, files[1].clone()).unwrap()), 4);
+        assert_eq!((reg.libs[3].held(), reg.lib_of(9672)), (0, Some(4)));
         // A file that is not the one first read (a pack installed meanwhile) reads as empty, until the one it was is back.
         let mut changed = files[1].clone();
         *changed.last_mut().unwrap() ^= 1;
@@ -3823,11 +3833,44 @@ mod tests {
         other.set_source(Some(index));
         other.release();
         assert!((0..other.tree.nodes.len()).all(|n| other.data(n).is_empty()));
-        other.refill(Library::load(1526, files[1].clone()).unwrap());
+        assert!(other.refill(Library::load(1526, files[1].clone()).unwrap()).is_some());
         assert!(other.data(img).is_empty(), "the bytes of another file taken");
+        // A read that fails is tried again, and an image asked for meanwhile comes back.
+        let mut lost = Library::load(1526, files[1].clone()).unwrap();
+        lost.set_source(reg.index.clone());
+        let t = lost.texture_at(img).unwrap();
+        let pixels = lost.texture(t).rgba().to_vec();
+        lost.release();
+        lost.file_id = u32::MAX;
+        assert!(lost.data(img).is_empty() && lost.texture(t).rgba().iter().all(|&b| b == 0));
+        lost.file_id = 1526;
+        std::thread::sleep(std::time::Duration::from_millis(lib::RETRY + 50));
+        assert_eq!(lost.texture(t).rgba(), &pixels[..]);
         // Without an index to read from, nothing is let go.
         let mut lone = Library::load(1526, files[1].clone()).unwrap();
         lone.release();
         assert!(lone.held() > 0);
+    }
+
+    /// An event's area (ops 0x34, 0x35): `trim` keeps the zone it goes back to.
+    #[test]
+    fn the_zone_is_kept_while_an_area_shows() {
+        let cfg = crate::config::Config::load();
+        let Ok(index) = crate::dat::DatIndex::open_stock(&cfg.ffxi_dir()) else { return };
+        let zone = |z: u32| {
+            let id = crate::dat::zone::file_id(z);
+            Library::load(id, index.read(id).unwrap()).unwrap()
+        };
+        let mut fx = Effects::new();
+        let home = fx.load_zone(zone(100));
+        assert!(fx.home_libs.is_empty());
+        fx.load_area(zone(101));
+        fx.load_area(zone(102));
+        assert_eq!(fx.home_libs, [home]);
+        fx.switch_zone(home, true);
+        assert!(fx.home_libs.is_empty());
+        fx.load_area(zone(101));
+        fx.load_zone(zone(102));
+        assert!(fx.home_libs.is_empty());
     }
 }

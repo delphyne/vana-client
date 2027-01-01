@@ -303,7 +303,8 @@ impl Effects {
         let now = super::lib::now();
         if now.saturating_sub(self.trimmed) >= TRIM_EVERY {
             self.trimmed = now;
-            let keep: Vec<usize> = [self.zone_lib, self.sub_lib].into_iter().flatten().collect();
+            let keep: Vec<usize> =
+                [self.zone_lib, self.sub_lib].into_iter().flatten().chain(self.home_libs.iter().copied()).collect();
             let freed = self.reg.trim(LIBS_BUDGET, LIBS_IDLE, &keep);
             if freed > 0 {
                 log::debug!("effects: {} MB of unused files let go", freed >> 20);
@@ -1019,7 +1020,9 @@ impl Effects {
         if let Some(o) = self.sched_cache.get(&r) {
             return o.clone();
         }
-        let mut o = parse(self.reg.libs[r.0].data(r.1));
+        let data = self.reg.libs[r.0].data(r.1);
+        let unread = data.is_empty();
+        let mut o = parse(data);
         // FUN_1006b2b0: at start-up the global `proc` (op 01 on disk) gets 0x80 written over its first op.
         if Some(r.0) == self.reg.global
             && self.reg.libs[r.0].tree.nodes[r.1].name == *b"proc"
@@ -1028,7 +1031,10 @@ impl Effects {
             first.code = 0x80;
         }
         let o = Rc::new(o);
-        self.sched_cache.insert(r, o.clone());
+        // A file that could not be read again may be back later.
+        if !unread {
+            self.sched_cache.insert(r, o.clone());
+        }
         o
     }
 

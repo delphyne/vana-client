@@ -226,6 +226,10 @@ pub struct Library {
     source: Option<Arc<DatIndex>>,
     /// Milliseconds (`now`) of the last `data`.
     used: AtomicU64,
+    /// And of the last reread that failed (0 = none).
+    failed: AtomicU64,
+    /// Each IMG's name: a search by name does not read the file again.
+    img_names: HashMap<usize, String>,
 }
 
 /// A parsed IMG: its node, its size, and the image itself until `release` (parsed again on the next use).
@@ -233,7 +237,12 @@ struct Tex {
     node: usize,
     size: (u32, u32),
     img: OnceLock<zone::Texture>,
+    /// A clear image of its size, while the file cannot be read.
+    blank: OnceLock<zone::Texture>,
 }
+
+/// Milliseconds before a reread that failed is tried again.
+pub const RETRY: u64 = 1000;
 
 /// Milliseconds since the first call.
 pub fn now() -> u64 {
@@ -270,6 +279,13 @@ impl Library {
         }
         let keys =
             tree.of_kind(kind::KEYFRAME).map(|i| (i, KeyFrame::parse(&file[tree.nodes[i].data.clone()]))).collect();
+        let img_names = tree
+            .of_kind(kind::IMG)
+            .map(|i| {
+                let name = file.get(tree.nodes[i].data.clone()).and_then(|d| d.get(1..17));
+                (i, name.map(|b| tex_name(&String::from_utf8_lossy(b))).unwrap_or_default())
+            })
+            .collect();
         Ok(Self {
             file_id,
             tree,
@@ -286,6 +302,8 @@ impl Library {
             file: file.into(),
             source: None,
             used: now().into(),
+            failed: 0.into(),
+            img_names,
         })
     }
 
@@ -294,17 +312,33 @@ impl Library {
         self.source = index;
     }
 
-    /// The file's bytes, read again if they were let go. A file that changed or went meanwhile reads as empty (`tree`
-    /// holds ranges into the old one): its resources no longer parse.
+    /// The file's bytes, read again if they were let go; empty if that fails (asked again after `RETRY`), and for good
+    /// if the file is not the one first read (`tree` holds ranges into that one): its resources no longer parse.
     fn bytes(&self) -> &[u8] {
-        self.used.store(now(), Relaxed);
-        self.file.get_or_init(|| {
-            let again = self.source.as_ref().and_then(|i| i.read(self.file_id).ok());
-            again.filter(|f| f.len() == self.len && file_key(f) == self.key).unwrap_or_else(|| {
+        let t = now();
+        self.used.store(t, Relaxed);
+        if let Some(f) = self.file.get() {
+            return f;
+        }
+        let Some(index) = &self.source else { return &[] };
+        let failed = self.failed.load(Relaxed);
+        if failed != 0 && t.saturating_sub(failed) < RETRY {
+            return &[];
+        }
+        match index.read(self.file_id) {
+            Ok(f) => self.file.get_or_init(|| {
+                if f.len() == self.len && file_key(&f) == self.key {
+                    return f;
+                }
                 log::warn!("effects: DAT {} changed since it was loaded, its effects are off", self.file_id);
                 Vec::new()
-            })
-        })
+            }),
+            Err(e) => {
+                log::warn!("effects: DAT {} could not be read again: {e:#}", self.file_id);
+                self.failed.store(t.max(1), Relaxed);
+                &[]
+            }
+        }
     }
 
     /// Lets go of the file and the images parsed from it (ours, not retail's: a memory policy); what was parsed from
@@ -312,15 +346,21 @@ impl Library {
     pub fn release(&mut self) {
         if self.source.is_some() {
             self.file = OnceLock::new();
-            self.textures.iter_mut().for_each(|t| t.img = OnceLock::new());
+            self.textures.iter_mut().for_each(|t| (t.img, t.blank) = Default::default());
         }
     }
 
     /// Takes the bytes of the same file, read by a loader, if this one let go of its own or could not read them again.
-    pub fn refill(&mut self, other: Library) {
-        if self.file.get().is_none_or(Vec::is_empty) && (other.len, other.key) == (self.len, self.key) {
-            self.file = other.file;
+    /// Gives `other` back when this one has no bytes and `other` is another file (this one's can no longer be read).
+    pub fn refill(&mut self, other: Library) -> Option<Library> {
+        if self.file.get().is_some_and(|f| !f.is_empty()) {
+            return None;
         }
+        if (other.len, other.key) != (self.len, self.key) {
+            return Some(other);
+        }
+        self.file = other.file;
+        None
     }
 
     /// Bytes `release` would free.
@@ -342,12 +382,16 @@ impl Library {
     /// Texture `t` (`texture_at`), parsed again if it was let go.
     pub fn texture(&self, t: usize) -> &zone::Texture {
         let x = &self.textures[t];
-        x.img.get_or_init(|| {
-            zone::parse_img(self.data(x.node)).unwrap_or_else(|_| {
+        if let Some(t) = x.img.get() {
+            return t;
+        }
+        match zone::parse_img(self.data(x.node)) {
+            Ok(t) => x.img.get_or_init(|| t),
+            Err(_) => x.blank.get_or_init(|| {
                 let clear = vec![0; (x.size.0 * x.size.1 * 4) as usize];
                 zone::Texture::new(String::new(), 0, x.size.0, x.size.1, clear)
-            })
-        })
+            }),
+        }
     }
 
     pub fn generator(&self, node: usize) -> Option<&Generator> {
@@ -496,8 +540,8 @@ impl Library {
         self.tree.of_kind(kind::IMG).find(|&i| self.img_name(i).trim_end() == name)
     }
 
-    fn img_name(&self, i: usize) -> String {
-        self.data(i).get(1..17).map(|b| tex_name(&String::from_utf8_lossy(b))).unwrap_or_default()
+    fn img_name(&self, i: usize) -> &str {
+        self.img_names.get(&i).map_or("", String::as_str)
     }
 
     /// A folder's descendants in file order.
@@ -521,7 +565,7 @@ impl Library {
                 // (soften_alpha) when it first draws it, mid-frame.
                 let _ = t.rgba();
                 let k = self.textures.len();
-                self.textures.push(Tex { node: i, size: (t.width, t.height), img: t.into() });
+                self.textures.push(Tex { node: i, size: (t.width, t.height), img: t.into(), blank: OnceLock::new() });
                 self.tex_of_node.insert(i, k);
                 Some(k)
             }
