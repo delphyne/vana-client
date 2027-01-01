@@ -763,7 +763,7 @@ impl Registry {
         i
     }
 
-    /// Ours, not retail's (a memory policy): while the libraries' parsed images hold more than `budget` bytes, those of
+    /// Ours, not retail's (a memory policy): while the parsed images the GPU has hold more than `budget` bytes, those of
     /// libraries none was asked of for `idle` milliseconds go, the longest unused first. Returns the bytes freed.
     pub fn trim_images(&mut self, budget: usize, idle: u64) -> usize {
         let held: Vec<usize> = self.libs.iter().map(Library::images_held).collect();
@@ -3673,7 +3673,10 @@ mod tests {
             let all = |l: &Library| (0..l.textures_len()).map(|t| l.texture(t).rgba().to_vec()).collect::<Vec<_>>();
             reg.libs.iter().flat_map(all).collect()
         };
-        let (whole, want) = (held(&reg), pixels(&reg));
+        // Parsed and not given out yet: none counts, and none goes.
+        assert_eq!((held(&reg), reg.trim_images(0, 0)), (vec![0; 3], 0));
+        let want = pixels(&reg);
+        let whole = held(&reg);
         assert!(whole.iter().all(|&b| b > 0), "{whole:?}");
         let total: usize = whole.iter().sum();
         // Under the budget, or all asked for just now: nothing goes.

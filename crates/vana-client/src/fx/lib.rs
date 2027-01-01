@@ -6,7 +6,7 @@ use crate::dat::zone;
 use anyhow::{Result, bail};
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// A vertex as every effect mesh is drawn: the D3m layout (FVF 0x152), colour as RGBA bytes.
 #[repr(C)]
@@ -227,6 +227,8 @@ struct Tex {
     node: usize,
     size: (u32, u32),
     img: OnceLock<zone::Texture>,
+    /// `texture` gave it out: the GPU has it. One parsed ahead (`prewarm`) and not drawn yet is not let go.
+    taken: AtomicBool,
 }
 
 /// Milliseconds since the first call.
@@ -272,14 +274,19 @@ impl Library {
         })
     }
 
-    /// Lets go of the parsed images (ours, not retail's: a memory policy); their numbers and sizes stay.
+    /// Lets go of the parsed images the GPU has (ours, not retail's: a memory policy); their numbers and sizes stay.
     pub fn release_images(&mut self) {
-        self.textures.iter_mut().for_each(|t| t.img = OnceLock::new());
+        self.textures.iter_mut().filter(|t| t.taken.load(Relaxed)).for_each(|t| t.img = OnceLock::new());
     }
 
     /// Bytes `release_images` would free.
     pub fn images_held(&self) -> usize {
-        self.textures.iter().filter_map(|t| t.img.get()).map(zone::Texture::held).sum()
+        self.textures
+            .iter()
+            .filter(|t| t.taken.load(Relaxed))
+            .filter_map(|t| t.img.get())
+            .map(zone::Texture::held)
+            .sum()
     }
 
     /// When an image was last asked for (`now`).
@@ -301,6 +308,7 @@ impl Library {
     pub fn texture(&self, t: usize) -> &zone::Texture {
         self.used.store(now(), Relaxed);
         let x = &self.textures[t];
+        x.taken.store(true, Relaxed);
         x.img.get_or_init(|| zone::parse_img(self.data(x.node)).expect("the same bytes parsed in texture_at"))
     }
 
@@ -475,7 +483,7 @@ impl Library {
                 // (soften_alpha) when it first draws it, mid-frame.
                 let _ = t.rgba();
                 let k = self.textures.len();
-                self.textures.push(Tex { node: i, size: (t.width, t.height), img: t.into() });
+                self.textures.push(Tex { node: i, size: (t.width, t.height), img: t.into(), taken: false.into() });
                 self.used.store(now(), Relaxed);
                 self.tex_of_node.insert(i, k);
                 Some(k)
