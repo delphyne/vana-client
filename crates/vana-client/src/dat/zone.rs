@@ -557,6 +557,11 @@ impl Texture {
             .clone()
     }
 
+    /// Bytes of pixels held: the DXT blocks and the decoded RGBA.
+    pub fn held(&self) -> usize {
+        self.pixels().as_ref().map_or(0, |p| p.len()) + self.dxt.as_ref().map_or(0, |d| d.1.len())
+    }
+
     pub fn rgba_mut(&mut self) -> &mut Vec<u8> {
         self.rgba();
         self.edited = true;
