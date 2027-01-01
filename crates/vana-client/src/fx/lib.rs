@@ -2,9 +2,11 @@
 //! and textures their elements draw. Meshes, sprites and textures are parsed only when a generator names them.
 
 use crate::dat::generator::{D3m, Generator, KeyFrame, Tree, fourcc_u32, kind};
-use crate::dat::zone;
+use crate::dat::{DatIndex, zone};
 use anyhow::{Result, bail};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 
 /// A vertex as every effect mesh is drawn: the D3m layout (FVF 0x152), colour as RGBA bytes.
 #[repr(C)]
@@ -213,9 +215,38 @@ pub struct Library {
     pub meshes: HashMap<usize, Mesh>,
     pub sprites: HashMap<usize, Sprite>,
     pub morphs: HashMap<usize, Morph>,
-    pub textures: Vec<zone::Texture>,
+    textures: Vec<Tex>,
     tex_of_node: HashMap<usize, usize>,
-    file: Vec<u8>,
+    /// The file's bytes, let go by `release` and read again by the next `data`.
+    file: OnceLock<Vec<u8>>,
+    /// Their length and a key over them: a reread must be the same file, since `tree` holds ranges into it.
+    len: usize,
+    key: u64,
+    /// Where a reread finds the file (the registry's index when it was added); None = never let go.
+    source: Option<Arc<DatIndex>>,
+    /// Milliseconds (`now`) of the last `data`.
+    used: AtomicU64,
+}
+
+/// A parsed IMG: its node, its size, and the image itself until `release` (parsed again on the next use).
+struct Tex {
+    node: usize,
+    size: (u32, u32),
+    img: OnceLock<zone::Texture>,
+}
+
+/// Milliseconds since the first call.
+pub fn now() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// FNV over whole words, to tell a reread file from the one first read.
+fn file_key(file: &[u8]) -> u64 {
+    let (words, rest) = file.as_chunks::<8>();
+    let mix = |h: u64, v: u64| (h ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(23);
+    let h = words.iter().fold(0xcbf2_9ce4_8422_2325, |h, w| mix(h, u64::from_le_bytes(*w)));
+    rest.iter().fold(h, |h, &b| mix(h, b as u64))
 }
 
 /// IMG names compared as stored: 16 bytes (NULs and spaces kept apart only at the end).
@@ -250,7 +281,72 @@ impl Library {
             morphs: HashMap::new(),
             textures: Vec::new(),
             tex_of_node: HashMap::new(),
-            file,
+            len: file.len(),
+            key: file_key(&file),
+            file: file.into(),
+            source: None,
+            used: now().into(),
+        })
+    }
+
+    /// Lets `release` drop the file, which `index` can read again.
+    pub fn set_source(&mut self, index: Option<Arc<DatIndex>>) {
+        self.source = index;
+    }
+
+    /// The file's bytes, read again if they were let go. A file that changed or went meanwhile reads as zeros: its
+    /// resources no longer parse, and nothing reads past its end.
+    fn bytes(&self) -> &[u8] {
+        self.used.store(now(), Relaxed);
+        self.file.get_or_init(|| {
+            let again = self.source.as_ref().and_then(|i| i.read(self.file_id).ok());
+            again.filter(|f| f.len() == self.len && file_key(f) == self.key).unwrap_or_else(|| {
+                log::warn!("effects: DAT {} changed since it was loaded, its effects are off", self.file_id);
+                vec![0; self.len]
+            })
+        })
+    }
+
+    /// Lets go of the file and the images parsed from it (ours, not retail's: a memory policy); what was parsed from
+    /// it otherwise stays, so every index into the library holds.
+    pub fn release(&mut self) {
+        if self.source.is_some() {
+            self.file = OnceLock::new();
+            self.textures.iter_mut().for_each(|t| t.img = OnceLock::new());
+        }
+    }
+
+    /// Takes the bytes of the same file, read by a loader, if this one let go of its own.
+    pub fn refill(&mut self, other: Library) {
+        if self.file.get().is_none() && (other.len, other.key) == (self.len, self.key) {
+            self.file = other.file;
+        }
+    }
+
+    /// Bytes `release` would free.
+    pub fn held(&self) -> usize {
+        let imgs: usize = self.textures.iter().filter_map(|t| t.img.get()).map(zone::Texture::held).sum();
+        self.file.get().map_or(0, Vec::len) + imgs
+    }
+
+    /// When `data` was last asked for (`now`).
+    pub fn last_used(&self) -> u64 {
+        self.used.load(Relaxed)
+    }
+
+    /// Texture `t`'s (`texture_at`) size.
+    pub fn texture_size(&self, t: usize) -> (u32, u32) {
+        self.textures[t].size
+    }
+
+    /// Texture `t` (`texture_at`), parsed again if it was let go.
+    pub fn texture(&self, t: usize) -> &zone::Texture {
+        let x = &self.textures[t];
+        x.img.get_or_init(|| {
+            zone::parse_img(self.data(x.node)).unwrap_or_else(|_| {
+                let clear = vec![0; (x.size.0 * x.size.1 * 4) as usize];
+                zone::Texture::new(String::new(), 0, x.size.0, x.size.1, clear)
+            })
         })
     }
 
@@ -260,7 +356,7 @@ impl Library {
 
     /// The node's payload.
     pub fn data(&self, node: usize) -> &[u8] {
-        &self.file[self.tree.nodes[node].data.clone()]
+        &self.bytes()[self.tree.nodes[node].data.clone()]
     }
 
     /// A folder's chunks in the file: from its own header to the end of its last descendant.
@@ -268,7 +364,7 @@ impl Library {
         fn end(t: &Tree, n: usize) -> usize {
             t.nodes[n].children.iter().map(|&c| end(t, c)).fold(t.nodes[n].data.end, usize::max)
         }
-        self.tree.nodes[node].data.start.saturating_sub(16)..end(&self.tree, node).min(self.file.len())
+        self.tree.nodes[node].data.start.saturating_sub(16)..end(&self.tree, node).min(self.len)
     }
 
     /// Parses the mesh at `node` (a D3m, or an MMB with the zone keys) once; textures stay names until the
@@ -425,7 +521,7 @@ impl Library {
                 // (soften_alpha) when it first draws it, mid-frame.
                 let _ = t.rgba();
                 let k = self.textures.len();
-                self.textures.push(t);
+                self.textures.push(Tex { node: i, size: (t.width, t.height), img: t.into() });
                 self.tex_of_node.insert(i, k);
                 Some(k)
             }

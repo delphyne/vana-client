@@ -2085,7 +2085,7 @@ fn main() -> Result<()> {
                             if let Ok(id) = std::env::var("FFXI_FX_TEX").map(|s| s.parse::<usize>().unwrap_or(0)) {
                                 let r = fx.reg.sprites[id];
                                 if let Some(t) = fx.reg.libs[r.0].sprites.get(&r.1).and_then(|s| s.texture) {
-                                    let tex = &fx.reg.libs[t.0].textures[t.1];
+                                    let tex = fx.reg.libs[t.0].texture(t.1);
                                     let alphas: std::collections::BTreeSet<u8> =
                                         tex.rgba().chunks(4).map(|p| p[3]).collect();
                                     println!(
