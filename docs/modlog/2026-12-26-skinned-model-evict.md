@@ -12,3 +12,6 @@ is the client's own memory, not the GPU's.
 
 Measured on Linux before the change: 70 minutes in one zone, with gear changed around each spell and weapon skill, took
 the models on the GPU from 3 to 409 (2,556 MB) while 9 were worn, and an 8 GB card ran out of memory.
+
+Checked by a test on two looks (`retained_models_stay`): the kept one stays, the other goes and goes up again when asked
+for, and one going up is left alone.
