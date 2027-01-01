@@ -52,6 +52,16 @@ impl Gpu {
         r
     }
 
+    /// Runs work a copy waits for (an image decoded again), charging its time as the bytes that could have gone up in it.
+    pub fn spend<T>(&self, f: impl FnOnce() -> T) -> T {
+        let t = Instant::now();
+        let r = f();
+        if let Ok(mut b) = self.uploads.lock() {
+            b.left -= (b.rate * t.elapsed().as_secs_f64() * 1000.0) as i64;
+        }
+        r
+    }
+
     /// Room for a piece: up to the budget, rounded down to `unit` (at least one unit, so work always moves).
     pub fn piece(&self, remaining: u64, unit: u64) -> u64 {
         let room = self.upload_room().max(unit.max(1));
@@ -95,7 +105,7 @@ pub fn level0<'a>(
         Some((false, b)) if bc && w % 4 == 0 && h % 4 == 0 => {
             (Kind::Bc1, pick(F::Bc1RgbaUnormSrgb, F::Bc1RgbaUnorm), Level0::Blocks(b), w / 4 * 8, h / 4, 4)
         }
-        _ => (Kind::Rgba, pick(F::Rgba8UnormSrgb, F::Rgba8Unorm), Level0::Pixels(t.rgba()), w * 4, h, 1),
+        _ => (Kind::Rgba, pick(F::Rgba8UnormSrgb, F::Rgba8Unorm), Level0::Pixels(gpu.spend(|| t.rgba())), w * 4, h, 1),
     }
 }
 
@@ -297,5 +307,25 @@ mod tests {
             crate::render::upload_texture(&gpu, &t, false);
             assert!(!t.holds_rgba());
         }
+    }
+
+    /// Decoding an image again takes from the frame's copies; pixels already held cost next to nothing.
+    #[test]
+    fn a_decode_is_charged_to_the_frame() {
+        let Ok(gpu) = crate::render::Gpu::headless() else { return };
+        // 1022 x 1022: sent as pixels whether or not the device has BC.
+        let mut t = Texture::new(String::new(), 0, 1022, 1022, Vec::new());
+        t.dxt = Some((false, [0x1f, 0xf8, 0xe0, 0x07, 0xe4, 0x1b, 0x93, 0x4e].repeat(256 * 256)));
+        let cost = |t: &Texture| {
+            gpu.begin_uploads(super::LOADING_MS);
+            let room = gpu.uploads.lock().unwrap().left;
+            super::level0(&gpu, t, false);
+            room - gpu.uploads.lock().unwrap().left
+        };
+        t.rgba_from_blocks();
+        let held = cost(&t);
+        t.release_rgba();
+        let decoded = cost(&t);
+        assert!(decoded > 0 && decoded > held * 4, "{decoded} against {held}");
     }
 }
