@@ -500,6 +500,8 @@ pub enum Write {
 pub struct Registry {
     pub libs: Vec<Library>,
     by_file: HashMap<u32, usize>,
+    /// Where a library's file is read again once `trim` let go of it.
+    index: Option<Arc<crate::dat::DatIndex>>,
     /// DAT 0, searched once a file's scope runs out.
     pub global: Option<usize>,
     zone_keys: Option<Arc<zone::Keys>>,
@@ -710,6 +712,7 @@ impl Registry {
         Self {
             libs: Vec::new(),
             by_file: HashMap::new(),
+            index: None,
             global: None,
             zone_keys: None,
             key_data: Vec::new(),
@@ -752,7 +755,8 @@ impl Registry {
         self.by_file.get(&file_id).copied()
     }
 
-    fn add(&mut self, l: Library) -> usize {
+    fn add(&mut self, mut l: Library) -> usize {
+        l.set_source(self.index.clone());
         self.resolved.borrow_mut().clear();
         let i = self.libs.len();
         self.by_file.insert(l.file_id, i);
@@ -761,6 +765,45 @@ impl Registry {
         }
         self.libs.push(l);
         i
+    }
+
+    /// The library of a file just read: the one kept from before (a zone come back to), given the file again if it let
+    /// go of it, else this one.
+    fn add_or_refill(&mut self, lib: Library) -> usize {
+        match self.lib_of(lib.file_id) {
+            Some(l) => {
+                self.libs[l].refill(lib);
+                l
+            }
+            None => self.add(lib),
+        }
+    }
+
+    /// Ours, not retail's (a memory policy): while the libraries hold more than `budget` bytes, those nothing has read
+    /// for `idle` milliseconds let go of their files and images, the longest unread first. Not DAT 0 or those in `keep`.
+    /// Returns the bytes freed.
+    pub fn trim(&mut self, budget: usize, idle: u64, keep: &[usize]) -> usize {
+        let held: Vec<usize> = self.libs.iter().map(Library::held).collect();
+        let mut total: usize = held.iter().sum();
+        if total <= budget {
+            return 0;
+        }
+        let now = lib::now();
+        let mut old: Vec<(u64, usize)> = (0..self.libs.len())
+            .filter(|l| held[*l] > 0 && Some(*l) != self.global && !keep.contains(l))
+            .map(|l| (self.libs[l].last_used(), l))
+            .filter(|(t, _)| now.saturating_sub(*t) >= idle)
+            .collect();
+        old.sort_unstable();
+        let before = total;
+        for (_, l) in old {
+            if total <= budget {
+                break;
+            }
+            self.libs[l].release();
+            total -= held[l] - self.libs[l].held();
+        }
+        before - total
     }
 
     /// FUN_100712e0: the file's folder scope, then DAT 0.
@@ -883,7 +926,7 @@ impl Registry {
         }
         let name = self.libs[r.0].sprite(r.1)?.name.clone();
         let tex = self.texture(r.0, r.1, &name);
-        let size = tex.map(|(l, t)| (self.libs[l].textures[t].width as f32, self.libs[l].textures[t].height as f32));
+        let size = tex.map(|(l, t)| self.libs[l].texture_size(t)).map(|(w, h)| (w as f32, h as f32));
         let s = self.libs[r.0].sprites.get_mut(&r.1)?;
         s.texture = tex;
         if s.texel_uv
@@ -1016,6 +1059,8 @@ pub struct Effects {
     sched_cache: HashMap<Ref, std::rc::Rc<Vec<sched::SOp>>>,
     index: Option<Arc<crate::dat::DatIndex>>,
     loading: HashSet<u32>,
+    /// When the registry was last trimmed (lib::now).
+    trimmed: u64,
     /// Files whose load failed: lookups pass them by instead of waiting.
     failed: HashSet<u32>,
     load_tx: std::sync::mpsc::Sender<(u32, Option<Library>)>,
@@ -1277,6 +1322,7 @@ impl Effects {
             sched_cache: HashMap::new(),
             index: None,
             loading: HashSet::new(),
+            trimmed: 0,
             failed: HashSet::new(),
             load_tx,
             load_rx,
@@ -1426,14 +1472,14 @@ impl Effects {
     pub fn load_zone(&mut self, lib: Library) -> usize {
         // A zone come back to keeps its library: another copy (and its meshes and textures on the GPU) per visit grew
         // for the whole session. Its caches are the same either way.
-        let l = self.reg.lib_of(lib.file_id).unwrap_or_else(|| self.reg.add(lib));
+        let l = self.reg.add_or_refill(lib);
         self.switch_zone(l, false);
         l
     }
 
     /// An event area (op 0x34) or the zone again (op 0x35) by its registered library: only the old scene's effects go.
     pub fn load_area(&mut self, lib: Library) -> usize {
-        let l = self.reg.lib_of(lib.file_id).unwrap_or_else(|| self.reg.add(lib));
+        let l = self.reg.add_or_refill(lib);
         self.switch_zone(l, true);
         l
     }
@@ -1543,7 +1589,7 @@ impl Effects {
     /// reused.
     pub fn load_sub_area(&mut self, lib: Library) {
         self.drop_sub_area();
-        let l = self.reg.lib_of(lib.file_id).unwrap_or_else(|| self.reg.add(lib));
+        let l = self.reg.add_or_refill(lib);
         self.sub_lib = Some(l);
         let weat = crate::dat::generator::fourcc("weat");
         let starts: Vec<usize> = self.reg.libs[l]
@@ -3620,5 +3666,139 @@ mod tests {
         let c = fx.elems.iter().flatten().find(|c| c.quake.is_some()).expect("vib1's element");
         assert!(c.max_life > f.dt + 1.0 && c.life == c.max_life - f.dt, "{} of {}", c.life, c.max_life);
         assert!(!fx.quakes.is_empty() && fx.rumble > 0, "no kick in the frame it was made");
+    }
+
+    /// Libraries let go of after every frame give the same frames as libraries kept whole: West Ronfaure's own effects
+    /// and a model file's, a minute of them.
+    #[test]
+    fn trimmed_libraries_play_the_same() {
+        let Ok(index) = crate::dat::DatIndex::open_stock(&crate::config::Config::load().ffxi_dir()) else { return };
+        let index = Arc::new(index);
+        let (Ok(global), Ok(zone), Ok(model)) =
+            (index.read(0), index.read(crate::dat::zone::file_id(100)), index.read(1526))
+        else {
+            return;
+        };
+        let f = Frame {
+            dt: 1.0,
+            seconds: 1.0 / 60.0,
+            dayfrac: 0.5,
+            view: Mat4::IDENTITY,
+            view_rot: Mat4::IDENTITY,
+            eye: Vec3::new(0.0, -2.0, -10.0),
+            draw_distance: 2000.0,
+            area_light: Vec3::ONE,
+            focal: 350.0,
+            moon_phase: 0,
+            weekday: 0,
+        };
+        let Ok(dll) = std::fs::read(crate::dat::ffximain(&crate::config::Config::load().ffxi_dir())) else { return };
+        let run = |trim: bool| {
+            let mut fx = Effects::new();
+            fx.set_keys(Arc::new(crate::dat::zone::Keys::from_ffximain(&dll).unwrap()));
+            fx.set_index(index.clone());
+            fx.reg.add(Library::load(0, global.clone()).unwrap());
+            let z = fx.load_zone(Library::load(crate::dat::zone::file_id(100), zone.clone()).unwrap());
+            let m = fx.reg.add(Library::load(1526, model.clone()).unwrap());
+            let gens: Vec<usize> = fx.reg.libs[m].gens.iter().map(|g| g.node).collect();
+            let (mut hash, mut shown) = (std::hash::DefaultHasher::new(), 0);
+            for tick in 0..3600usize {
+                if tick % 60 == 0
+                    && let Some(&g) = gens.get(tick / 60 % gens.len().max(1))
+                {
+                    fx.start((m, g), Owner::Zone);
+                }
+                fx.tick(&f, &NoActors);
+                for w in std::mem::take(&mut fx.writes) {
+                    use std::hash::Hash;
+                    match w {
+                        Write::Full(i, e) => (i, e.0).hash(&mut hash),
+                        Write::Word(i, o, v) => (i, o, v).hash(&mut hash),
+                        Write::Parts(i, p) => (i, p.len()).hash(&mut hash),
+                        Write::LightOff(i) => i.hash(&mut hash),
+                    }
+                }
+                shown += fx.elems.iter().flatten().count();
+                if trim {
+                    fx.reg.trim(0, 0, &[]);
+                    assert_eq!(fx.reg.libs[z].held() + fx.reg.libs[m].held(), 0);
+                }
+            }
+            (std::hash::Hasher::finish(&hash), shown)
+        };
+        let (kept, trimmed) = (run(false), run(true));
+        assert!(kept.1 > 0, "nothing played");
+        assert_eq!(kept, trimmed);
+    }
+
+    /// `trim`: what it lets go of, in what order, and what a reread gives.
+    #[test]
+    fn trim_lets_go_and_reads_again() {
+        let Ok(index) = crate::dat::DatIndex::open_stock(&crate::config::Config::load().ffxi_dir()) else { return };
+        let index = Arc::new(index);
+        let mut reg = Registry::new();
+        reg.index = Some(index.clone());
+        let ids = [0, 1526, 8392, 9672];
+        let files: Vec<Vec<u8>> = ids.iter().filter_map(|&f| index.read(f).ok()).collect();
+        if files.len() < ids.len() {
+            return;
+        }
+        for (&id, f) in ids.iter().zip(&files) {
+            reg.add(Library::load(id, f.clone()).unwrap());
+        }
+        for l in 1..4 {
+            for i in reg.libs[l].tree.of_kind(kind::IMG).collect::<Vec<_>>() {
+                reg.libs[l].texture_at(i);
+            }
+        }
+        let size = |reg: &Registry| reg.libs.iter().map(Library::held).collect::<Vec<_>>();
+        let whole = size(&reg);
+        assert!(whole.iter().all(|&b| b > 0));
+        // Under the budget, or all read just now: nothing goes.
+        assert_eq!(reg.trim(whole.iter().sum(), 0, &[]), 0);
+        assert_eq!(reg.trim(0, 60_000, &[]), 0);
+        // The longest unread goes first, and no more than the budget asks.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        reg.libs[1].data(0);
+        reg.libs[3].data(0);
+        assert_eq!(reg.trim(whole.iter().sum::<usize>() - 1, 0, &[]), whole[2]);
+        assert_eq!(size(&reg), [whole[0], whole[1], 0, whole[3]]);
+        // DAT 0 and the kept ones stay.
+        reg.trim(0, 0, &[1]);
+        assert_eq!(size(&reg), [whole[0], whole[1], 0, 0]);
+        // Everything reads as before.
+        for (l, f) in files.iter().enumerate() {
+            let lib = &reg.libs[l];
+            for (n, node) in lib.tree.nodes.iter().enumerate() {
+                assert_eq!(lib.data(n), &f[node.data.clone()]);
+            }
+            for t in 0..lib.tree.of_kind(kind::IMG).count() {
+                if l == 0 {
+                    break;
+                }
+                let t = lib.texture(t);
+                let _ = t.rgba();
+            }
+        }
+        assert_eq!(size(&reg), whole);
+        // A zone read again gives its file back; another file's bytes are not taken.
+        reg.trim(0, 0, &[]);
+        assert_eq!(reg.add_or_refill(Library::load(8392, files[2].clone()).unwrap()), 2);
+        assert!(reg.libs[2].held() > 0);
+        reg.add_or_refill(Library::load(9672, files[1].clone()).unwrap());
+        assert_eq!(reg.libs[3].held(), 0);
+        // A file that is not the one first read (a pack installed meanwhile) reads as zeros of the same length.
+        let mut changed = files[1].clone();
+        *changed.last_mut().unwrap() ^= 1;
+        let mut other = Library::load(1526, changed).unwrap();
+        let img = other.tree.of_kind(kind::IMG).next().expect("an image");
+        assert!(other.data(img).iter().any(|&b| b != 0));
+        other.set_source(Some(index));
+        other.release();
+        assert!(!other.data(img).is_empty() && other.data(img).iter().all(|&b| b == 0));
+        // Without an index to read from, nothing is let go.
+        let mut lone = Library::load(1526, files[1].clone()).unwrap();
+        lone.release();
+        assert!(lone.held() > 0);
     }
 }

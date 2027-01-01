@@ -526,6 +526,11 @@ impl Texture {
         })
     }
 
+    /// Bytes of pixels held: the DXT blocks and the decoded RGBA.
+    pub fn held(&self) -> usize {
+        self.rgba.get().map_or(0, Vec::len) + self.dxt.as_ref().map_or(0, |d| d.1.len())
+    }
+
     pub fn rgba_mut(&mut self) -> &mut Vec<u8> {
         self.rgba();
         self.rgba.get_mut().expect("set by rgba()")

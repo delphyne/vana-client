@@ -74,6 +74,12 @@ pub struct Doll {
     pub unposed: bool,
 }
 
+/// What the effect files and their images may hold before the unread ones go (Registry::trim), how long one must be
+/// unread for that, and how often it is looked at (milliseconds).
+const LIBS_BUDGET: usize = 192 << 20;
+const LIBS_IDLE: u64 = 60_000;
+const TRIM_EVERY: u64 = 10_000;
+
 const MAIN: u32 = u32::from_le_bytes(*b"main");
 const INIT: u32 = u32::from_le_bytes(*b"init");
 /// The points a doll copies (vtable +0x1c4, 0..0x30).
@@ -241,6 +247,7 @@ pub fn event_action_file(kind: u8, id: u32) -> Option<u32> {
 
 impl Effects {
     pub fn set_index(&mut self, index: std::sync::Arc<crate::dat::DatIndex>) {
+        self.reg.index = Some(index.clone());
         self.index = Some(index);
     }
 
@@ -291,6 +298,15 @@ impl Effects {
                 None => {
                     self.failed.insert(file);
                 }
+            }
+        }
+        let now = super::lib::now();
+        if now.saturating_sub(self.trimmed) >= TRIM_EVERY {
+            self.trimmed = now;
+            let keep: Vec<usize> = [self.zone_lib, self.sub_lib].into_iter().flatten().collect();
+            let freed = self.reg.trim(LIBS_BUDGET, LIBS_IDLE, &keep);
+            if freed > 0 {
+                log::debug!("effects: {} MB of unused files let go", freed >> 20);
             }
         }
     }

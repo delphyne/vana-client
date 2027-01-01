@@ -20613,7 +20613,7 @@ fn pose_actors(gfx: &Gfx, fg: &mut FrameGpu, w: &mut World, r: &mut ZoneRenderer
         if !r.has_shine(key)
             && let Some(t) = w.effects.reg.libs[lib].texture_at(node)
         {
-            r.add_shine(&gfx.gpu, key, &w.effects.reg.libs[lib].textures[t]);
+            r.add_shine(&gfx.gpu, key, w.effects.reg.libs[lib].texture(t));
         }
         let c = |sh: u32| ((tf >> sh) & 0xff) as f32 / 255.0;
         shines.insert(id, crate::render::Shine { key, u, v, tf: [c(16), c(8), c(0), c(24)] });

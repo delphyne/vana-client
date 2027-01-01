@@ -1368,7 +1368,7 @@ impl EffectsGpu {
         if self.spec_groups.contains_key(&key) {
             return;
         }
-        let t = &fx.reg.libs[s.tex.0].textures[s.tex.1];
+        let t = fx.reg.libs[s.tex.0].texture(s.tex.1);
         let (d2, cube) = if s.cube {
             (None, Some(Self::cube_view(gpu, t.width, t.height, Some(t.rgba()))))
         } else {
@@ -1794,7 +1794,7 @@ impl EffectsGpu {
     /// stage maths there).
     fn texture(&mut self, gpu: &Gpu, fx: &Effects, t: (usize, usize)) {
         if !self.textures.contains_key(&t) {
-            let src = &fx.reg.libs[t.0].textures[t.1];
+            let src = fx.reg.libs[t.0].texture(t.1);
             let soft = soften_alpha(src);
             let view = super::upload_texture(gpu, soft.as_ref().unwrap_or(src), false);
             self.textures.insert(t, Self::tex_group(&gpu.device, &self.tex_layout, &self.sampler, &view));
@@ -3142,7 +3142,7 @@ mod soften_tests {
             let id = crate::dat::zone::file_id(zone);
             let mut lib = crate::fx::lib::Library::load(id, index.read(id).unwrap()).unwrap();
             let k = lib.img_named(name).and_then(|i| lib.texture_at(i)).unwrap_or_else(|| panic!("{name}"));
-            lib.textures.swap_remove(k)
+            lib.texture(k).clone()
         };
         assert!(soften_alpha(&tex(116, "effect  kaw1")).is_none());
         assert!(soften_alpha(&tex(101, "light   light")).is_some());
