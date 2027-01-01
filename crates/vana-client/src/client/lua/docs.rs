@@ -412,9 +412,9 @@ pub const FUNCS: &[Func] = &[
     Func {
         ns: "ui.native",
         name: "battle_menu",
-        doc: "The modern battle menu while it shows its commands (no target prompt over it): {row (the battle_rows row under the cursor, 1-based), sub (that row's open submenu's cursor)}; nil otherwise.",
+        doc: "The modern battle menu while it shows its commands (no target prompt over it): {row (the battle_rows row under the cursor, 1-based), sub (that row's open submenu's cursor), follows (true: the cursor stays on its row when the rows change)}; nil otherwise.",
         params: &[],
-        ret: "{row: integer?, sub: integer?}?",
+        ret: "{row: integer?, sub: integer?, follows: boolean}?",
     },
     Func {
         ns: "ui.native",
