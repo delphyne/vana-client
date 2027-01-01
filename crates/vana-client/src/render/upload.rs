@@ -59,13 +59,29 @@ impl Gpu {
     }
 }
 
+/// Level 0's bytes: the file's DXT blocks, or the decoded pixels.
+pub enum Level0<'a> {
+    Blocks(&'a [u8]),
+    Pixels(std::sync::Arc<Vec<u8>>),
+}
+
+impl std::ops::Deref for Level0<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Level0::Blocks(b) => b,
+            Level0::Pixels(p) => p,
+        }
+    }
+}
+
 /// Level 0 of an image as it goes up: the file's DXT blocks as BC1 / BC2 when the device samples them (both sides
 /// a multiple of 4), else RGBA. (kind, format, data, bytes per block row, block rows, texel rows per block row).
 pub fn level0<'a>(
     gpu: &Gpu,
     t: &'a crate::dat::zone::Texture,
     srgb: bool,
-) -> (super::mipgen::Kind, wgpu::TextureFormat, &'a [u8], u32, u32, u32) {
+) -> (super::mipgen::Kind, wgpu::TextureFormat, Level0<'a>, u32, u32, u32) {
     use super::mipgen::Kind;
     use wgpu::TextureFormat as F;
     let (w, h) = (t.width, t.height);
@@ -74,12 +90,12 @@ pub fn level0<'a>(
         && !super::UNCOMPRESSED.load(std::sync::atomic::Ordering::Relaxed);
     match &t.dxt {
         Some((true, b)) if bc && w % 4 == 0 && h % 4 == 0 => {
-            (Kind::Bc2, pick(F::Bc2RgbaUnormSrgb, F::Bc2RgbaUnorm), b.as_slice(), w / 4 * 16, h / 4, 4)
+            (Kind::Bc2, pick(F::Bc2RgbaUnormSrgb, F::Bc2RgbaUnorm), Level0::Blocks(b), w / 4 * 16, h / 4, 4)
         }
         Some((false, b)) if bc && w % 4 == 0 && h % 4 == 0 => {
-            (Kind::Bc1, pick(F::Bc1RgbaUnormSrgb, F::Bc1RgbaUnorm), b.as_slice(), w / 4 * 8, h / 4, 4)
+            (Kind::Bc1, pick(F::Bc1RgbaUnormSrgb, F::Bc1RgbaUnorm), Level0::Blocks(b), w / 4 * 8, h / 4, 4)
         }
-        _ => (Kind::Rgba, pick(F::Rgba8UnormSrgb, F::Rgba8Unorm), t.rgba(), w * 4, h, 1),
+        _ => (Kind::Rgba, pick(F::Rgba8UnormSrgb, F::Rgba8Unorm), Level0::Pixels(t.rgba()), w * 4, h, 1),
     }
 }
 
@@ -123,10 +139,15 @@ impl TexUp {
     }
 
     /// Copies bands of `t` (the same image `new` saw) as the budget allows, all of it when `all`; once level 0 is
-    /// in, queues the mips, then sends the material maps; returns the mips' sequence number when all of it is in.
+    /// in, lets go of the decoded pixels it came from, queues the mips, then sends the material maps; returns the mips'
+    /// sequence number when all of it is in.
     pub fn step(&mut self, gpu: &Gpu, t: &crate::dat::zone::Texture, all: bool) -> Option<u64> {
-        let (_, _, data, ..) = level0(gpu, t, self.srgb);
-        while self.done < self.rows && (all || gpu.upload_room() > 0) {
+        // Not once level 0 is in: the calls for the material maps would decode the image again.
+        let data = (self.done < self.rows).then(|| level0(gpu, t, self.srgb).2);
+        while let Some(data) = &data
+            && self.done < self.rows
+            && (all || gpu.upload_room() > 0)
+        {
             let left = self.rows - self.done;
             let n = if all {
                 left
@@ -152,6 +173,9 @@ impl TexUp {
         }
         if self.done < self.rows {
             return None;
+        }
+        if data.is_some() {
+            t.release_rgba();
         }
         let seq = *self.seq.get_or_insert_with(|| {
             gpu.mips
@@ -255,4 +279,23 @@ pub fn buffer_step(gpu: &Gpu, buf: &wgpu::Buffer, data: &[u8], at: &mut u64) -> 
         *at += n;
     }
     *at >= total
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::dat::zone::Texture;
+
+    /// An image sent as pixels (6 x 6: no BC on sides that are not multiples of 4) does not keep them, and goes up
+    /// again after that.
+    #[test]
+    fn upload_lets_go_of_the_pixels() {
+        let Ok(gpu) = crate::render::Gpu::headless() else { return };
+        let mut t = Texture::new(String::new(), 0, 6, 6, Vec::new());
+        t.dxt = Some((false, [0x1f, 0xf8, 0xe0, 0x07, 0xe4, 0x1b, 0x93, 0x4e].repeat(4)));
+        t.rgba_from_blocks();
+        for _ in 0..2 {
+            crate::render::upload_texture(&gpu, &t, false);
+            assert!(!t.holds_rgba());
+        }
+    }
 }
