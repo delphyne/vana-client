@@ -7,8 +7,9 @@ retail's (a cache policy): each time a look is loaded, the renderer now lets go 
 loaded nor on an actor, as its model or as the one it is changing to (`ZoneRenderer::retain_models`).
 
 An actor's own hold on its model is not touched, so what is on the screen stays. A model still going up is kept until
-the next look loads. The posing code's copy of each look (`GpuAnim::sources`) still lives until the zone changes: that
-is the client's own memory, not the GPU's.
+the next look loads. The posing code's hold on each look (`GpuAnim::sources`) still lasts until the zone changes: the
+client's own copy of it, its motions on the GPU and, with material maps on, its maps there too. Only the model's
+vertices and images go.
 
 Measured on Linux before the change: 70 minutes in one zone, with gear changed around each spell and weapon skill, took
 the models on the GPU from 3 to 409 (2,556 MB) while 9 were worn, and an 8 GB card ran out of memory.
